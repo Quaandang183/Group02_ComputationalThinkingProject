@@ -1,9 +1,93 @@
-"""Rank TripWise candidates by traveller preferences and discovery mode."""
+"""Rank TripWise places using the Colab MiniLM checkpoint or tag matching."""
+
+from __future__ import annotations
+
+import csv
+import logging
 import math
+import os
 import unicodedata
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from functools import lru_cache
+from pathlib import Path
+from threading import Lock
 from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+class ColabRanker:
+    """Score existing catalog IDs against a Vietnamese profile using cosine similarity."""
+
+    def __init__(self, model_dir: Path, catalog_path: Path, *, encoder=None):
+        import numpy as np
+
+        self._np = np
+        self._lock = Lock()
+        catalog: dict[str, str] = {}
+        with catalog_path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.DictReader(stream)
+            if not {"place_id", "place_text"}.issubset(rows.fieldnames or ()):
+                raise ValueError("Invalid TripWise Colab catalog columns")
+            for row in rows:
+                place_id = (row["place_id"] or "").strip()
+                place_text = (row["place_text"] or "").strip()
+                if not place_id or not place_text or place_id in catalog:
+                    raise ValueError("Missing or duplicate value in TripWise Colab catalog")
+                catalog[place_id] = place_text
+        if not catalog:
+            raise ValueError("TripWise Colab catalog is empty")
+
+        if encoder is None:
+            has_weights = any(model_dir.rglob("*.safetensors")) or any(
+                model_dir.rglob("pytorch_model*.bin")
+            )
+            if not (model_dir / "modules.json").is_file() or not has_weights:
+                raise FileNotFoundError("Exported TripWise MiniLM weights are missing")
+            from sentence_transformers import SentenceTransformer
+
+            encoder = SentenceTransformer(str(model_dir), device="cpu", local_files_only=True)
+
+        self._encoder = encoder
+        self._index = {pid: i for i, pid in enumerate(catalog)}
+        self._vectors = self._encode(list(catalog.values()))
+
+    def _encode(self, texts: list[str]):
+        np = self._np
+        with self._lock:
+            raw = self._encoder.encode(
+                texts, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False
+            )
+        vectors = np.asarray(raw, dtype=np.float32)
+        if vectors.ndim != 2 or vectors.shape[0] != len(texts) or not np.isfinite(vectors).all():
+            raise ValueError("Invalid TripWise MiniLM embeddings")
+        norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+        if not np.isfinite(norms).all() or (norms == 0).any():
+            raise ValueError("Invalid TripWise MiniLM vector norm")
+        return vectors / norms
+
+    def score(self, profile: str, place_ids: Sequence[str]) -> dict[str, float] | None:
+        """Score one batch; return None if the catalog cannot cover every candidate."""
+        if not profile.strip() or not place_ids or any(pid not in self._index for pid in place_ids):
+            return None
+        query = self._encode([profile.strip()])[0]
+        vectors = self._vectors[[self._index[pid] for pid in place_ids]]
+        if query.shape[0] != vectors.shape[1]:
+            raise ValueError("Incompatible TripWise MiniLM embeddings")
+        values = self._np.clip(vectors @ query, -1.0, 1.0)
+        return dict(zip(place_ids, (float(value) for value in values)))
+
+
+@lru_cache(maxsize=1)
+def _load(assets: Path) -> ColabRanker:
+    return ColabRanker(assets / "tripwise-minilm", assets / "place_catalog.csv")
+
+
+def configured_colab_ranker() -> ColabRanker | None:
+    """Load the assets once per process when TRIPWISE_COLAB_ASSETS is set."""
+    assets = os.environ.get("TRIPWISE_COLAB_ASSETS", "").strip()
+    return _load(Path(assets).expanduser().resolve()) if assets else None
 
 
 def field(obj: object, name: str, default: Any = None) -> Any:
@@ -26,6 +110,18 @@ class RankedPlace:
     match_score: int | None
     rank_score: float
     place: object
+    semantic_score: float | None = None
+
+
+def _profile_text(profile: object) -> str:
+    if isinstance(profile, str):
+        return profile.strip()
+    parts: list[str] = []
+    for key in ("travel_styles", "food_preferences"):
+        values = field(profile, key)
+        if isinstance(values, (list, tuple, set, frozenset)):
+            parts.extend(sorted({value.strip() for value in values if isinstance(value, str) and value.strip()}))
+    return "Thích " + ", ".join(parts) if parts else ""
 
 
 def rank_places(places: Iterable[object], profile: object = None, *,
@@ -35,6 +131,7 @@ def rank_places(places: Iterable[object], profile: object = None, *,
     disliked = tags(field(profile, "disliked_tags"))
     seen, previous = set(exclude_ids), set(previously_suggested_ids)
     results = []
+    adjustments: dict[str, float] = {}
     for place in places:
         pid = field(place, "id")
         if not isinstance(pid, str) or not pid.strip() or pid in seen:
@@ -49,7 +146,26 @@ def rank_places(places: Iterable[object], profile: object = None, *,
         score = float(match if match is not None else -penalty)
         if prefer_new and pid in previous:
             score -= 20
+        adjustments[pid] = -float(penalty) - (20.0 if prefer_new and pid in previous else 0.0)
         results.append(RankedPlace(pid, match, score, place))
+
+    profile_text = _profile_text(profile)
+    if results and profile_text:
+        try:
+            ranker = configured_colab_ranker()
+            scores = ranker.score(profile_text, [item.place_id for item in results]) if ranker else None
+        except Exception as exc:
+            logger.warning("TripWise MiniLM unavailable (%s); using tag ranking", type(exc).__name__)
+            scores = None
+        if scores is not None:
+            results = [
+                replace(
+                    item,
+                    semantic_score=scores[item.place_id],
+                    rank_score=100 * scores[item.place_id] + adjustments[item.place_id],
+                )
+                for item in results
+            ]
 
     def rating(item: RankedPlace) -> float:
         try:
