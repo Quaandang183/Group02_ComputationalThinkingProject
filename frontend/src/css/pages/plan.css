@@ -1390,3 +1390,546 @@
   background: linear-gradient(135deg, #1E6B47 0%, #29845B 100%) !important;
   box-shadow: 0 8px 24px rgba(30, 107, 71, 0.22) !important;
 }
+
+/* ==========================================================================
+   WEEK 2 ENHANCEMENTS: Validation, Guest Stepper, AI Loading & Error Retry
+   ========================================================================== */
+.plan-input-container.has-error {
+  border-color: #DC2626 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12) !important;
+}
+
+.plan-field-error {
+  display: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: #B91C1C;
+  line-height: 1.4;
+  padding-left: 4px;
+}
+
+.plan-budget-hint {
+  display: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0B8457;
+  padding-left: 4px;
+}
+
+.plan-stepper-container {
+  padding: 0 8px 0 12px;
+  gap: 6px;
+}
+
+.plan-stepper-container .plan-input-field {
+  text-align: center;
+  min-width: 24px;
+  padding: 0;
+}
+
+.plan-stepper-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(45, 77, 50, 0.18);
+  background: #F4F7F0;
+  color: #1E3F20;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.plan-stepper-btn:hover {
+  background: #E2ECE1;
+  border-color: #0B8457;
+  color: #0B8457;
+}
+
+.plan-submit-error-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.btn-plan-retry {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #B91C1C;
+  background: #FFFFFF;
+  color: #B91C1C;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.plan-ai-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(250, 248, 242, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.plan-ai-loading-overlay.active {
+  display: flex;
+}
+
+.plan-ai-loading-card {
+  width: 100%;
+  max-width: 310px;
+  background: #FFFFFF;
+  border: 1px solid rgba(11, 132, 87, 0.18);
+  border-radius: 22px;
+  padding: 24px 20px;
+  text-align: center;
+  box-shadow: 0 18px 40px rgba(30, 63, 32, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.plan-ai-spinner {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3.5px solid #E2ECE1;
+  border-top-color: #0B8457;
+  animation: planAiSpin 0.85s linear infinite;
+}
+
+.plan-ai-loading-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1E3F20;
+}
+
+.plan-ai-loading-sub {
+  font-size: 12.5px;
+  color: #66745F;
+  line-height: 1.45;
+}
+
+@keyframes planAiSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   WEEK 2 STEP 4: Proposal Dynamic Preview, Warnings, Checklist & Re-plan Sheet
+   ========================================================================== */
+.proposal-header-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.proposal-status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #E9EDE3;
+  color: #1E3F20;
+  border: 1px solid rgba(30, 63, 32, 0.14);
+}
+
+.proposal-meta-subtitle {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #66745F;
+  margin: -10px 0 12px 0;
+  line-height: 1.4;
+}
+
+.proposal-status-toast {
+  display: none;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+
+.proposal-status-toast.success {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
+}
+
+.proposal-status-toast.info {
+  background: #F4F7EE;
+  border: 1px solid #D5E2D0;
+  color: #2D4D32;
+}
+
+.proposal-status-toast.error {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+}
+
+.proposal-warnings-section {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.prop-warning-card {
+  background: #FFF9EB;
+  border: 1px solid #F6D88C;
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.prop-warning-card.sev-high {
+  background: #FEF2F2;
+  border-color: #FECACA;
+}
+
+.prop-warning-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.prop-warning-type {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #FDE68A;
+  color: #92400E;
+}
+
+.prop-warning-card.sev-high .prop-warning-type {
+  background: #FECACA;
+  color: #991B1B;
+}
+
+.prop-warning-title {
+  font-size: 12.5px;
+  color: #78350F;
+}
+
+.prop-warning-msg {
+  font-size: 12px;
+  color: #5C4924;
+  line-height: 1.4;
+}
+
+.prop-warning-tip {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0B8457;
+  line-height: 1.35;
+}
+
+.prop-card-address {
+  font-size: 11px;
+  color: #7A8C7B;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prop-cultural-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #546A56;
+  line-height: 1.4;
+  background: #F6F9F4;
+  border-left: 2.5px solid #0B8457;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+
+.prop-seg-cafe {
+  background: #0B8457;
+}
+
+.prop-legend-item {
+  justify-content: space-between;
+}
+
+.prop-legend-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.prop-legend-amount {
+  font-size: 12px;
+  font-weight: 700;
+  color: #14301C;
+  white-space: nowrap;
+}
+
+.prop-budget-remain-pill.over-budget {
+  background: #FEF2F2;
+  color: #B91C1C;
+  border-color: #FECACA;
+}
+
+/* Checklist Card */
+.proposal-checklist-card {
+  background: #FFFFFF;
+  border-radius: 18px;
+  border: 1px solid #DEE6DC;
+  padding: 16px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+  margin-bottom: 20px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.prop-checklist-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.prop-checklist-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1E3F20;
+}
+
+.prop-checklist-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0B8457;
+  background: #EAF5ED;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.prop-checklist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prop-checklist-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #F8FAF6;
+  border: 1px solid #E6EDE3;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.prop-checklist-row.is-checked {
+  opacity: 0.72;
+  background: #EFF5EE;
+}
+
+.prop-checklist-row.is-checked .prop-checklist-label {
+  text-decoration: line-through;
+}
+
+.prop-checklist-checkbox {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: #0B8457;
+  flex-shrink: 0;
+}
+
+.prop-checklist-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.prop-checklist-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.prop-checklist-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1E3F20;
+}
+
+.prop-checklist-cat {
+  font-size: 10px;
+  font-weight: 700;
+  color: #4D6650;
+  background: #E8F0E8;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.prop-checklist-reason {
+  font-size: 11.5px;
+  color: #66745F;
+  line-height: 1.35;
+}
+
+/* Re-plan Feedback Modal / Bottom Sheet */
+.replan-feedback-dialog {
+  width: min(361px, calc(100vw - 24px));
+  max-height: 85dvh;
+  overflow-y: auto;
+  background: #FAF8F2;
+  border-radius: 24px;
+  border: 1px solid rgba(30, 63, 32, 0.12);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+  padding: 18px 16px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+.replan-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.replan-dialog-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #1E3F20;
+}
+
+.replan-dialog-desc {
+  font-size: 12.5px;
+  color: #66745F;
+  line-height: 1.45;
+}
+
+.replan-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.replan-reason-chip {
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid #D4DFD1;
+  background: #FFFFFF;
+  color: #1E3F20;
+  font-family: var(--font-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.replan-reason-chip.selected {
+  background: #0B8457;
+  border-color: #0B8457;
+  color: #FFFFFF;
+}
+
+.replan-textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(30, 63, 32, 0.16);
+  background: #FFFFFF;
+  color: #1E3F20;
+  font-family: var(--font-main);
+  font-size: 13px;
+  resize: vertical;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.replan-textarea:focus {
+  border-color: #0B8457;
+  box-shadow: 0 0 0 3px rgba(11, 132, 87, 0.12);
+}
+
+.replan-dialog-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.btn-replan-cancel {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1.5px solid #CCD8CB;
+  background: #FFFFFF;
+  color: #1E3F20;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-replan-submit {
+  flex: 1.4;
+  min-height: 44px;
+  border-radius: 999px;
+  border: none;
+  background: #0B8457;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(11, 132, 87, 0.3);
+}
+
+.btn-proposal-edit-link {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0B8457;
+  text-decoration: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #EAF5ED;
+}

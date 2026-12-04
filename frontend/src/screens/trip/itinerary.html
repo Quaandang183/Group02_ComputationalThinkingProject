@@ -6,11 +6,6 @@
   <title>TripWise · Lịch trình</title>
   <link rel="stylesheet" href="../../css/base.css">
   <link rel="stylesheet" href="../../css/components/index.css">
-  <link rel="stylesheet" href="../../css/components/header.css">
-  <link rel="stylesheet" href="../../css/components/bottom-bar.css">
-  <link rel="stylesheet" href="../../css/components/modal.css">
-  <link rel="stylesheet" href="../../css/components/loved-modal.css">
-  <link rel="stylesheet" href="../../css/components/button.css">
   <link rel="stylesheet" href="../../css/pages/itinerary.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
   <script src="../../../main.js" defer></script>
@@ -180,15 +175,16 @@
             </div>
           </div>
 
-          <!-- Tên chuyến đi (ở giữa tiêu đề và tab toggle) -->
+          <!-- Tên chuyến đi & Tóm tắt ACTIVE (Render động) -->
           <div class="trip-title-subbar">
             <span class="trip-name-txt">Trốn phố về rừng Đà Lạt</span>
           </div>
+          <div class="itin-meta-summary" id="itineraryMetaSummary"></div>
 
           <!-- Toggle Tabs: Lịch trình | Chi phí -->
           <div class="pill-tab-toggle">
-            <a href="itinerary.html" class="pill-tab-btn active">Lịch trình</a>
-            <a href="../finance/budget.html" class="pill-tab-btn">Chi phí</a>
+            <a href="itinerary.html" class="pill-tab-btn active" id="tabItineraryLink">Lịch trình</a>
+            <a href="../finance/budget.html" class="pill-tab-btn" id="tabBudgetLink">Chi phí</a>
           </div>
         </div>
 
@@ -196,17 +192,17 @@
         <div class="month-selector-bar">
           <span class="current-month-txt">Tháng 10, 2026</span>
           <div class="month-nav-btns">
-            <button type="button" class="btn-month-arrow" aria-label="Tháng trước">
+            <button type="button" class="btn-month-arrow" id="btnItineraryPrevDay" aria-label="Ngày trước">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
             </button>
-            <button type="button" class="btn-month-arrow" aria-label="Tháng sau">
+            <button type="button" class="btn-month-arrow" id="btnItineraryNextDay" aria-label="Ngày sau">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
             </button>
           </div>
         </div>
 
-        <!-- Week Dates Track (4 date items: 23, 24, 25, 26 - Kích thước lớn 74px, cách đều nhau) -->
-        <div class="week-dates-track">
+        <!-- Week Dates Track (Render động theo số ngày chuyến đi ACTIVE) -->
+        <div class="week-dates-track" id="itineraryWeekDatesTrack">
           <button type="button" class="date-pill-item" onclick="selectDate(this)">
             <span class="num">23</span>
             <span class="dow">Thứ Sáu</span>
@@ -240,8 +236,8 @@
           </div>
         </div>
 
-        <!-- Vertical Timeline Track -->
-        <div class="timeline-track-container">
+        <!-- Vertical Timeline Track (Render động theo ngày) -->
+        <div class="timeline-track-container" id="itineraryTimelineContainer">
           <!-- Continuous Itinerary Axis Line -->
           <div class="timeline-axis-line" aria-hidden="true"></div>
 
@@ -332,10 +328,19 @@
               <span>Xem phương án</span>
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
             </a>
-            <button type="button" class="btn-ai-pill-white" onclick="window.location.href='edit_plan.html?tab=manual';" title="Tùy chỉnh lịch trình thủ công">
+            <button type="button" class="btn-ai-pill-white" id="btnManualEditItinerary" onclick="window.location.href='edit_plan.html?tab=manual';" title="Tùy chỉnh lịch trình thủ công">
               <span>Chỉnh sửa thủ công</span>
             </button>
           </div>
+        </section>
+
+        <!-- Checklist vật dụng chuẩn bị (Lưu trạng thái đã tick vào localStorage) -->
+        <section class="itin-checklist-card" id="itineraryChecklistSection" aria-label="Checklist vật dụng cần chuẩn bị">
+          <div class="itin-checklist-header">
+            <h3 class="itin-checklist-title">Checklist chuẩn bị chuyến đi</h3>
+            <span class="itin-checklist-count" id="itineraryChecklistCount">0/0</span>
+          </div>
+          <div class="itin-checklist-list" id="itineraryChecklistList"></div>
         </section>
 
       </div>
@@ -352,7 +357,7 @@
           <span>Lịch trình</span>
         </a>
 
-        <a href="map.html" class="dock-btn-row" title="Bản đồ">
+        <a href="map.html" class="dock-btn-row" id="navMapLink" title="Bản đồ">
           <img src="../../images/icons/icon-map.svg" alt="Bản đồ" width="20" height="20">
           <span>Bản đồ</span>
         </a>
@@ -644,5 +649,6 @@
       });
     }
   </script>
+  <script type="module" src="../../js/features/trips/itinerary.js"></script>
 </body>
 </html>

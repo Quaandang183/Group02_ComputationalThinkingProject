@@ -18,3 +18,7 @@ build/
 
 # Editor and OS
 .DS_Store
+
+# Ignore documentation files
+PullResquest.md
+HowToRunFrontend.md

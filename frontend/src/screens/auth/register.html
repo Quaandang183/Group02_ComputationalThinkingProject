@@ -6,7 +6,6 @@
   <title>TripWise · Đăng ký tài khoản</title>
   <link rel="stylesheet" href="../../css/base.css">
   <link rel="stylesheet" href="../../css/components/index.css">
-  <link rel="stylesheet" href="../../css/components/button.css">
   <link rel="stylesheet" href="../../css/pages/auth.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
   <script src="../../../main.js" defer></script>
@@ -37,8 +36,8 @@
       <!-- Tiêu đề: Đăng ký ở dưới nút mũi tên tương tự trang Đăng nhập -->
       <h1 class="auth-page-title">Đăng ký</h1>
 
-      <!-- Form Đăng ký (Bỏ logic kiểm tra vì chưa có data, bấm chuyển thẳng vào login.html) -->
-      <form class="auth-fields-form" id="registerForm" autocomplete="off" onsubmit="event.preventDefault(); window.location.href='login.html'; return false;">
+      <!-- Form Đăng ký -->
+      <form class="auth-fields-form" id="registerForm" autocomplete="off" novalidate>
         
         <!-- Trường 1: Họ và tên -->
         <div class="auth-field-group">
@@ -98,8 +97,8 @@
           <span>Tôi đồng ý với <strong>Điều khoản sử dụng</strong> và <strong>Chính sách bảo mật</strong>.</span>
         </label>
 
-        <!-- Nút Đăng ký tài khoản (Bấm chuyển thẳng sang login.html) -->
-        <button type="button" class="btn-auth-submit" id="btnSubmitRegister" onclick="window.location.href='login.html'" aria-label="Xác nhận đăng ký tài khoản">
+        <!-- Nút Đăng ký tài khoản -->
+        <button type="submit" class="btn-auth-submit" id="btnSubmitRegister" aria-label="Xác nhận đăng ký tài khoản">
           <span>Đăng ký tài khoản</span>
         </button>
 
@@ -115,23 +114,6 @@
 
   </div>
 
-  <script>
-    // Eye toggles for password and confirm password
-    const toggleReg = document.getElementById('btnToggleRegPwd');
-    const inputReg = document.getElementById('reg-pwd');
-    if (toggleReg && inputReg) {
-      toggleReg.addEventListener('click', () => {
-        inputReg.type = inputReg.type === 'password' ? 'text' : 'password';
-      });
-    }
-
-    const toggleConfirm = document.getElementById('btnToggleConfirmPwd');
-    const inputConfirm = document.getElementById('reg-confirm-pwd');
-    if (toggleConfirm && inputConfirm) {
-      toggleConfirm.addEventListener('click', () => {
-        inputConfirm.type = inputConfirm.type === 'password' ? 'text' : 'password';
-      });
-    }
-  </script>
+  <script type="module" src="../../js/features/auth/register.js"></script>
 </body>
 </html>

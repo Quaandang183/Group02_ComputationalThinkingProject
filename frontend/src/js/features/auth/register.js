@@ -1,0 +1,188 @@
+/**
+ * // Đường dẫn: frontend/src/js/features/auth/register.js
+ * TripWise - Register Screen Controller (src/screens/auth/register.html)
+ */
+
+import { authService } from '../../services/auth.service.js';
+
+function createFeedbackBanner(form, beforeEl) {
+  let banner = document.getElementById('authFeedbackBanner');
+  if (banner) return banner;
+
+  banner = document.createElement('div');
+  banner.id = 'authFeedbackBanner';
+  banner.setAttribute('role', 'alert');
+  banner.setAttribute('aria-live', 'polite');
+  Object.assign(banner.style, {
+    display: 'none',
+    padding: '10px 14px',
+    borderRadius: '12px',
+    fontSize: '13px',
+    lineHeight: '1.45',
+    fontWeight: '500',
+    marginTop: '4px',
+    backgroundColor: '#FEF2F2',
+    border: '1px solid #FECACA',
+    color: '#B91C1C'
+  });
+
+  if (beforeEl && beforeEl.parentNode === form) {
+    form.insertBefore(banner, beforeEl);
+  } else {
+    form.appendChild(banner);
+  }
+  return banner;
+}
+
+function showBanner(banner, message, isSuccess = false) {
+  if (!banner) return;
+  banner.textContent = message;
+  banner.style.display = 'block';
+  if (isSuccess) {
+    banner.style.backgroundColor = '#ECFDF5';
+    banner.style.borderColor = '#A7F3D0';
+    banner.style.color = '#065F46';
+  } else {
+    banner.style.backgroundColor = '#FEF2F2';
+    banner.style.borderColor = '#FECACA';
+    banner.style.color = '#B91C1C';
+  }
+}
+
+function hideBanner(banner) {
+  if (!banner) return;
+  banner.style.display = 'none';
+  banner.textContent = '';
+}
+
+function setSubmitLoading(btn, isLoading, defaultLabel = 'Đăng ký tài khoản') {
+  if (!btn) return;
+  const labelSpan = btn.querySelector('span') || btn;
+  btn.disabled = isLoading;
+  btn.style.opacity = isLoading ? '0.72' : '';
+  btn.style.pointerEvents = isLoading ? 'none' : '';
+  labelSpan.textContent = isLoading ? 'Đang tạo tài khoản...' : defaultLabel;
+}
+
+function initRegisterPage() {
+  const form = document.getElementById('registerForm');
+  const nameInput = document.getElementById('reg-name');
+  const emailInput = document.getElementById('reg-email');
+  const pwdInput = document.getElementById('reg-pwd');
+  const confirmPwdInput = document.getElementById('reg-confirm-pwd');
+  const bioInput = document.getElementById('reg-bio');
+  const termsCheckbox = document.getElementById('reg-terms');
+  const submitBtn = document.getElementById('btnSubmitRegister');
+
+  const toggleReg = document.getElementById('btnToggleRegPwd');
+  const toggleConfirm = document.getElementById('btnToggleConfirmPwd');
+
+  if (!form || !nameInput || !emailInput || !pwdInput || !confirmPwdInput || !submitBtn) return;
+
+  const banner = createFeedbackBanner(form, submitBtn);
+
+  if (toggleReg) {
+    toggleReg.addEventListener('click', () => {
+      pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
+    });
+  }
+
+  if (toggleConfirm) {
+    toggleConfirm.addEventListener('click', () => {
+      confirmPwdInput.type = confirmPwdInput.type === 'password' ? 'text' : 'password';
+    });
+  }
+
+  [nameInput, emailInput, pwdInput, confirmPwdInput, bioInput].forEach((input) => {
+    if (input) input.addEventListener('input', () => hideBanner(banner));
+  });
+  if (termsCheckbox) {
+    termsCheckbox.addEventListener('change', () => hideBanner(banner));
+  }
+
+  let isSubmitting = false;
+
+  async function handleRegisterSubmit(event) {
+    if (event) event.preventDefault();
+    if (isSubmitting) return;
+
+    const fullName = nameInput.value.trim();
+    const email = emailInput.value.trim();
+    const password = pwdInput.value;
+    const confirmPassword = confirmPwdInput.value;
+    const bio = bioInput ? bioInput.value.trim() : '';
+
+    if (!fullName) {
+      showBanner(banner, 'Vui lòng nhập họ và tên của bạn.');
+      nameInput.focus();
+      return;
+    }
+
+    if (!email) {
+      showBanner(banner, 'Vui lòng nhập địa chỉ email.');
+      emailInput.focus();
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showBanner(banner, 'Địa chỉ email không đúng định dạng (vd: ten@domain.com).');
+      emailInput.focus();
+      return;
+    }
+
+    if (!password) {
+      showBanner(banner, 'Vui lòng tạo mật khẩu.');
+      pwdInput.focus();
+      return;
+    }
+
+    if (password.length < 6) {
+      showBanner(banner, 'Mật khẩu phải có tối thiểu 6 ký tự.');
+      pwdInput.focus();
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      showBanner(banner, 'Mật khẩu nhập lại không khớp. Vui lòng kiểm tra lại.');
+      confirmPwdInput.focus();
+      return;
+    }
+
+    if (termsCheckbox && !termsCheckbox.checked) {
+      showBanner(banner, 'Bạn cần đồng ý với Điều khoản sử dụng và Chính sách bảo mật.');
+      return;
+    }
+
+    hideBanner(banner);
+    isSubmitting = true;
+    setSubmitLoading(submitBtn, true, 'Đăng ký tài khoản');
+
+    try {
+      await authService.register({
+        full_name: fullName,
+        email,
+        password,
+        bio
+      });
+      showBanner(banner, 'Đăng ký thành công! Đang chuyển tới Trang chủ...', true);
+      window.location.href = '../trip/home.html';
+    } catch (error) {
+      const msg = error?.message || 'Đăng ký tài khoản thất bại. Vui lòng thử lại.';
+      showBanner(banner, msg, false);
+    } finally {
+      isSubmitting = false;
+      setSubmitLoading(submitBtn, false, 'Đăng ký tài khoản');
+    }
+  }
+
+  form.addEventListener('submit', handleRegisterSubmit);
+  if (submitBtn.type !== 'submit') {
+    submitBtn.addEventListener('click', handleRegisterSubmit);
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initRegisterPage);
+} else {
+  initRegisterPage();
+}

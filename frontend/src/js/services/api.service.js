@@ -5,7 +5,7 @@
  */
 
 const API_CONFIG = {
-  BASE_URL: (typeof window !== 'undefined' && window.__ENV__?.API_BASE_URL) || 'http://localhost:3000/api',
+  BASE_URL: (typeof window !== 'undefined' && window.__ENV__?.API_BASE_URL) || 'http://127.0.0.1:8000/api',
   TIMEOUT_MS: 5000,
   HEADERS: {
     'Content-Type': 'application/json',

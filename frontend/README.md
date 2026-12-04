@@ -1,12 +1,14 @@
 # TripWise Frontend
 
-Giao diện di động (Mobile-first `393px`) cho ứng dụng lập kế hoạch du lịch **TripWise**, xây dựng bằng **HTML5 / CSS3 (kiến trúc 3 tầng) / JavaScript thuần**, đóng gói bằng **Vite Multi-Page App (MPA)** và **Capacitor Android**.
+Giao diện di động (Mobile-first `393px`, tương thích `360px`–`430px`) cho ứng dụng lập kế hoạch du lịch thông minh **TripWise**, xây dựng bằng **HTML5 / CSS3 (kiến trúc 3 tầng) / JavaScript ES Modules**, đóng gói bằng **Vite Multi-Page App (MPA)** và **Capacitor Android**.
+
+> **Trạng thái hiện tại:** Hoàn thiện mốc **Tuần 1 + Tuần 2** — đủ 14/14 màn hình Responsive Mobile, chốt API Contract & Mock Data chuẩn schema, tầng Core HTTP Client (`api-client.js`), luồng Auth (`login`/`register`/`/me`) và trọn luồng **Core AI Planning** (`Plan → Generate → AI Preview → Re-plan Feedback → Apply → Official Itinerary → Home Sync`).
 
 ---
 
 ## 1. Công nghệ & Cấu trúc thư mục
 
-- **Frontend Core:** HTML5, CSS3 (3-Tier CSS Architecture), Vanilla JavaScript
+- **Frontend Core:** HTML5, CSS3 (3-Tier Modular CSS), Vanilla JavaScript (ES Modules)
 - **Bundler:** Vite 8 (Multi-Page App, `base: './'`)
 - **Mobile Native Wrapper:** Capacitor 8 Android (`appId: com.tripwise.app`, `webDir: dist`)
 
@@ -17,24 +19,28 @@ frontend/
 ├── capacitor.config.ts                  # Cấu hình Capacitor Android (TypeScript chuẩn Capacitor 8)
 ├── capacitor.config.json                # Cấu hình Capacitor tương thích ngược
 ├── package.json                         # Scripts chạy Web Dev, Build, Preview & Android Sync
-├── .env.example                         # Mẫu biến môi trường (API URL, Mock Mode)
-├── .gitignore                           # Quy tắc loại trừ node_modules, dist, .vite, .env & file build tạm
+├── .env.example                         # Mẫu biến môi trường (VITE_API_BASE_URL, VITE_USE_MOCK_API)
+├── .gitignore                           # Loại trừ node_modules, dist, .vite, .env & file build tạm
 ├── README.md                            # Tài liệu hướng dẫn chính (file này)
+├── PullRequest.md                       # Tài liệu tổng hợp Pull Request bàn giao Tuần 1 + Tuần 2
 ├── HowToRunFrontend.md                  # Tài liệu chạy nhanh local dự phòng
 ├── run.bat                              # Script 1-click khởi động server local dự phòng trên Windows
 ├── main.js                              # Client Web Components runtime & Node.js HTTP server dự phòng
 ├── main.py                              # Python 3 HTTP server dự phòng (khi không dùng Vite/Node)
 ├── docs/                                # Tài liệu kỹ thuật bàn giao
-│   └── frontend-ui-inventory.md         # Kiểm kê chi tiết 14 màn hình, design tokens & ma trận responsive
+│   ├── frontend-ui-inventory.md         # Kiểm kê 14 màn hình, design tokens & ma trận responsive (Tuần 1)
+│   └── api-contract-frontend.md         # Hợp đồng API chuẩn hóa Auth + Core AI Planning (Tuần 2)
 ├── src/
 │   ├── css/                             # Kiến trúc CSS 3 tầng (Modular CSS)
 │   │   ├── base.css                     # Tầng 1: Biến :root, Safe-Area, reset, font, khung mobile 393px
 │   │   ├── components/                  # Tầng 2: bottom-bar.css, button.css, header.css, index.css, loved-modal.css, modal.css
 │   │   └── pages/                       # Tầng 3: auth.css, budget.css, edit.css, home.css, itinerary.css, map.css, plan.css, profile.css
 │   ├── js/                              # Kiến trúc JavaScript phân lớp (Layered JS)
-│   │   ├── core/                        # Lõi ứng dụng: router.js, storage.js
-│   │   ├── services/                    # Giao tiếp API & Mock Fallback: api.service.js, auth.service.js, trip.service.js
-│   │   ├── features/                    # Logic nghiệp vụ theo miền: auth.js, budget.js, trip.js
+│   │   ├── core/                        # Lõi giao tiếp & cấu hình: config.js, api-client.js, auth-storage.js, router.js, storage.js
+│   │   ├── services/                    # Lớp Service & Mock Data: mock-data.js, auth.service.js, trips.service.js, trip.service.js, api.service.js
+│   │   ├── features/                    # Controller theo màn hình & miền nghiệp vụ
+│   │   │   ├── auth/                    # login.js, register.js, session-sync.js
+│   │   │   └── trips/                   # plan.js, proposal.js, itinerary.js, home.js
 │   │   ├── components/                  # Logic cho component dùng lại: Header.js, BottomBar.js, LovedModal.js
 │   │   └── native/                      # Tích hợp Capacitor & thiết bị: capacitor-bridge.js, safe-area.js
 │   ├── screens/                         # 14 màn hình HTML chia theo 4 cụm nghiệp vụ
@@ -47,29 +53,32 @@ frontend/
 │       ├── backgrounds/                 # Ảnh nền hoa văn văn hóa, botanical & nền bản đồ (8 tệp)
 │       ├── destinations/                # Ảnh các địa điểm du lịch, quán ăn & danh lam thắng cảnh (13 tệp)
 │       └── icons/                       # Hệ thống biểu tượng giao diện SVG sắc nét (30 tệp)
-├── node_modules/                        # Thư viện phụ thuộc (Vite, Capacitor, TypeScript) cài bởi npm (KHÔNG commit)
 ├── android/                             # Native Android project (Capacitor)
 ├── dist/                                # Thư mục build production của Vite (KHÔNG chỉnh tay, không commit)
-└── tests/                               # Bộ script kiểm toán tự động & báo cáo Smoke Test (smoke-test-week1.md)
+└── tests/                               # Bộ script kiểm thử E2E tự động & báo cáo Smoke Test (Tuần 1 & Tuần 2)
+    ├── smoke-test-week1.md
+    ├── smoke-test-week2.md
+    ├── test_e2e_week2_full.mjs          # Kiểm thử E2E-01 → E2E-06 (393x852 & 360x800 + 401/429/Timeout)
+    └── audit_week2_full_system.mjs      # Quét toàn hệ thống 14/14 màn hình x 3 viewport (360/393/412)
 ```
 
 ---
 
 ## 2. Yêu cầu môi trường
 
-- **Chạy Web Dev & Build:**
+- **Chạy Web Dev, Preview & Build:**
   - [Node.js LTS](https://nodejs.org/) (v18+ khuyến nghị) đi kèm `npm`.
 - **Build & chạy ứng dụng Android (APK):**
   - [Android Studio](https://developer.android.com/studio) (đi kèm Android SDK & Emulator).
-  - **JDK 17+** và thiết lập biến môi trường `ANDROID_HOME` (trỏ về thư mục Android SDK, ví dụ `C:\Users\<USER>\AppData\Local\Android\Sdk`).
+  - **JDK 17+** và thiết lập biến môi trường `ANDROID_HOME` (ví dụ `C:\Users\<USER>\AppData\Local\Android\Sdk`).
 
 ---
 
-## 3. Cài đặt & Chạy Web Dev (Windows CMD / PowerShell)
+## 3. Cài đặt & Chạy Web Dev / Preview (Windows CMD / PowerShell)
 
 ```powershell
 # 1. Di chuyển vào thư mục frontend
-cd C:\Users\USER2\frontend
+cd C:\Users\USER2\Group02_ComputationalThinkingProject\frontend
 
 # 2. Cài đặt dependencies
 npm install
@@ -78,37 +87,72 @@ npm install
 npm run dev
 ```
 
-> **Lưu ý PowerShell:** Nếu Windows chặn chạy `npm.ps1` do Execution Policy, dùng `npm.cmd run dev` hoặc chạy trên **Command Prompt (CMD)**.
+> **Lưu ý PowerShell:** Nếu Windows chặn chạy `npm.ps1` do Execution Policy, dùng `npm.cmd run dev` (hoặc `npx.cmd`) hoặc chạy trên **Command Prompt (CMD)**.
 
-- Địa chỉ mặc định: `http://localhost:5173/` (tự động chuyển hướng sang `http://localhost:5173/src/screens/auth/intro.html`).
-- Build production ra `dist/`:
+- **Địa chỉ mặc định (Dev):** `http://localhost:5173/` (tự động điều hướng sang `src/screens/auth/intro.html`).
+- **Build production (`dist/`):**
   ```powershell
   npm run build
   ```
-- Xem trước bản build production (`dist/`):
+- **Xem trước bản build production (`dist/`):**
   ```powershell
   npm run preview
   ```
   *(Mặc định chạy tại `http://localhost:4173/`)*
 
-### Đường dẫn truy cập nhanh các màn hình chính (Vite Dev `5173`)
+### Danh sách 14 màn hình
 
-| Nhóm | Màn hình | Đường dẫn |
-| :--- | :--- | :--- |
-| **Auth** | Giới thiệu (Mặc định) | `http://localhost:5173/src/screens/auth/intro.html` |
-| **Auth** | Đăng nhập / Đăng ký | `http://localhost:5173/src/screens/auth/login.html` · `register.html` |
-| **Trip** | Trang chủ | `http://localhost:5173/src/screens/trip/home.html` |
-| **Trip** | Lập kế hoạch / Đề xuất | `http://localhost:5173/src/screens/trip/plan.html` · `proposal.html` |
-| **Trip** | Lịch trình / Tinh chỉnh / Phương án | `http://localhost:5173/src/screens/trip/itinerary.html` · `edit_plan.html` · `suggestion.html` |
-| **Trip** | Bản đồ lộ trình | `http://localhost:5173/src/screens/trip/map.html` |
-| **Finance** | Ngân sách / Thống kê chi tiêu | `http://localhost:5173/src/screens/finance/budget.html` · `spending.html` |
-| **Account** | Hồ sơ cá nhân / Xóa tài khoản | `http://localhost:5173/src/screens/account/profile.html` · `delete_account.html` |
+| Nhóm | Màn hình | Đường dẫn (Vite Dev `5173`) | Chức năng chính Tuần 2 |
+| :--- | :--- | :--- | :--- |
+| **Auth** | Giới thiệu (Mặc định) | `/src/screens/auth/intro.html` | Điểm vào mặc định |
+| **Auth** | Đăng nhập / Đăng ký | `/src/screens/auth/login.html` · `register.html` | JWT Auth, validation, thông báo `401` hết phiên |
+| **Trip** | Trang chủ | `/src/screens/trip/home.html` | Đồng bộ user (`/me`), thẻ chuyến đi `ACTIVE`, lối tắt địa điểm |
+| **Trip** | Lập kế hoạch | `/src/screens/trip/plan.html` | Form validation chặt, stepper số người, `POST /trips/generate` |
+| **Trip** | Đề xuất AI & Re-plan | `/src/screens/trip/proposal.html` | Preview `% Match`, 6 mục ngân sách, cảnh báo, `POST /replan-feedback`, `POST /apply` |
+| **Trip** | Lịch trình chính thức | `/src/screens/trip/itinerary.html` | Hiển thị chuyến `ACTIVE`, chuyển ngày, checklist bền vững, truyền `trip_id` |
+| **Trip** | Tinh chỉnh / Gợi ý / Bản đồ | `/src/screens/trip/edit_plan.html` · `suggestion.html` · `map.html` | Nhận `?trip_id=...` từ lịch trình chính thức |
+| **Finance** | Ngân sách / Chi tiêu | `/src/screens/finance/budget.html` · `spending.html` | Theo dõi ngân sách & chi tiêu chuyến đi |
+| **Account** | Hồ sơ / Xóa tài khoản | `/src/screens/account/profile.html` · `delete_account.html` | Đồng bộ thông tin user & đăng xuất an toàn |
 
 ---
 
-## 4. Đồng bộ & Build Android (Capacitor)
+## 4. Chế độ Mock Mode vs Kết nối FastAPI thật
 
-Toàn bộ lệnh khớp trực tiếp với `scripts` trong `package.json`:
+Frontend mặc định bật **Mock Mode** (`VITE_USE_MOCK_API=true`) sử dụng dữ liệu chuẩn schema trong `src/js/services/mock-data.js` để có thể chạy Web Preview hoặc APK Android demo độc lập ngay cả khi chưa khởi chạy server FastAPI.
+
+### Cách 1: Cấu hình qua file `.env.local` (trước khi `dev` / `build`)
+Sao chép `.env.example` thành `.env.local` (**không commit file `.env.local`**):
+
+```env
+# false = gọi FastAPI thật | true = chạy Mock Mode độc lập
+VITE_USE_MOCK_API=false
+
+# Chọn đúng địa chỉ Backend FastAPI (KHÔNG có /api/v1 ở cuối):
+# - Web trên cùng máy: http://localhost:8000
+# - Android Emulator:  http://10.0.2.2:8000
+# - Máy Android thật cùng Wi-Fi LAN: http://192.168.x.x:8000
+VITE_API_BASE_URL=http://localhost:8000
+```
+
+Sau khi đổi `.env.local`, chạy lại `npm run android:build` nếu cần đóng gói sang Android.
+
+### Cách 2: Chuyển nóng lúc runtime (không cần build lại)
+Mở Console (Chrome DevTools hoặc Android WebView Inspector):
+
+```js
+// Chuyển sang gọi FastAPI thật qua IP LAN
+localStorage.setItem('tripwise_use_mock_api', 'false');
+localStorage.setItem('tripwise_api_base_url', 'http://192.168.1.10:8000');
+location.reload();
+
+// Quay lại Mock Mode demo offline
+localStorage.setItem('tripwise_use_mock_api', 'true');
+location.reload();
+```
+
+---
+
+## 5. Đồng bộ & Build Android (Capacitor)
 
 ```powershell
 # Build Vite (dist/) và đồng bộ toàn bộ web assets sang android/
@@ -129,27 +173,36 @@ cd android
 .\gradlew.bat assembleDebug
 ```
 
-File APK đầu ra sau khi build thành công:
-`android\app\build\outputs\apk\debug\app-debug.apk`
+File APK đầu ra: `android\app\build\outputs\apk\debug\app-debug.apk`.
 
-> **Lưu ý khi gọi API nội bộ (HTTP) ở các tuần sau:** `AndroidManifest.xml` đã có quyền `android.permission.INTERNET`. Nếu cần gọi local dev API qua HTTP (không phải HTTPS), bổ sung `android:usesCleartextTraffic="true"` vào thẻ `<application>` (chỉ dùng cho môi trường dev) hoặc cấu hình `network_security_config.xml`.
-
----
-
-## 5. Biến môi trường & Script chạy dự phòng
-
-- **`.env.example` (chuẩn bị cho tích hợp Backend):** Khi kết nối API ở các tuần tiếp theo, sao chép `.env.example` thành `.env` (chứa biến tiền tố `VITE_`, ví dụ `VITE_API_BASE_URL`). **Tuyệt đối không commit file `.env` thật** lên Git.
-- **File chạy nhanh dự phòng (Legacy Local Server):** Dự án giữ lại `run.bat`, `main.js` (Node.js server cổng `3000`), `main.py` (Python 3 server dự phòng) và `HowToRunFrontend.md` để thành viên có thể xem nhanh UI cục bộ mà không cần cài `node_modules`.
+> **Cấu hình mạng Android:** `android/app/src/main/AndroidManifest.xml` đã cấu hình sẵn quyền `android.permission.INTERNET` và `android:usesCleartextTraffic="true"` để gọi mượt FastAPI nội bộ (`http://10.0.2.2:8000` hoặc `http://<IP-LAN>:8000`) trong giai đoạn phát triển/demo.
 
 ---
 
-## 6. Xử lý nhanh 4 lỗi thường gặp
+## 6. Kiểm thử tự động (QA Scripts)
 
-1. **Cổng `5173` / `4173` / `3000` đang bị chiếm (`EADDRINUSE`):**
-   - Tắt terminal cũ đang chạy server (`Ctrl + C`), hoặc đổi cổng trực tiếp: `npx vite --port 5174`.
-2. **Thêm màn hình HTML mới nhưng khi build `dist/` không thấy file (lỗi 404):**
-   - Mọi màn hình mới trong `src/screens/**` bắt buộc phải được khai báo thêm trong `build.rollupOptions.input` của file `vite.config.js`, sau đó chạy lại `npm run build`.
-3. **Lỗi 404 hình ảnh / CSS khi mở app trên Android:**
-   - Do chưa đồng bộ `dist/` mới nhất sang `android/app/src/main/assets/public/`. Chạy lại `npm run android:build` (`npm run build && npx cap sync android`).
-4. **Giao diện trên Android vẫn hiện bản cũ (lỗi cache WebView):**
-   - Trong Android Studio chọn **Build → Clean Project**, gỡ app cũ trên Emulator/máy thật (hoặc xóa dữ liệu ứng dụng), chạy lại `npm run android:build` rồi nhấn **Run** lại.
+```powershell
+# 1. Chạy full luồng E2E Tuần 2 (E2E-01 → E2E-06, bao gồm 401/429/Timeout trên 393x852 & 360x800)
+node tests/test_e2e_week2_full.mjs
+
+# 2. Quét toàn hệ thống 14/14 màn hình x 3 mobile viewport (360x800, 393x852, 412x915)
+node tests/audit_week2_full_system.mjs
+```
+
+Xem chi tiết báo cáo nghiệm thu tại `tests/smoke-test-week1.md` và `tests/smoke-test-week2.md`.
+
+---
+
+## 7. Xử lý nhanh các lỗi thường gặp
+
+1. **Cổng `5173` / `4173` đang bị chiếm (`EADDRINUSE`):**
+   - Tắt terminal cũ (`Ctrl + C`) hoặc chạy đổi cổng: `npx vite --port 5174`.
+2. **Gọi FastAPI từ điện thoại Android thật bị lỗi `Không thể kết nối tới máy chủ TripWise`:**
+   - Kiểm tra máy tính & điện thoại có cùng mạng Wi-Fi LAN; khởi chạy FastAPI với `--host 0.0.0.0 --port 8000`; mở tường lửa Windows cho cổng `8000`; và đặt `VITE_API_BASE_URL=http://<IP-LAN>:8000` (không dùng `localhost`).
+3. **Gặp lỗi HTTP `401` hoặc `429` khi gọi Backend thật:**
+   - `401`: `api-client.js` tự động xóa token cũ, chuyển về `login.html` và hiện thông báo hết phiên.
+   - `429`: UI tự động đóng Loading overlay và hiện thông báo nhắc người dùng chờ trước khi thử lại.
+4. **Lỗi 404 hình ảnh/CSS hoặc giao diện cũ trên Android WebView:**
+   - Chạy lại `npm run android:build` (`npm run build && npx cap sync android`), trong Android Studio chọn **Build → Clean Project**, gỡ app cũ trên Emulator/máy thật rồi chạy lại.
+5. **Dự phòng không cần `node_modules`:**
+   - Giữ lại `run.bat`, `main.js`, `main.py` và `HowToRunFrontend.md` để xem nhanh giao diện cục bộ khi chưa cài dependencies.
