@@ -14,13 +14,16 @@ from typing import Any, Dict, Optional
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from passlib.context import CryptContext
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.database.connection import get_db
 
 # ==============================================================================
 # 1. BĂM MẬT KHẨU (BCRYPT PASSWORD HASHING)
@@ -95,20 +98,60 @@ async def get_current_user_id(credentials: Optional[HTTPAuthorizationCredentials
 
 
 # ==============================================================================
-# 3. RATE LIMITING (SLOWAPI) & CẤU HÌNH CORS
+# 3. RATE LIMITING PHÂN TẦNG (SLOWAPI) & CẤU HÌNH CORS
 # ==============================================================================
-# Khởi tạo bộ chặn Rate Limiter theo địa chỉ IP của Client
+AI_RATE_LIMIT: str = settings.AI_RATE_LIMIT  # Mặc định "3/minute" cho endpoint AI nặng
+
+
+def get_user_or_ip_key(request: Request) -> str:
+    """
+    Trích xuất khóa định danh cho Rate Limiter: ưu tiên user_id (sub) từ JWT Bearer Token
+    để giới hạn chính xác theo từng người dùng (VD: 3 lần/phút/user), fallback về địa chỉ IP.
+    """
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            try:
+                payload = jwt.decode(
+                    token,
+                    settings.JWT_SECRET_KEY,
+                    algorithms=[settings.JWT_ALGORITHM],
+                )
+                user_id = payload.get("sub")
+                if user_id:
+                    return f"user:{user_id}"
+            except jwt.PyJWTError:
+                pass
+    return f"ip:{get_remote_address(request)}"
+
+
+# Khởi tạo bộ chặn Rate Limiter theo User (fallback IP) với ngưỡng mặc định
 limiter = Limiter(
-    key_func=get_remote_address,
+    key_func=get_user_or_ip_key,
     default_limits=[settings.DEFAULT_RATE_LIMIT],
 )
+
+# Decorator giới hạn phân tầng cho các endpoint gọi LLM nặng:
+# POST /api/trips/generate, POST /api/trips/{id}/replan-feedback, POST /api/trips/{id}/resolve-conflict
+ai_rate_limit = limiter.limit(AI_RATE_LIMIT, key_func=get_user_or_ip_key)
+
+
+def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    """Trả về lỗi HTTP 429 chuẩn tiếng Việt khi vượt ngưỡng tần suất gọi API."""
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={
+            "detail": "Bạn đã vượt quá giới hạn tần suất gọi API. Vui lòng thử lại sau ít phút."
+        },
+    )
 
 
 def setup_security_and_cors(app: Any) -> None:
     """Gắn Middleware CORS và bộ bắt lỗi Rate Limit vào ứng dụng FastAPI chính."""
     # 1. Gắn Handler cho lỗi 429 Too Many Requests
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
     # 2. Cấu hình CORS an toàn
     app.add_middleware(
@@ -128,13 +171,78 @@ def check_group_member_permission(user_id: str, trip_id: str, db_session: Any) -
     Kiểm tra người dùng hiện tại có phải thành viên hợp lệ trong Trip_Members của chuyến đi không.
     Ngăn chặn hoàn toàn truy cập trái phép từ user ngoài nhóm.
     """
-    from app.database.models import Trip, TripMember
+    from app.database.queries import is_user_in_trip
 
-    # 1. Kiểm tra nếu là Trưởng nhóm (Owner)
-    is_owner = db_session.query(Trip).filter(Trip.trip_id == trip_id, Trip.owner_id == user_id).first()
-    if is_owner:
-        return True
+    return is_user_in_trip(db=db_session, user_id=user_id, trip_id=trip_id)
 
-    # 2. Kiểm tra nếu là Thành viên tham gia
-    is_member = db_session.query(TripMember).filter(TripMember.trip_id == trip_id, TripMember.user_id == user_id).first()
-    return bool(is_member)
+
+async def require_trip_member(
+    request: Request,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+) -> str:
+    """
+    FastAPI Dependency kiểm tra người dùng hiện tại thuộc nhóm chuyến đi (Owner hoặc Member).
+    Hỗ trợ linh hoạt tên path parameter là `{trip_id}` hoặc `{id}`.
+    - Trả về 400 nếu thiếu mã chuyến đi trong đường dẫn.
+    - Trả về 404 nếu chuyến đi không tồn tại.
+    - Trả về 403 Forbidden nếu user không thuộc nhóm.
+    """
+    from app.database.queries import trip_exists
+
+    trip_id = request.path_params.get("trip_id") or request.path_params.get("id")
+    if not trip_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Thiếu mã chuyến đi trong yêu cầu.",
+        )
+
+    if not trip_exists(db=db, trip_id=trip_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy chuyến đi.",
+        )
+
+    if not check_group_member_permission(user_id=current_user_id, trip_id=trip_id, db_session=db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền truy cập vào lịch trình của nhóm này.",
+        )
+
+    return current_user_id
+
+
+async def require_trip_owner(
+    request: Request,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+) -> str:
+    """
+    FastAPI Dependency kiểm tra người dùng hiện tại là Trưởng nhóm (Owner) của chuyến đi.
+    Hỗ trợ linh hoạt tên path parameter là `{trip_id}` hoặc `{id}`.
+    - Trả về 400 nếu thiếu mã chuyến đi trong đường dẫn.
+    - Trả về 404 nếu chuyến đi không tồn tại.
+    - Trả về 403 Forbidden nếu không phải trưởng nhóm.
+    """
+    from app.database.queries import is_user_trip_owner, trip_exists
+
+    trip_id = request.path_params.get("trip_id") or request.path_params.get("id")
+    if not trip_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Thiếu mã chuyến đi trong yêu cầu.",
+        )
+
+    if not trip_exists(db=db, trip_id=trip_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy chuyến đi.",
+        )
+
+    if not is_user_trip_owner(db=db, user_id=current_user_id, trip_id=trip_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ trưởng nhóm mới có quyền thực hiện thao tác này.",
+        )
+
+    return current_user_id
