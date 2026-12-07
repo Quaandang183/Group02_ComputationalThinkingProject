@@ -111,6 +111,7 @@ class RankedPlace:
     rank_score: float
     place: object
     semantic_score: float | None = None
+    disliked_tag_matches: int = 0
 
 
 def _profile_text(profile: object) -> str:
@@ -129,6 +130,8 @@ def rank_places(places: Iterable[object], profile: object = None, *,
                 prefer_new: bool = False) -> list[RankedPlace]:
     wanted = tags(field(profile, "travel_styles")) | tags(field(profile, "food_preferences"))
     disliked = tags(field(profile, "disliked_tags"))
+    member_count = field(profile, "member_count")
+    is_group = type(member_count) is int and member_count > 1
     seen, previous = set(exclude_ids), set(previously_suggested_ids)
     results = []
     adjustments: dict[str, float] = {}
@@ -141,13 +144,14 @@ def rank_places(places: Iterable[object], profile: object = None, *,
         category = field(place, "category")
         if isinstance(category, str) and category.strip():
             labels.add(normalized(category))
-        penalty = 25 * min(len(disliked & labels), 2)
+        conflicts = len(disliked & labels)
+        penalty = 25 * min(conflicts, 2)
         match = max(0, round(100 * len(wanted & labels) / len(wanted)) - penalty) if wanted and labels else None
         score = float(match if match is not None else -penalty)
         if prefer_new and pid in previous:
             score -= 20
         adjustments[pid] = -float(penalty) - (20.0 if prefer_new and pid in previous else 0.0)
-        results.append(RankedPlace(pid, match, score, place))
+        results.append(RankedPlace(pid, match, score, place, disliked_tag_matches=conflicts))
 
     profile_text = _profile_text(profile)
     if results and profile_text:
@@ -174,4 +178,12 @@ def rank_places(places: Iterable[object], profile: object = None, *,
             return 0.0
         return value if math.isfinite(value) and 0 <= value <= 5 else 0.0
 
-    return sorted(results, key=lambda item: (-item.rank_score, -rating(item), item.place_id))
+    return sorted(
+        results,
+        key=lambda item: (
+            is_group and item.disliked_tag_matches > 0,
+            -item.rank_score,
+            -rating(item),
+            item.place_id,
+        ),
+    )
