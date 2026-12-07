@@ -7,9 +7,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
-const FRONTEND_DIR = path.resolve(process.cwd());
+const FRONTEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const REF_DIR = 'D:\\Quân\\hcmus\\kỳ 4\\tu duy tinh toan\\frontend';
 const PREVIEW_PORT = 4179;
 const REF_PORT = 4180;

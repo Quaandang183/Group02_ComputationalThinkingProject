@@ -4,9 +4,8 @@ const fs = require('fs');
 
 /**
  * Custom Vite plugin để copy nguyên vẹn các tài nguyên tham chiếu động
- * (main.js non-module client runtime, src/images/** cho đường dẫn động/onerror,
- * src/js/**) sang dist/ nhằm đảm bảo 0 lỗi 404
- * trên cả Web Preview lẫn Capacitor Android WebView.
+ * (src/images/** cho đường dẫn động/onerror, src/js/**) sang dist/
+ * nhằm đảm bảo 0 lỗi 404 trên cả Web Preview lẫn Capacitor Android WebView.
  */
 function copyStaticRuntimeAssets() {
   return {
@@ -29,14 +28,11 @@ function copyStaticRuntimeAssets() {
         }
       };
 
-      // 1. Copy main.js ở gốc -> dist/main.js (để <script src="../../../main.js" defer> hoạt động 100%)
-      copyRecursive(resolve(rootDir, 'main.js'), resolve(distDir, 'main.js'));
-
-      // 2. Copy toàn bộ src/images sang dist/src/images (và dist/images để tương thích đường dẫn động)
+      // 1. Copy toàn bộ src/images sang dist/src/images (và dist/images để tương thích đường dẫn động)
       copyRecursive(resolve(rootDir, 'src/images'), resolve(distDir, 'src/images'));
       copyRecursive(resolve(rootDir, 'src/images'), resolve(distDir, 'images'));
 
-      // 3. Copy src/js (bao gồm core, services, features, components, native) sang dist/src/js
+      // 2. Copy src/js (bao gồm core, services, features, components, native) sang dist/src/js
       copyRecursive(resolve(rootDir, 'src/js'), resolve(distDir, 'src/js'));
     }
   };
@@ -60,10 +56,12 @@ module.exports = defineConfig({
       input: {
         root: resolve(__dirname, 'index.html'),
 
-        // Auth screens (3)
+        // Auth screens (5: intro, login, register, terms, privacy)
         authIntro: resolve(__dirname, 'src/screens/auth/intro.html'),
         authLogin: resolve(__dirname, 'src/screens/auth/login.html'),
         authRegister: resolve(__dirname, 'src/screens/auth/register.html'),
+        terms: resolve(__dirname, 'src/screens/auth/terms.html'),
+        privacy: resolve(__dirname, 'src/screens/auth/privacy.html'),
 
         // Trip screens (7)
         tripHome: resolve(__dirname, 'src/screens/trip/home.html'),

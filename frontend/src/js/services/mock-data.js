@@ -589,5 +589,288 @@ export const MOCK_ERROR_RESPONSES = {
       message: 'Yêu cầu quá thời gian chờ. Vui lòng kiểm tra kết nối và thử lại.',
       details: []
     }
+  },
+  FORBIDDEN: {
+    status: 403,
+    error: {
+      code: 'FORBIDDEN',
+      message: 'Bạn không thuộc nhóm chuyến đi này nên không thể thực hiện thao tác.',
+      details: []
+    }
+  },
+  NOT_FOUND: {
+    status: 404,
+    error: {
+      code: 'NOT_FOUND',
+      message: 'Mã mời hoặc tài nguyên yêu cầu không tồn tại.',
+      details: []
+    }
+  },
+  CONFLICT_CHECKIN: {
+    status: 409,
+    error: {
+      code: 'ALREADY_CHECKED_IN',
+      message: 'Bạn đã check-in tại địa điểm này trước đó rồi.',
+      details: []
+    }
+  },
+  OUT_OF_RANGE_CHECKIN: {
+    status: 400,
+    error: {
+      code: 'CHECKIN_OUT_OF_RANGE',
+      message: 'Bạn đang ở quá xa điểm đến (yêu cầu nằm trong bán kính 300m để check-in).',
+      details: [{ field: 'distance_meters', max_allowed: 300 }]
+    }
   }
+};
+
+// ==============================================================================
+// WEEK 3 MOCK DATASETS (Group Invite/Join, GPS Check-in, Smart Notice, Explore)
+// Mọi image_url đều khớp 100% file có thật trong frontend/src/images/
+// ==============================================================================
+
+export const MOCK_GROUP_INVITE = {
+  trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+  invite_code: 'TW-DL88',
+  invite_link: 'https://tripwise.app/join/TW-DL88',
+  deep_link: 'tripwise://join/TW-DL88',
+  expires_at: '2026-12-11T23:59:59+07:00',
+  members: [
+    {
+      user_id: MOCK_USER.user_id,
+      full_name: MOCK_USER.full_name,
+      avatar_url: MOCK_USER.avatar_url,
+      role: 'OWNER',
+      joined_at: '2026-11-27T14:05:00+07:00'
+    },
+    {
+      user_id: 'usr_minh_002',
+      full_name: 'Minh Quân',
+      avatar_url: '',
+      role: 'MEMBER',
+      joined_at: '2026-11-28T09:15:00+07:00'
+    },
+    {
+      user_id: 'usr_thao_003',
+      full_name: 'Thảo Vy',
+      avatar_url: '',
+      role: 'MEMBER',
+      joined_at: '2026-11-29T18:30:00+07:00'
+    }
+  ]
+};
+
+export const MOCK_CHECKIN_RESPONSE = {
+  trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+  item_id: 'item_d1_01',
+  checked_in: true,
+  checked_in_at: '2026-12-12T08:42:00+07:00',
+  distance_meters: 31,
+  checked_in_count: 2,
+  total_members: 3,
+  progress_label: '2/3 thành viên đã check-in',
+  time_status: 'ON_TIME',
+  schedule_adjusted: false,
+  updated_items: []
+};
+
+export const MOCK_NOTIFICATIONS = {
+  unread_count: 2,
+  notifications: [
+    {
+      notification_id: 'ntf_weather_01',
+      trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+      type: 'WEATHER_ALERT',
+      title: 'Cảnh báo mưa rào lúc 15:00 tại khu vực ngoài trời',
+      message: 'Dự báo mưa rào 75% vào buổi chiều Ngày 1 tại TP. Đà Lạt. TripWise đề xuất chuyển sang Bảo tàng Lâm Đồng (trong nhà, có mái che) cách đó 1,8 km.',
+      is_read: false,
+      created_at: '2026-12-12T10:15:00+07:00',
+      action_required: true,
+      conflict_payload: {
+        item_id: 'item_d1_03_v2',
+        reason: 'WEATHER_RAIN',
+        suggested_place: {
+          place_id: 'plc_bao_tang_lam_dong',
+          place_name: 'Bảo tàng Lâm Đồng & Cung Nam Phương Hoàng Hậu',
+          category: 'culture',
+          address: '4 Hùng Vương, Phường 10, TP. Đà Lạt',
+          latitude: 11.9462,
+          longitude: 108.4593,
+          estimated_cost: 60000,
+          opening_hours: '07:30 - 17:00',
+          is_indoor: true,
+          cultural_note: 'Lưu giữ hơn 15.000 hiện vật văn hóa các dân tộc Tây Nguyên và dinh thự thanh lịch của Nam Phương Hoàng Hậu.',
+          image_url: '../../images/destinations/place_bao_tang.png'
+        }
+      }
+    },
+    {
+      notification_id: 'ntf_traffic_02',
+      trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+      type: 'TRAFFIC_ALERT',
+      title: 'Ùn tắc cục bộ tuyến đèo Prenn hướng Thác Datanla',
+      message: 'Lưu lượng xe tăng cao khung 08:30 – 10:00. Bạn có thể chuyển sang Ga Đà Lạt gần trung tâm để tiết kiệm 25 phút di chuyển.',
+      is_read: false,
+      created_at: '2026-12-13T07:45:00+07:00',
+      action_required: true,
+      conflict_payload: {
+        item_id: 'item_d2_01_v2',
+        reason: 'TRAFFIC_CONGESTION',
+        suggested_place: {
+          place_id: 'plc_ga_dalat',
+          place_name: 'Ga Đà Lạt & Tuyến tàu cổ Trại Mát',
+          category: 'culture',
+          address: '1 Quang Trung, Phường 10, TP. Đà Lạt',
+          latitude: 11.9415,
+          longitude: 108.4547,
+          estimated_cost: 100000,
+          opening_hours: '07:30 - 17:30',
+          is_indoor: true,
+          cultural_note: 'Nhà ga xe lửa cổ nhất Đông Dương (1938) với 3 mái chóp mô phỏng đỉnh núi Langbiang và đầu máy hơi nước lịch sử.',
+          image_url: '../../images/destinations/place_ga_dalat.png'
+        }
+      }
+    },
+    {
+      notification_id: 'ntf_group_03',
+      trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+      type: 'GROUP_ACTIVITY',
+      title: 'Minh Quân vừa tham gia chuyến đi Đà Lạt 3N2Đ',
+      message: 'Minh Quân đã tham gia nhóm qua mã mời TW-DL88. Hiện nhóm có 3 thành viên.',
+      is_read: true,
+      created_at: '2026-11-28T09:15:00+07:00',
+      action_required: false,
+      conflict_payload: null
+    },
+    {
+      notification_id: 'ntf_remind_04',
+      trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+      type: 'SCHEDULE_REMINDER',
+      title: 'Nhắc lịch: Dinh III Bảo Đại bắt đầu lúc 08:30',
+      message: 'Đừng quên mang áo khoác nhẹ và check-in GPS trong bán kính 300m khi tới cổng Dinh III.',
+      is_read: true,
+      created_at: '2026-12-12T07:50:00+07:00',
+      action_required: false,
+      conflict_payload: null
+    }
+  ]
+};
+
+export const MOCK_EXPLORE_PLACES = {
+  destination: 'Đà Lạt, Lâm Đồng',
+  total: 8,
+  places: [
+    {
+      place_id: 'plc_dinh_3_bao_dai',
+      place_name: 'Dinh III Bảo Đại',
+      category: 'culture',
+      address: '1 Triệu Việt Vương, Phường 4, TP. Đà Lạt',
+      latitude: 11.9304,
+      longitude: 108.4297,
+      estimated_cost: 40000,
+      opening_hours: '07:30 - 17:00',
+      rating: 4.6,
+      is_indoor: true,
+      cultural_note: 'Biệt điện mùa hè của vị hoàng đế cuối cùng triều Nguyễn, mang đậm phong cách kiến trúc Art Deco Pháp thập niên 1930.',
+      image_url: '../../images/destinations/dest_temple.png'
+    },
+    {
+      place_id: 'plc_ga_dalat',
+      place_name: 'Ga Đà Lạt & Tuyến tàu cổ Trại Mát',
+      category: 'culture',
+      address: '1 Quang Trung, Phường 10, TP. Đà Lạt',
+      latitude: 11.9415,
+      longitude: 108.4547,
+      estimated_cost: 50000,
+      opening_hours: '07:30 - 17:30',
+      rating: 4.7,
+      is_indoor: true,
+      cultural_note: 'Nhà ga xe lửa cổ nhất Đông Dương (1938) với 3 mái chóp mô phỏng đỉnh núi Langbiang và đầu máy hơi nước lịch sử.',
+      image_url: '../../images/destinations/place_ga_dalat.png'
+    },
+    {
+      place_id: 'plc_bao_tang_lam_dong',
+      place_name: 'Bảo tàng Lâm Đồng & Cung Nam Phương Hoàng Hậu',
+      category: 'culture',
+      address: '4 Hùng Vương, Phường 10, TP. Đà Lạt',
+      latitude: 11.9462,
+      longitude: 108.4593,
+      estimated_cost: 30000,
+      opening_hours: '07:30 - 17:00',
+      rating: 4.5,
+      is_indoor: true,
+      cultural_note: 'Lưu giữ hơn 15.000 hiện vật văn hóa các dân tộc Tây Nguyên và dinh thự thanh lịch của Nam Phương Hoàng Hậu.',
+      image_url: '../../images/destinations/place_bao_tang.png'
+    },
+    {
+      place_id: 'plc_tui_mo_to',
+      place_name: 'Tiệm Cà Phê Túi Mơ To',
+      category: 'shopping_cafe',
+      address: 'Hẻm 31 Sào Nam, Phường 11, TP. Đà Lạt',
+      latitude: 11.9519,
+      longitude: 108.4776,
+      estimated_cost: 90000,
+      opening_hours: '07:45 - 21:30',
+      rating: 4.7,
+      is_indoor: false,
+      cultural_note: 'Quán cà phê vườn cúc họa mi nhìn thẳng xuống thung lũng nhà kính rực sáng đèn khi hoàng hôn buông xuống.',
+      image_url: '../../images/destinations/place_cafe.png'
+    },
+    {
+      place_id: 'plc_thac_datanla',
+      place_name: 'Khu du lịch Thác Datanla',
+      category: 'nature',
+      address: 'QL20 Đèo Prenn, Phường 3, TP. Đà Lạt',
+      latitude: 11.9032,
+      longitude: 108.4496,
+      estimated_cost: 130000,
+      opening_hours: '07:00 - 17:00',
+      rating: 4.5,
+      is_indoor: false,
+      cultural_note: 'Ngọn thác bắt nguồn từ thượng nguồn suối Tiên với truyền thuyết gắn liền với cộng đồng người K’Ho bản địa.',
+      image_url: '../../images/destinations/place_waterfall.png'
+    },
+    {
+      place_id: 'plc_doi_da_phu',
+      place_name: 'Đồi thông Đa Phú (Săn mây sáng sớm)',
+      category: 'nature',
+      address: 'Phường 7, TP. Đà Lạt',
+      latitude: 11.9951,
+      longitude: 108.4142,
+      estimated_cost: 60000,
+      opening_hours: '05:00 - 18:00',
+      rating: 4.8,
+      is_indoor: false,
+      cultural_note: 'Không gian đồi thông thoáng đãng nhìn toàn cảnh thung lũng sương sớm đặc trưng của cao nguyên Lâm Viên.',
+      image_url: '../../images/destinations/place_camp.png'
+    },
+    {
+      place_id: 'plc_lau_ga_tao_ngo',
+      place_name: 'Lẩu gà lá é Tao Ngộ',
+      category: 'food',
+      address: '5 Đường 3/4, Phường 3, TP. Đà Lạt',
+      latitude: 11.9331,
+      longitude: 108.4455,
+      estimated_cost: 160000,
+      opening_hours: '08:00 - 22:00',
+      rating: 4.4,
+      is_indoor: true,
+      cultural_note: 'Món đặc sản kết hợp vị ngọt gà ta với hương thơm the nhẹ của lá é Phú Yên, rất hợp tiết trời se lạnh Đà Lạt.',
+      image_url: '../../images/destinations/dest_dalat.png'
+    },
+    {
+      place_id: 'plc_ho_xuan_huong',
+      place_name: 'Hồ Xuân Hương & Quảng trường Lâm Viên',
+      category: 'nature',
+      address: 'Đường Trần Quốc Toản, Phường 1, TP. Đà Lạt',
+      latitude: 11.9404,
+      longitude: 108.4446,
+      estimated_cost: 0,
+      opening_hours: '00:00 - 24:00',
+      rating: 4.7,
+      is_indoor: false,
+      cultural_note: 'Trái tim xanh giữa lòng thành phố sương mù, hình thành từ năm 1919 và gắn liền với nhịp sống chậm của người Đà Lạt.',
+      image_url: '../../images/destinations/dest_mountains.png'
+    }
+  ]
 };

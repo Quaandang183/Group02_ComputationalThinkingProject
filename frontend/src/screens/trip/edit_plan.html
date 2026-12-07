@@ -9,7 +9,6 @@
   <link rel="stylesheet" href="../../css/components/index.css">
   <link rel="stylesheet" href="../../css/pages/edit.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
-  <script src="../../../main.js" defer></script>
 </head>
 
 <body class="phone-screen-body">
@@ -157,128 +156,21 @@
              =================================================================== -->
         <section class="edit-tab-panel" id="manualPanel" role="tabpanel" aria-labelledby="tabManualBtn">
 
-          <!-- Tiêu đề Lịch trình của bạn -->
+          <!-- Tiêu đề & Thanh chọn ngày -->
           <div class="manual-section-title">Lịch trình của bạn</div>
+          <div class="manual-day-tabs" id="manualDayTabs" role="tablist" aria-label="Chọn ngày chỉnh sửa"></div>
+          <div class="edit-feedback-banner" id="editPlanFeedbackBanner" role="status" aria-live="polite" style="display: none;"></div>
 
-          <!-- Danh sách các thẻ điểm đến (Có thể kéo thả & xóa) -->
-          <div class="manual-stops-list" id="manualStopsList">
+          <!-- Danh sách các thẻ điểm đến (Render động từ tripsService) -->
+          <div class="manual-stops-list" id="manualStopsList"></div>
 
-            <!-- Thẻ 1: Dinh III Bảo Đại -->
-            <div class="manual-stop-card" draggable="true" data-id="1">
-              <div class="manual-stop-icon-box">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="3" x2="21" y1="22" y2="22"></line>
-                  <line x1="6" x2="6" y1="18" y2="11"></line>
-                  <line x1="10" x2="10" y1="18" y2="11"></line>
-                  <line x1="14" x2="14" y1="18" y2="11"></line>
-                  <line x1="18" x2="18" y1="18" y2="11"></line>
-                  <polygon points="12 2 20 7 4 7"></polygon>
-                </svg>
-              </div>
-              <div class="manual-stop-info">
-                <span class="manual-stop-time">09:00 - 11:00</span>
-                <span class="manual-stop-name">Dinh III Bảo Đại</span>
-                <span class="manual-stop-sub">40.000đ / người</span>
-              </div>
-              <div class="manual-stop-actions">
-                <button type="button" class="btn-drag-handle" title="Kéo để đổi vị trí" aria-label="Sắp xếp">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle>
-                    <circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle>
-                    <circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle>
-                  </svg>
-                </button>
-                <button type="button" class="btn-stop-delete" title="Xóa điểm này" aria-label="Xóa điểm đến">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="3 6 5 6 21 6"></polyline>
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <!-- Thẻ 2: Lẩu gà lá é Tao Ngộ -->
-            <div class="manual-stop-card" draggable="true" data-id="2">
-              <div class="manual-stop-icon-box">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2"></path>
-                  <path d="M15 11v11"></path>
-                  <path d="M5 2v13a3 3 0 0 0 3 3h1v4"></path>
-                  <path d="M9 2v4"></path>
-                </svg>
-              </div>
-              <div class="manual-stop-info">
-                <span class="manual-stop-time">11:30 - 13:00</span>
-                <span class="manual-stop-name">Lẩu gà lá é Tao Ngộ</span>
-                <span class="manual-stop-sub">27 Ba Tháng Tư</span>
-              </div>
-              <div class="manual-stop-actions">
-                <button type="button" class="btn-drag-handle" title="Kéo để đổi vị trí" aria-label="Sắp xếp">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle>
-                    <circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle>
-                    <circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle>
-                  </svg>
-                </button>
-                <button type="button" class="btn-stop-delete" title="Xóa điểm này" aria-label="Xóa điểm đến">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="3 6 5 6 21 6"></polyline>
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <!-- Thẻ 3: Ga Đà Lạt & Tuyến tàu cổ (Kèm badge Thay thế điểm ngoài trời) -->
-            <div class="manual-stop-card" draggable="true" data-id="3">
-              <div class="manual-stop-icon-box">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="4" y="3" width="16" height="16" rx="2"></rect>
-                  <path d="M4 11h16"></path>
-                  <path d="M12 3v8"></path>
-                  <circle cx="8" cy="15" r="1"></circle>
-                  <circle cx="16" cy="15" r="1"></circle>
-                  <path d="m8 19-2 3"></path>
-                  <path d="m16 19 2 3"></path>
-                </svg>
-              </div>
-              <div class="manual-stop-info">
-                <span class="manual-stop-time">14:30 - 16:00</span>
-                <span class="manual-stop-name">Ga Đà Lạt & Tuyến tàu cổ</span>
-                <div class="manual-replace-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9"></circle>
-                    <path d="m10 15 5-3-5-3v6Z"></path>
-                  </svg>
-                  <span>Thay thế điểm ngoài trời</span>
-                </div>
-              </div>
-              <div class="manual-stop-actions">
-                <button type="button" class="btn-drag-handle" title="Kéo để đổi vị trí" aria-label="Sắp xếp">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle>
-                    <circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle>
-                    <circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle>
-                  </svg>
-                </button>
-                <button type="button" class="btn-stop-delete" title="Xóa điểm này" aria-label="Xóa điểm đến">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="3 6 5 6 21 6"></polyline>
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-          </div>
-
-          <!-- Nút Thêm điểm đến mới (Viền đứt nét) -->
+          <!-- Nút + Thêm / Thay thế từ Explore -->
           <button type="button" class="btn-add-new-stop" id="btnAddStop">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
-            <span>Thêm điểm đến mới</span>
+            <span>Thêm / Thay thế từ Explore</span>
           </button>
 
           <!-- Dòng ghi chú trợ giúp -->
@@ -288,7 +180,7 @@
               <line x1="12" y1="16" x2="12" y2="12"></line>
               <line x1="12" y1="8" x2="12.01" y2="8"></line>
             </svg>
-            <span>Bạn có thể thay đổi thứ tự các điểm đến. Lịch trình sẽ được cập nhật sau khi lưu thay đổi.</span>
+            <span>Dùng nút ▲ / ▼ để đổi thứ tự, chỉnh khung giờ trực tiếp hoặc thêm địa điểm từ Explore. Bấm "Lưu thay đổi" để cập nhật lịch trình.</span>
           </div>
 
         </section>
@@ -313,247 +205,9 @@
 
     </div>
 
-    <!-- Modal Dialog: Thêm điểm đến mới -->
-    <div class="modal-backdrop-layer" id="modalAddStop" style="display: none;">
-      <div class="modal-dialog-box" style="padding: 20px; border-radius: 24px; background: #FFFFFF; max-width: 340px; width: 90%; box-shadow: 0 10px 30px rgba(0,0,0,0.15);">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-          <h3 style="margin: 0; font-size: 16px; font-weight: 700; color: #1E3F20;">Thêm điểm đến mới</h3>
-          <button type="button" id="btnCloseModalAddStop" style="border: none; background: none; font-size: 18px; cursor: pointer; color: #5C725E;">✕</button>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 10px;">
-          <button type="button" class="btn-quick-add-place" data-name="Thác Datanla" data-time="16:30 - 18:00" data-sub="50.000đ / vé máng trượt" style="padding: 10px 14px; text-align: left; background: #F6F9F4; border: 1px solid #DCE6D9; border-radius: 12px; cursor: pointer; font-family: inherit;">
-            <div style="font-weight: 700; font-size: 13.5px; color: #1E3F20;">Thác Datanla</div>
-            <div style="font-size: 11.5px; color: #5C725E;">16:30 - 18:00 • Vé 50.000đ</div>
-          </button>
-          <button type="button" class="btn-quick-add-place" data-name="Tiệm Cà Phê Túi Mơ To" data-time="17:00 - 19:00" data-sub="Đồ uống & Ngắm hoàng hôn" style="padding: 10px 14px; text-align: left; background: #F6F9F4; border: 1px solid #DCE6D9; border-radius: 12px; cursor: pointer; font-family: inherit;">
-            <div style="font-weight: 700; font-size: 13.5px; color: #1E3F20;">Tiệm Cà Phê Túi Mơ To</div>
-            <div style="font-size: 11.5px; color: #5C725E;">17:00 - 19:00 • Cà phê ngắm cảnh</div>
-          </button>
-          <button type="button" class="btn-quick-add-place" data-name="Chợ Đêm Đà Lạt" data-time="19:30 - 22:00" data-sub="Ẩm thực đường phố & Mua sắm" style="padding: 10px 14px; text-align: left; background: #F6F9F4; border: 1px solid #DCE6D9; border-radius: 12px; cursor: pointer; font-family: inherit;">
-            <div style="font-weight: 700; font-size: 13.5px; color: #1E3F20;">Chợ Đêm Đà Lạt</div>
-            <div style="font-size: 11.5px; color: #5C725E;">19:30 - 22:00 • Bánh tráng nướng & Sữa đậu</div>
-          </button>
-        </div>
-      </div>
-    </div>
-
   </div>
 
-  <script>
-    // Tab switching logic (Hỗ trợ URL query ?tab=manual hoặc ?tab=smart)
-    const tabSmartBtn = document.getElementById('tabSmartBtn');
-    const tabManualBtn = document.getElementById('tabManualBtn');
-    const smartPanel = document.getElementById('smartPanel');
-    const manualPanel = document.getElementById('manualPanel');
-    const btnSmartSubmit = document.getElementById('btnSmartSubmit');
-    const btnManualSubmit = document.getElementById('btnManualSubmit');
-    const btnBack = document.getElementById('btnBackToOrigin');
-
-    function setActiveTab(tab) {
-      if (tab === 'manual') {
-        tabSmartBtn.classList.remove('active');
-        tabSmartBtn.setAttribute('aria-selected', 'false');
-        tabManualBtn.classList.add('active');
-        tabManualBtn.setAttribute('aria-selected', 'true');
-
-        smartPanel.classList.remove('active');
-        manualPanel.classList.add('active');
-
-        btnSmartSubmit.style.display = 'none';
-        btnManualSubmit.style.display = 'flex';
-      } else {
-        tabManualBtn.classList.remove('active');
-        tabManualBtn.setAttribute('aria-selected', 'false');
-        tabSmartBtn.classList.add('active');
-        tabSmartBtn.setAttribute('aria-selected', 'true');
-
-        manualPanel.classList.remove('active');
-        smartPanel.classList.add('active');
-
-        btnManualSubmit.style.display = 'none';
-        btnSmartSubmit.style.display = 'flex';
-      }
-    }
-
-    tabSmartBtn.addEventListener('click', () => setActiveTab('smart'));
-    tabManualBtn.addEventListener('click', () => setActiveTab('manual'));
-
-    // Check URL parameters
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('tab') === 'manual') {
-      setActiveTab('manual');
-      if (btnBack) btnBack.href = 'itinerary.html';
-    } else {
-      setActiveTab('smart');
-      if (btnBack) btnBack.href = 'proposal.html';
-    }
-
-    // Toggle 4 Category Cards
-    const categoryCards = document.querySelectorAll('.edit-category-card');
-    categoryCards.forEach(card => {
-      card.addEventListener('click', () => {
-        const isSelected = card.classList.toggle('selected');
-        card.setAttribute('aria-checked', isSelected ? 'true' : 'false');
-      });
-      card.addEventListener('keydown', (e) => {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault();
-          card.click();
-        }
-      });
-    });
-
-    // Toggle Feedback Tag Pills
-    const feedbackTags = document.querySelectorAll('.feedback-tag-pill');
-    feedbackTags.forEach(pill => {
-      pill.addEventListener('click', () => {
-        const isActive = pill.classList.toggle('active');
-        pill.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-        const rawText = pill.getAttribute('data-tag');
-        pill.textContent = isActive ? `✓ ${rawText}` : rawText;
-      });
-    });
-
-    // Delete Stop Item in Manual List
-    const manualList = document.getElementById('manualStopsList');
-    if (manualList) {
-      manualList.addEventListener('click', (e) => {
-        const delBtn = e.target.closest('.btn-stop-delete');
-        if (delBtn) {
-          const card = delBtn.closest('.manual-stop-card');
-          if (card) {
-            card.style.opacity = '0';
-            card.style.transform = 'scale(0.9)';
-            card.style.transition = 'all 0.2s ease';
-            setTimeout(() => card.remove(), 200);
-          }
-        }
-      });
-
-      // Simple HTML5 Drag and drop reordering
-      let draggedCard = null;
-
-      manualList.addEventListener('dragstart', (e) => {
-        draggedCard = e.target.closest('.manual-stop-card');
-        if (draggedCard) {
-          draggedCard.classList.add('dragging');
-        }
-      });
-
-      manualList.addEventListener('dragend', (e) => {
-        if (draggedCard) {
-          draggedCard.classList.remove('dragging');
-          draggedCard = null;
-        }
-      });
-
-      manualList.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        const afterElement = getDragAfterElement(manualList, e.clientY);
-        if (draggedCard) {
-          if (afterElement == null) {
-            manualList.appendChild(draggedCard);
-          } else {
-            manualList.insertBefore(draggedCard, afterElement);
-          }
-        }
-      });
-
-      function getDragAfterElement(container, y) {
-        const draggableElements = [...container.querySelectorAll('.manual-stop-card:not(.dragging)')];
-        return draggableElements.reduce((closest, child) => {
-          const box = child.getBoundingClientRect();
-          const offset = y - box.top - box.height / 2;
-          if (offset < 0 && offset > closest.offset) {
-            return { offset: offset, element: child };
-          } else {
-            return closest;
-          }
-        }, { offset: Number.NEGATIVE_INFINITY }).element;
-      }
-    }
-
-    // Modal: Thêm điểm đến mới
-    const btnAddStop = document.getElementById('btnAddStop');
-    const modalAddStop = document.getElementById('modalAddStop');
-    const btnCloseModalAdd = document.getElementById('btnCloseModalAddStop');
-
-    if (btnAddStop && modalAddStop) {
-      btnAddStop.addEventListener('click', () => {
-        modalAddStop.style.display = 'flex';
-      });
-
-      if (btnCloseModalAdd) {
-        btnCloseModalAdd.addEventListener('click', () => {
-          modalAddStop.style.display = 'none';
-        });
-      }
-
-      modalAddStop.addEventListener('click', (e) => {
-        if (e.target === modalAddStop) {
-          modalAddStop.style.display = 'none';
-        }
-      });
-
-      document.querySelectorAll('.btn-quick-add-place').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const name = btn.getAttribute('data-name');
-          const time = btn.getAttribute('data-time');
-          const sub = btn.getAttribute('data-sub');
-
-          const newCard = document.createElement('div');
-          newCard.className = 'manual-stop-card';
-          newCard.setAttribute('draggable', 'true');
-          newCard.innerHTML = `
-            <div class="manual-stop-icon-box">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <circle cx="12" cy="10" r="3"></circle>
-                <path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"></path>
-              </svg>
-            </div>
-            <div class="manual-stop-info">
-              <span class="manual-stop-time">${time}</span>
-              <span class="manual-stop-name">${name}</span>
-              <span class="manual-stop-sub">${sub}</span>
-            </div>
-            <div class="manual-stop-actions">
-              <button type="button" class="btn-drag-handle" title="Kéo để đổi vị trí" aria-label="Sắp xếp">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                  <circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle>
-                  <circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle>
-                  <circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle>
-                </svg>
-              </button>
-              <button type="button" class="btn-stop-delete" title="Xóa điểm này" aria-label="Xóa điểm đến">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                </svg>
-              </button>
-            </div>
-          `;
-          manualList.appendChild(newCard);
-          modalAddStop.style.display = 'none';
-        });
-      });
-    }
-
-    // Submit Actions
-    btnSmartSubmit.addEventListener('click', () => {
-      btnSmartSubmit.textContent = 'Đang phân tích & tạo lại kế hoạch...';
-      setTimeout(() => {
-        window.location.href = 'proposal.html';
-      }, 600);
-    });
-
-    btnManualSubmit.addEventListener('click', () => {
-      btnManualSubmit.innerHTML = '<span>Đã lưu thành công!</span>';
-      setTimeout(() => {
-        window.location.href = 'itinerary.html';
-      }, 500);
-    });
-  </script>
+  <script type="module" src="../../js/features/trips/edit-plan.js"></script>
 </body>
 
 </html>

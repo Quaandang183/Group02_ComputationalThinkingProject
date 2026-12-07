@@ -163,16 +163,16 @@ function initProposalPage() {
     }
 
     if (summaryDestEl) {
-      summaryDestEl.innerHTML = `<span class="prop-emoji">📍</span> ${escapeHtml(getShortDestination(trip.destination))} -`;
+      summaryDestEl.textContent = getShortDestination(trip.destination);
     }
     if (summaryDurationEl) {
       summaryDurationEl.textContent = `${daysCount}N${nights}Đ`;
     }
     if (summaryPlacesEl) {
-      summaryPlacesEl.textContent = `- ${totalStops} Điểm đến`;
+      summaryPlacesEl.textContent = `${totalStops} Điểm đến`;
     }
     if (summaryPerPersonEl) {
-      summaryPerPersonEl.textContent = `~${Math.round(perPerson).toLocaleString('vi-VN')}đ /`;
+      summaryPerPersonEl.textContent = `~${Math.round(perPerson).toLocaleString('vi-VN')}đ`;
     }
   }
 

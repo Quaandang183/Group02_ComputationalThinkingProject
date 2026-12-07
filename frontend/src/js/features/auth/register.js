@@ -5,6 +5,44 @@
 
 import { authService } from '../../services/auth.service.js';
 
+const REGISTER_DRAFT_KEY = 'tripwise_register_draft_v1';
+
+function saveRegisterDraft({ fullName, email, bio, termsChecked }) {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.setItem(
+      REGISTER_DRAFT_KEY,
+      JSON.stringify({
+        full_name: fullName || '',
+        email: email || '',
+        bio: bio || '',
+        terms_checked: Boolean(termsChecked)
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readRegisterDraft() {
+  if (typeof sessionStorage === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(REGISTER_DRAFT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearRegisterDraft() {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.removeItem(REGISTER_DRAFT_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function createFeedbackBanner(form, beforeEl) {
   let banner = document.getElementById('authFeedbackBanner');
   if (banner) return banner;
@@ -81,6 +119,34 @@ function initRegisterPage() {
 
   const banner = createFeedbackBanner(form, submitBtn);
 
+  // Khôi phục thông tin người dùng đang nhập nếu vừa quay lại từ Điều khoản / Chính sách bảo mật
+  const draft = readRegisterDraft();
+  if (draft) {
+    if (draft.full_name && !nameInput.value) nameInput.value = draft.full_name;
+    if (draft.email && !emailInput.value) emailInput.value = draft.email;
+    if (bioInput && draft.bio && !bioInput.value) bioInput.value = draft.bio;
+    if (termsCheckbox && typeof draft.terms_checked === 'boolean') {
+      termsCheckbox.checked = draft.terms_checked;
+    }
+  }
+
+  const persistDraftNow = () => {
+    saveRegisterDraft({
+      fullName: nameInput.value,
+      email: emailInput.value,
+      bio: bioInput ? bioInput.value : '',
+      termsChecked: termsCheckbox ? termsCheckbox.checked : true
+    });
+  };
+
+  // Đảm bảo bấm link Điều khoản / Chính sách bảo mật không xung đột checkbox & giữ nguyên dữ liệu đã nhập
+  document.querySelectorAll('.auth-legal-link').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      e.stopPropagation();
+      persistDraftNow();
+    });
+  });
+
   if (toggleReg) {
     toggleReg.addEventListener('click', () => {
       pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
@@ -94,10 +160,20 @@ function initRegisterPage() {
   }
 
   [nameInput, emailInput, pwdInput, confirmPwdInput, bioInput].forEach((input) => {
-    if (input) input.addEventListener('input', () => hideBanner(banner));
+    if (input) {
+      input.addEventListener('input', () => {
+        hideBanner(banner);
+        if (input === nameInput || input === emailInput || input === bioInput) {
+          persistDraftNow();
+        }
+      });
+    }
   });
   if (termsCheckbox) {
-    termsCheckbox.addEventListener('change', () => hideBanner(banner));
+    termsCheckbox.addEventListener('change', () => {
+      hideBanner(banner);
+      persistDraftNow();
+    });
   }
 
   let isSubmitting = false;
@@ -164,6 +240,7 @@ function initRegisterPage() {
         password,
         bio
       });
+      clearRegisterDraft();
       showBanner(banner, 'Đăng ký thành công! Đang chuyển tới Trang chủ...', true);
       window.location.href = '../trip/home.html';
     } catch (error) {

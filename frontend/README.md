@@ -2,49 +2,48 @@
 
 Giao diện di động (Mobile-first `393px`, tương thích `360px`–`430px`) cho ứng dụng lập kế hoạch du lịch thông minh **TripWise**, xây dựng bằng **HTML5 / CSS3 (kiến trúc 3 tầng) / JavaScript ES Modules**, đóng gói bằng **Vite Multi-Page App (MPA)** và **Capacitor Android**.
 
-> **Trạng thái hiện tại:** Hoàn thiện mốc **Tuần 1 + Tuần 2** — đủ 14/14 màn hình Responsive Mobile, chốt API Contract & Mock Data chuẩn schema, tầng Core HTTP Client (`api-client.js`), luồng Auth (`login`/`register`/`/me`) và trọn luồng **Core AI Planning** (`Plan → Generate → AI Preview → Re-plan Feedback → Apply → Official Itinerary → Home Sync`).
+> **Trạng thái hiện tại:** Hoàn thiện mốc **Tuần 1 + Tuần 2 + Tuần 3** — đủ **16/16 màn hình** Responsive Mobile (bao gồm 2 trang pháp lý `terms.html` & `privacy.html`), API Contract & Mock Data chuẩn schema, tầng Core HTTP Client (`api-client.js`), Auth (`login`/`register`/`/me`), **Core AI Planning** (`Plan → Generate → Preview → Re-plan → Apply → Itinerary → Home`), **Bản đồ Leaflet + OpenStreetMap/Esri** (`map.html`), **Gom nhóm QR Offline + Deep Link**, **GPS Check-in `<= 300m`**, **Smart Notice & Resolve Conflict**, **Sửa lịch trình thủ công** (`edit_plan.html`) và **Khám phá văn hóa** (`suggestion.html`).
 
 ---
 
 ## 1. Công nghệ & Cấu trúc thư mục
 
 - **Frontend Core:** HTML5, CSS3 (3-Tier Modular CSS), Vanilla JavaScript (ES Modules)
+- **Thư viện bản đồ & QR Offline:** `leaflet` (OpenStreetMap / Esri Street / Esri Imagery — miễn phí, không cần billing key) & `qrcode` (sinh mã QR cục bộ)
 - **Bundler:** Vite 8 (Multi-Page App, `base: './'`)
 - **Mobile Native Wrapper:** Capacitor 8 Android (`appId: com.tripwise.app`, `webDir: dist`)
 
 ```text
 frontend/
 ├── index.html                           # Entry point tự động chuyển hướng sang src/screens/auth/intro.html
-├── vite.config.js                       # Cấu hình Vite Multi-Page (14 screens) & copy static runtime assets
+├── vite.config.js                       # Cấu hình Vite Multi-Page (16 screens) & copy static runtime assets
 ├── capacitor.config.ts                  # Cấu hình Capacitor Android (TypeScript chuẩn Capacitor 8)
 ├── capacitor.config.json                # Cấu hình Capacitor tương thích ngược
 ├── package.json                         # Scripts chạy Web Dev, Build, Preview & Android Sync
 ├── .env.example                         # Mẫu biến môi trường (VITE_API_BASE_URL, VITE_USE_MOCK_API)
 ├── .gitignore                           # Loại trừ node_modules, dist, .vite, .env & file build tạm
 ├── README.md                            # Tài liệu hướng dẫn chính (file này)
-├── PullRequest.md                       # Tài liệu tổng hợp Pull Request bàn giao Tuần 1 + Tuần 2
-├── HowToRunFrontend.md                  # Tài liệu chạy nhanh local dự phòng
-├── run.bat                              # Script 1-click khởi động server local dự phòng trên Windows
-├── main.js                              # Client Web Components runtime & Node.js HTTP server dự phòng
-├── main.py                              # Python 3 HTTP server dự phòng (khi không dùng Vite/Node)
 ├── docs/                                # Tài liệu kỹ thuật bàn giao
-│   ├── frontend-ui-inventory.md         # Kiểm kê 14 màn hình, design tokens & ma trận responsive (Tuần 1)
-│   └── api-contract-frontend.md         # Hợp đồng API chuẩn hóa Auth + Core AI Planning (Tuần 2)
+│   ├── frontend-ui-inventory.md         # Kiểm kê giao diện, design tokens & ma trận responsive
+│   └── api-contract-frontend.md         # Hợp đồng API chuẩn hóa Auth + Core AI Planning + Tuần 3
 ├── src/
 │   ├── css/                             # Kiến trúc CSS 3 tầng (Modular CSS)
 │   │   ├── base.css                     # Tầng 1: Biến :root, Safe-Area, reset, font, khung mobile 393px
 │   │   ├── components/                  # Tầng 2: bottom-bar.css, button.css, header.css, index.css, loved-modal.css, modal.css
-│   │   └── pages/                       # Tầng 3: auth.css, budget.css, edit.css, home.css, itinerary.css, map.css, plan.css, profile.css
+│   │   └── pages/                       # Tầng 3: auth.css, legal.css, budget.css, edit.css, home.css, itinerary.css, map.css, plan.css, profile.css
 │   ├── js/                              # Kiến trúc JavaScript phân lớp (Layered JS)
 │   │   ├── core/                        # Lõi giao tiếp & cấu hình: config.js, api-client.js, auth-storage.js, router.js, storage.js
-│   │   ├── services/                    # Lớp Service & Mock Data: mock-data.js, auth.service.js, trips.service.js, trip.service.js, api.service.js
+│   │   ├── services/                    # Service & Mock Data: mock-data.js, auth.service.js, trips.service.js, group.service.js, notifications.service.js
 │   │   ├── features/                    # Controller theo màn hình & miền nghiệp vụ
 │   │   │   ├── auth/                    # login.js, register.js, session-sync.js
-│   │   │   └── trips/                   # plan.js, proposal.js, itinerary.js, home.js
+│   │   │   ├── map/                     # map.js (Leaflet + OpenStreetMap + Marker đánh số + Polyline + Định vị GPS)
+│   │   │   ├── notifications/           # notice.js (Smart Notice badge, Đã đọc/Chưa đọc, Resolve Conflict)
+│   │   │   ├── trips/                   # plan.js, proposal.js, itinerary.js, home.js, group-invite.js, checkin.js, edit-plan.js, suggestion.js
+│   │   │   └── budget.js                # Quản lý chỉnh sửa & tính lại ngân sách chuyến đi (budget.html)
 │   │   ├── components/                  # Logic cho component dùng lại: Header.js, BottomBar.js, LovedModal.js
-│   │   └── native/                      # Tích hợp Capacitor & thiết bị: capacitor-bridge.js, safe-area.js
-│   ├── screens/                         # 14 màn hình HTML chia theo 4 cụm nghiệp vụ
-│   │   ├── auth/                        # intro.html, login.html, register.html
+│   │   └── native/                      # Tích hợp Capacitor & thiết bị: platform.js, geolocation.js, share.js, capacitor-bridge.js, safe-area.js
+│   ├── screens/                         # 16 màn hình HTML chia theo 4 cụm nghiệp vụ
+│   │   ├── auth/                        # intro.html, login.html, register.html, terms.html, privacy.html
 │   │   ├── trip/                        # home.html, plan.html, proposal.html, itinerary.html, edit_plan.html, suggestion.html, map.html
 │   │   ├── finance/                     # budget.html, spending.html
 │   │   └── account/                     # profile.html, delete_account.html
@@ -55,11 +54,12 @@ frontend/
 │       └── icons/                       # Hệ thống biểu tượng giao diện SVG sắc nét (30 tệp)
 ├── android/                             # Native Android project (Capacitor)
 ├── dist/                                # Thư mục build production của Vite (KHÔNG chỉnh tay, không commit)
-└── tests/                               # Bộ script kiểm thử E2E tự động & báo cáo Smoke Test (Tuần 1 & Tuần 2)
-    ├── smoke-test-week1.md
-    ├── smoke-test-week2.md
-    ├── test_e2e_week2_full.mjs          # Kiểm thử E2E-01 → E2E-06 (393x852 & 360x800 + 401/429/Timeout)
-    └── audit_week2_full_system.mjs      # Quét toàn hệ thống 14/14 màn hình x 3 viewport (360/393/412)
+└── tests/                               # Bộ script kiểm thử tự động & báo cáo Smoke Test phân theo tuần
+    ├── README.md                        # Hướng dẫn chạy kiểm thử cho từng tuần
+    ├── week1/                           # 10 script kiểm tra cấu trúc, asset, CSS, liên kết & audit Tuần 1
+    ├── week2/                           # 6 script kiểm thử Auth, Core AI Planning & E2E Tuần 2
+    ├── week3/                           # 7 script kiểm thử Map, Group QR, Check-in, Smart Notice, Pháp lý & E2E Tuần 3
+    └── reports/                         # smoke-test-week1.md, smoke-test-week2.md, smoke-test-week3.md, audit-results-week1.json
 ```
 
 ---
@@ -100,19 +100,21 @@ npm run dev
   ```
   *(Mặc định chạy tại `http://localhost:4173/`)*
 
-### Danh sách 14 màn hình
+### Danh sách 16 màn hình
 
-| Nhóm | Màn hình | Đường dẫn (Vite Dev `5173`) | Chức năng chính Tuần 2 |
+| Nhóm | Màn hình | Đường dẫn (Vite Dev `5173`) | Chức năng chính (Tuần 1 → Tuần 3) |
 | :--- | :--- | :--- | :--- |
 | **Auth** | Giới thiệu (Mặc định) | `/src/screens/auth/intro.html` | Điểm vào mặc định |
-| **Auth** | Đăng nhập / Đăng ký | `/src/screens/auth/login.html` · `register.html` | JWT Auth, validation, thông báo `401` hết phiên |
-| **Trip** | Trang chủ | `/src/screens/trip/home.html` | Đồng bộ user (`/me`), thẻ chuyến đi `ACTIVE`, lối tắt địa điểm |
+| **Auth** | Đăng nhập / Đăng ký | `/src/screens/auth/login.html` · `register.html` | JWT Auth, validation, thông báo `401` hết phiên, bảo toàn draft khi xem trang pháp lý |
+| **Auth** | Điều khoản / Bảo mật | `/src/screens/auth/terms.html` · `privacy.html` | 2 trang pháp lý TripWise đồng bộ khung Mobile & glassmorphism, mục lục cuộn mượt |
+| **Trip** | Trang chủ | `/src/screens/trip/home.html` | Đồng bộ user (`/me`), thẻ chuyến `ACTIVE`, **Nhập mã mời nhóm (`?join_code=`)**, **Smart Notice** |
 | **Trip** | Lập kế hoạch | `/src/screens/trip/plan.html` | Form validation chặt, stepper số người, `POST /trips/generate` |
 | **Trip** | Đề xuất AI & Re-plan | `/src/screens/trip/proposal.html` | Preview `% Match`, 6 mục ngân sách, cảnh báo, `POST /replan-feedback`, `POST /apply` |
-| **Trip** | Lịch trình chính thức | `/src/screens/trip/itinerary.html` | Hiển thị chuyến `ACTIVE`, chuyển ngày, checklist bền vững, truyền `trip_id` |
-| **Trip** | Tinh chỉnh / Gợi ý / Bản đồ | `/src/screens/trip/edit_plan.html` · `suggestion.html` · `map.html` | Nhận `?trip_id=...` từ lịch trình chính thức |
-| **Finance** | Ngân sách / Chi tiêu | `/src/screens/finance/budget.html` · `spending.html` | Theo dõi ngân sách & chi tiêu chuyến đi |
-| **Account** | Hồ sơ / Xóa tài khoản | `/src/screens/account/profile.html` · `delete_account.html` | Đồng bộ thông tin user & đăng xuất an toàn |
+| **Trip** | Lịch trình chính thức | `/src/screens/trip/itinerary.html` | Chuyến `ACTIVE`, checklist, **Gom nhóm QR Offline**, **GPS Check-in `<= 300m`**, **Smart Notice đổi điểm đến** |
+| **Trip** | Bản đồ lộ trình | `/src/screens/trip/map.html` | **Leaflet + OpenStreetMap/Esri**, marker đánh số `L.divIcon`, Polyline, lọc ngày, định vị GPS & chỉ đường |
+| **Trip** | Tinh chỉnh / Khám phá | `/src/screens/trip/edit_plan.html` · `suggestion.html` | **Sửa thủ công** (đổi thứ tự `▲`/`▼`, giờ, xóa, `PUT /manual-edit`) & **Explore văn hóa** (`GET /culture/explore`) |
+| **Finance** | Ngân sách / Chi tiêu | `/src/screens/finance/budget.html` · `spending.html` | Theo dõi ngân sách, chỉnh sửa ngân sách (`budget.js`), chia tiền & Smart Notice |
+| **Account** | Hồ sơ / Xóa tài khoản | `/src/screens/account/profile.html` · `delete_account.html` | Đồng bộ thông tin user, Smart Notice & đăng xuất an toàn |
 
 ---
 
@@ -182,14 +184,24 @@ File APK đầu ra: `android\app\build\outputs\apk\debug\app-debug.apk`.
 ## 6. Kiểm thử tự động (QA Scripts)
 
 ```powershell
-# 1. Chạy full luồng E2E Tuần 2 (E2E-01 → E2E-06, bao gồm 401/429/Timeout trên 393x852 & 360x800)
-node tests/test_e2e_week2_full.mjs
+# 1. Kiểm tra liên kết, hình ảnh & audit Tuần 1
+python tests/week1/verify_images_paths.py
+python tests/week1/check_links.py
 
-# 2. Quét toàn hệ thống 14/14 màn hình x 3 mobile viewport (360x800, 393x852, 412x915)
-node tests/audit_week2_full_system.mjs
+# 2. Chạy full luồng E2E Tuần 2 (E2E-01 → E2E-06, bao gồm 401/429/Timeout trên 393x852 & 360x800)
+node tests/week2/test_e2e_week2_full.mjs
+
+# 3. Chạy full luồng E2E Tuần 3 (W3-E2E-01 → W3-E2E-06: Map, Group QR/Join, GPS Check-in, Smart Notice, Edit/Explore, 429)
+node tests/week3/test_e2e_week3_full.mjs
+
+# 4. Kiểm thử 2 trang pháp lý (terms.html & privacy.html)
+node tests/week3/test_legal_pages.mjs
+
+# 5. Quét toàn hệ thống trên 3 mobile viewport (360x800, 393x852, 412x915)
+node tests/week2/audit_week2_full_system.mjs
 ```
 
-Xem chi tiết báo cáo nghiệm thu tại `tests/smoke-test-week1.md` và `tests/smoke-test-week2.md`.
+Xem hướng dẫn chi tiết tại `tests/README.md` và các báo cáo nghiệm thu tại `tests/reports/smoke-test-week1.md`, `tests/reports/smoke-test-week2.md`, `tests/reports/smoke-test-week3.md`.
 
 ---
 
@@ -197,12 +209,11 @@ Xem chi tiết báo cáo nghiệm thu tại `tests/smoke-test-week1.md` và `tes
 
 1. **Cổng `5173` / `4173` đang bị chiếm (`EADDRINUSE`):**
    - Tắt terminal cũ (`Ctrl + C`) hoặc chạy đổi cổng: `npx vite --port 5174`.
-2. **Gọi FastAPI từ điện thoại Android thật bị lỗi `Không thể kết nối tới máy chủ TripWise`:**
+2. **Gọi FastAPI từ Web Vite hoặc điện thoại Android thật bị lỗi CORS / `Không thể kết nối tới máy chủ TripWise`:**
    - Kiểm tra máy tính & điện thoại có cùng mạng Wi-Fi LAN; khởi chạy FastAPI với `--host 0.0.0.0 --port 8000`; mở tường lửa Windows cho cổng `8000`; và đặt `VITE_API_BASE_URL=http://<IP-LAN>:8000` (không dùng `localhost`).
+   - **Lưu ý CORS phía Backend (`backend/.env` → `ALLOWED_ORIGINS`):** cần bổ sung các origin của Vite & Capacitor Android (`http://localhost:5173,http://localhost:4173,http://localhost,https://localhost,capacitor://localhost`) bên cạnh `http://localhost:3000`.
 3. **Gặp lỗi HTTP `401` hoặc `429` khi gọi Backend thật:**
-   - `401`: `api-client.js` tự động xóa token cũ, chuyển về `login.html` và hiện thông báo hết phiên.
+   - `401`: `api-client.js` tự động đọc cả định dạng `{"detail": "..."}` của FastAPI lẫn `{"error": {"message": "..."}}`, xóa token cũ, chuyển về `login.html` và hiện thông báo hết phiên.
    - `429`: UI tự động đóng Loading overlay và hiện thông báo nhắc người dùng chờ trước khi thử lại.
 4. **Lỗi 404 hình ảnh/CSS hoặc giao diện cũ trên Android WebView:**
    - Chạy lại `npm run android:build` (`npm run build && npx cap sync android`), trong Android Studio chọn **Build → Clean Project**, gỡ app cũ trên Emulator/máy thật rồi chạy lại.
-5. **Dự phòng không cần `node_modules`:**
-   - Giữ lại `run.bat`, `main.js`, `main.py` và `HowToRunFrontend.md` để xem nhanh giao diện cục bộ khi chưa cài dependencies.

@@ -482,7 +482,349 @@ Mọi lỗi từ API Backend hoặc tầng `api-client` trên Frontend đều ch
 | **400** | `BAD_REQUEST` | Ngân sách quá thấp không đủ chi trả tối thiểu cho số ngày & số người. | `{ "error": { "code": "BAD_REQUEST", "message": "Ngân sách 500.000đ quá thấp cho chuyến đi 3 ngày 2 người tại Đà Lạt.", "details": [{ "field": "budget", "reason": "minimum_recommended_vnd: 2500000" }] } }` |
 | **422** | `VALIDATION_ERROR` | Dữ liệu form sai định dạng (ngày về trước ngày đi, ngân sách âm, email sai). | `{ "error": { "code": "VALIDATION_ERROR", "message": "Dữ liệu đầu vào chưa hợp lệ. Vui lòng kiểm tra lại ngày đi và ngân sách.", "details": [{ "field": "end_date", "reason": "end_date phải lớn hơn hoặc bằng start_date" }, { "field": "budget", "reason": "budget phải là số dương" }] } }` |
 | **401** | `UNAUTHORIZED` | Thiếu JWT token, token sai chữ ký hoặc đã hết hạn. | `{ "error": { "code": "UNAUTHORIZED", "message": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.", "details": [] } }` |
+| **403** | `FORBIDDEN` | Người dùng không phải thành viên của chuyến đi hoặc không có quyền thao tác. | `{ "error": { "code": "FORBIDDEN", "message": "Bạn không thuộc nhóm chuyến đi này nên không thể thực hiện thao tác.", "details": [] } }` |
+| **404** | `NOT_FOUND` | Không tìm thấy `trip_id`, `invite_code`, `item_id` hoặc `notification_id`. | `{ "error": { "code": "NOT_FOUND", "message": "Mã mời hoặc chuyến đi không tồn tại hoặc đã hết hạn.", "details": [] } }` |
+| **409** | `CONFLICT` | Xung đột trạng thái (đã check-in tại điểm này rồi, hoặc đã tham gia nhóm trước đó). | `{ "error": { "code": "CONFLICT", "message": "Bạn đã check-in tại địa điểm này rồi.", "details": [] } }` |
 | **429** | `RATE_LIMIT_EXCEEDED` | Người dùng gọi tạo/tạo lại kế hoạch AI quá nhanh (Rate Limit). | `{ "error": { "code": "RATE_LIMIT_EXCEEDED", "message": "Bạn thao tác hơi nhanh. Vui lòng thử lại sau 45 giây.", "retry_after": 45, "details": [] } }` |
 | **500** | `INTERNAL_SERVER_ERROR` | Lỗi hệ thống máy chủ hoặc LLM/API bên thứ 3 gặp sự cố. | `{ "error": { "code": "INTERNAL_SERVER_ERROR", "message": "Hệ thống lập kế hoạch AI đang tạm bận. Vui lòng thử lại sau ít phút.", "details": [] } }` |
 | **0** *(Client)* | `NETWORK_ERROR` | Thiết bị mất mạng hoặc FastAPI Backend chưa khởi chạy. | `{ "error": { "code": "NETWORK_ERROR", "message": "Không thể kết nối tới máy chủ TripWise. Đang chuyển sang chế độ dữ liệu mẫu ngoại tuyến.", "details": [] } }` |
 | **408** *(Client)* | `TIMEOUT` | Quá thời gian chờ phản hồi từ máy chủ AI (`AbortController`). | `{ "error": { "code": "TIMEOUT", "message": "Yêu cầu quá thời gian chờ. Vui lòng kiểm tra kết nối và thử lại.", "details": [] } }` |
+
+> **Tương thích FastAPI (`backend/app/core/security.py`):** `api-client.js` đọc được đồng thời cả chuẩn `{"error": {"code", "message", "details"}}` lẫn chuẩn `{"detail": "..."}` do FastAPI `HTTPException` trả về.
+
+---
+
+## 5. Nhóm API Tuần 3 — Cộng tác Nhóm, GPS Check-in, Smart Notice, Chỉnh sửa & Khám phá Văn hóa
+
+> **Đối chiếu Backend (`backend/app/database/models.py`):** Các bảng ORM `Trip`, `TripMember` (`invite_code`, `role`, `joined_at`), `ActivityCheckin` (`UniqueConstraint(itinerary_id, user_id)`), `Notification` (`type`, `title`, `message`, `action_payload`, `is_read`, `created_at`), `Itinerary`, và `Place` (`latitude`, `longitude`, `open_time`, `close_time`, `ticket_price`, `is_indoor`, `cultural_note`, `rating_score`) đã được định nghĩa sẵn trong Backend; các router `backend/app/api/trip_routes.py` và `culture_routes.py` hiện đang là file khung chờ triển khai.
+
+---
+
+### 5.1 Gom nhóm — Tạo/Lấy mã mời (`POST /api/v1/trips/{trip_id}/invite`)
+
+- **Màn hình sử dụng:** `src/screens/trip/itinerary.html`, `src/screens/trip/home.html`
+- **Auth Header:** `Authorization: Bearer <access_token>` (Chủ chuyến đi hoặc thành viên hợp lệ)
+- **Request JSON:** `{}` (tùy chọn `{ "expires_in_hours": 72 }`)
+
+#### Response JSON (`200 OK` / `201 Created`)
+```json
+{
+  "trip_id": "trip_dalat_20261212_01",
+  "invite_code": "TW-DL88",
+  "invite_link": "https://tripwise.app/join/TW-DL88",
+  "deep_link": "tripwise://join/TW-DL88",
+  "expires_at": "2026-12-11T23:59:59+07:00",
+  "members": [
+    {
+      "user_id": "usr_linh_001",
+      "full_name": "Linh Nguyễn",
+      "avatar_url": "../../images/avatars/avatar.png",
+      "role": "OWNER",
+      "joined_at": "2026-11-27T14:05:00+07:00"
+    },
+    {
+      "user_id": "usr_minh_002",
+      "full_name": "Minh Quân",
+      "avatar_url": "../../images/avatars/render_1171_2075.png",
+      "role": "MEMBER",
+      "joined_at": "2026-11-28T09:15:00+07:00"
+    }
+  ]
+}
+```
+
+- **Error Responses:** `401 UNAUTHORIZED`, `403 FORBIDDEN` (không phải thành viên chuyến đi), `404 NOT_FOUND` (không tìm thấy `trip_id`).
+
+---
+
+### 5.2 Gom nhóm — Tham gia chuyến đi qua mã mời (`POST /api/v1/trips/join/{invite_code}`)
+
+- **Màn hình sử dụng:** `src/screens/trip/home.html`, `src/screens/trip/itinerary.html`
+- **Auth Header:** `Authorization: Bearer <access_token>`
+- **Path Param:** `invite_code` (VD: `TW-DL88`, không phân biệt hoa/thường)
+- **Request JSON:** `{}`
+
+#### Response JSON (`200 OK`)
+```json
+{
+  "trip_id": "trip_dalat_20261212_01",
+  "joined": true,
+  "trip_summary": {
+    "trip_id": "trip_dalat_20261212_01",
+    "status": "ACTIVE",
+    "title": "Đà Lạt Di Sản, Cà Phê Chill & Hoàng Hôn 3N2Đ",
+    "destination": "Đà Lạt, Lâm Đồng",
+    "cover_image_url": "../../images/destinations/dest_dalat.png",
+    "start_date": "2026-12-12",
+    "end_date": "2026-12-14",
+    "num_people": 3,
+    "days_count": 3
+  },
+  "members": [
+    {
+      "user_id": "usr_linh_001",
+      "full_name": "Linh Nguyễn",
+      "avatar_url": "../../images/avatars/avatar.png",
+      "role": "OWNER",
+      "joined_at": "2026-11-27T14:05:00+07:00"
+    },
+    {
+      "user_id": "usr_minh_002",
+      "full_name": "Minh Quân",
+      "avatar_url": "../../images/avatars/render_1171_2075.png",
+      "role": "MEMBER",
+      "joined_at": "2026-11-28T09:15:00+07:00"
+    }
+  ]
+}
+```
+
+- **Error Responses:** `400 BAD_REQUEST` (mã mời hết hạn), `401 UNAUTHORIZED`, `404 NOT_FOUND` (mã mời không tồn tại), `409 CONFLICT` (user đã là thành viên chuyến đi này).
+
+---
+
+### 5.3 GPS Check-in tại điểm đến (`<= 300m`) — `POST /api/v1/trips/{trip_id}/items/{item_id}/checkin`
+
+- **Màn hình sử dụng:** `src/screens/trip/itinerary.html`, `src/screens/trip/map.html`
+- **Auth Header:** `Authorization: Bearer <access_token>`
+
+#### Request JSON
+```json
+{
+  "latitude": 11.9306,
+  "longitude": 108.4299,
+  "accuracy_meters": 18
+}
+```
+
+#### Response JSON (`200 OK`)
+```json
+{
+  "trip_id": "trip_dalat_20261212_01",
+  "item_id": "item_d1_01",
+  "checked_in": true,
+  "checked_in_at": "2026-12-12T08:42:00+07:00",
+  "distance_meters": 31,
+  "checked_in_count": 2,
+  "total_members": 3,
+  "progress_label": "2/3 thành viên đã check-in",
+  "time_status": "ON_TIME",
+  "schedule_adjusted": false,
+  "updated_items": []
+}
+```
+
+> Nếu `time_status === "DELAYED"` và hệ thống tự động lùi giờ các điểm tiếp theo trong ngày, `schedule_adjusted: true` và `updated_items` chứa mảng các item có `start_time` / `end_time` đã điều chỉnh.
+
+#### Error Responses
+- **`400 BAD_REQUEST` / `422 VALIDATION_ERROR` (Ngoài bán kính `300m`):**
+  ```json
+  {
+    "error": {
+      "code": "CHECKIN_OUT_OF_RANGE",
+      "message": "Bạn đang cách Dinh III Bảo Đại khoảng 640m (yêu cầu trong bán kính 300m để check-in).",
+      "details": [
+        { "field": "distance_meters", "actual": 640, "max_allowed": 300 }
+      ]
+    }
+  }
+  ```
+- **`409 CONFLICT` (Chống check-in trùng):**
+  ```json
+  {
+    "error": {
+      "code": "ALREADY_CHECKED_IN",
+      "message": "Bạn đã check-in tại Dinh III Bảo Đại trước đó rồi.",
+      "details": []
+    }
+  }
+  ```
+- **`401 UNAUTHORIZED`**, **`403 FORBIDDEN`**, **`429 RATE_LIMIT_EXCEEDED`**.
+
+---
+
+### 5.4 Smart Notice — Danh sách thông báo (`GET /api/v1/notifications?trip_id=...`)
+
+- **Màn hình sử dụng:** `src/screens/trip/home.html`, `src/screens/trip/itinerary.html`, `src/screens/trip/suggestion.html`
+- **Auth Header:** `Authorization: Bearer <access_token>`
+- **Query Params:** `?trip_id=<trip_id>&unread_only=false`
+
+#### Response JSON (`200 OK`)
+```json
+{
+  "unread_count": 2,
+  "notifications": [
+    {
+      "notification_id": "ntf_weather_01",
+      "trip_id": "trip_dalat_20261212_01",
+      "type": "WEATHER_ALERT",
+      "title": "Cảnh báo mưa rào lúc 15:00 tại Hồ Xuân Hương",
+      "message": "Dự báo có mưa rào 75% vào buổi chiều Ngày 1. TripWise gợi ý chuyển sang Bảo tàng Lâm Đồng (trong nhà) cách đó 1,8 km.",
+      "is_read": false,
+      "created_at": "2026-12-12T10:15:00+07:00",
+      "action_required": true,
+      "conflict_payload": {
+        "item_id": "item_d1_03_v2",
+        "reason": "WEATHER_RAIN",
+        "suggested_place": {
+          "place_id": "plc_bao_tang_lam_dong",
+          "place_name": "Bảo tàng Lâm Đồng & Cung Nam Phương Hoàng Hậu",
+          "category": "culture",
+          "address": "4 Hùng Vương, Phường 10, TP. Đà Lạt",
+          "latitude": 11.9462,
+          "longitude": 108.4593,
+          "estimated_cost": 60000,
+          "is_indoor": true,
+          "image_url": "../../images/destinations/place_bao_tang.png"
+        }
+      }
+    }
+  ]
+}
+```
+
+- **Các giá trị `type` chuẩn:** `"WEATHER_ALERT" | "TRAFFIC_ALERT" | "GROUP_ACTIVITY" | "SCHEDULE_REMINDER"`.
+- **Error Responses:** `401 UNAUTHORIZED`, `403 FORBIDDEN`.
+
+---
+
+### 5.5 Smart Notice — Đánh dấu đã đọc (`PATCH /api/v1/notifications/{notification_id}/read`)
+
+- **Auth Header:** `Authorization: Bearer <access_token>`
+- **Request JSON:** `{}`
+
+#### Response JSON (`200 OK`)
+```json
+{
+  "notification_id": "ntf_weather_01",
+  "is_read": true,
+  "read_at": "2026-12-12T10:20:00+07:00",
+  "unread_count": 1
+}
+```
+
+- **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+
+---
+
+### 5.6 Smart Notice — Giải quyết xung đột thời tiết/giao thông (`POST /api/v1/trips/{trip_id}/resolve-conflict`)
+
+- **Màn hình sử dụng:** `src/screens/trip/itinerary.html`, `src/screens/trip/suggestion.html`
+- **Auth Header:** `Authorization: Bearer <access_token>`
+
+#### Request JSON
+```json
+{
+  "notification_id": "ntf_weather_01",
+  "item_id": "item_d1_03_v2",
+  "accept_alternative": true
+}
+```
+
+#### Response JSON (`200 OK`)
+```json
+{
+  "resolved": true,
+  "notification_id": "ntf_weather_01",
+  "replaced_item_id": "item_d1_03_v2",
+  "summary": "Đã thay thế điểm ngoài trời bằng Bảo tàng Lâm Đồng & Cung Nam Phương Hoàng Hậu (trong nhà) và đánh dấu thông báo đã xử lý.",
+  "updated_trip": {
+    "trip_id": "trip_dalat_20261212_01",
+    "status": "ACTIVE",
+    "days": []
+  }
+}
+```
+
+- **Error Responses:** `400 BAD_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `409 CONFLICT` (xung đột đã được xử lý trước đó), `429 RATE_LIMIT_EXCEEDED`.
+
+---
+
+### 5.7 Sửa lịch trình thủ công (`PUT /api/v1/trips/{trip_id}/manual-edit`)
+
+- **Màn hình sử dụng:** `src/screens/trip/edit_plan.html`
+- **Auth Header:** `Authorization: Bearer <access_token>`
+
+#### Request JSON
+```json
+{
+  "days": [
+    {
+      "day_number": 1,
+      "date": "2026-12-12",
+      "theme": "Di sản kiến trúc Pháp & Ga cổ trú mưa chill",
+      "items": [
+        {
+          "item_id": "item_d1_01",
+          "place_id": "plc_dinh_3_bao_dai",
+          "place_name": "Dinh III Bảo Đại",
+          "start_time": "08:30",
+          "end_time": "10:30",
+          "category": "tickets",
+          "estimated_cost": 80000
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### Response JSON (`200 OK`)
+```json
+{
+  "saved": true,
+  "updated_trip": {
+    "trip_id": "trip_dalat_20261212_01",
+    "status": "ACTIVE",
+    "days": []
+  },
+  "feasibility_warnings": [
+    {
+      "warning_id": "warn_manual_01",
+      "type": "OPENING_HOURS",
+      "severity": "MEDIUM",
+      "day_number": 1,
+      "item_id": "item_d1_01",
+      "title": "Lưu ý khung giờ tham quan",
+      "message": "Dinh III Bảo Đại đóng cửa lúc 17:00, hãy sắp xếp tham quan trước 16:00.",
+      "suggestion": "Nên giữ lịch trình vào buổi sáng từ 08:30 – 10:30."
+    }
+  ]
+}
+```
+
+- **Error Responses:** `400 BAD_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `422 VALIDATION_ERROR` (trùng giờ / giờ kết thúc < giờ bắt đầu).
+
+---
+
+### 5.8 Khám phá văn hóa & Địa điểm bản địa (`GET /api/v1/culture/explore`)
+
+- **Màn hình sử dụng:** `src/screens/trip/home.html`, `src/screens/trip/map.html`, `src/screens/trip/edit_plan.html`
+- **Auth Header:** `Authorization: Bearer <access_token>` *(hoặc public cho khách xem trước)*
+- **Query Params:** `?destination=Đà Lạt&category=culture|food|nature|shopping_cafe|tickets&q=<từ khóa>`
+
+#### Response JSON (`200 OK`)
+```json
+{
+  "destination": "Đà Lạt, Lâm Đồng",
+  "total": 6,
+  "places": [
+    {
+      "place_id": "plc_dinh_3_bao_dai",
+      "place_name": "Dinh III Bảo Đại",
+      "category": "culture",
+      "address": "1 Triệu Việt Vương, Phường 4, TP. Đà Lạt",
+      "latitude": 11.9304,
+      "longitude": 108.4297,
+      "estimated_cost": 40000,
+      "opening_hours": "07:30 - 17:00",
+      "rating": 4.6,
+      "is_indoor": true,
+      "cultural_note": "Biệt điện mùa hè của vị hoàng đế cuối cùng triều Nguyễn, mang đậm phong cách kiến trúc Art Deco Pháp thập niên 1930.",
+      "image_url": "../../images/destinations/dest_temple.png"
+    }
+  ]
+}
+```
+
+- **Error Responses:** `400 BAD_REQUEST`, `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED`.

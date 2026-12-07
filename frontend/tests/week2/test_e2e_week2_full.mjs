@@ -7,9 +7,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 
-const FRONTEND_DIR = path.resolve(process.cwd());
+const FRONTEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PREVIEW_PORT = 4178;
 const PREVIEW_BASE = `http://127.0.0.1:${PREVIEW_PORT}`;
 const FAULT_PORT = 18999;

@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="../../css/components/index.css">
   <link rel="stylesheet" href="../../css/pages/itinerary.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
-  <script src="../../../main.js" defer></script>
 </head>
 <body class="phone-screen-body">
   <div class="app-container">
@@ -181,6 +180,17 @@
           </div>
           <div class="itin-meta-summary" id="itineraryMetaSummary"></div>
 
+          <!-- Cụm thành viên nhóm & Nút + Mời nhóm (Week 3 Group Collaboration) -->
+          <div class="itin-group-bar" id="itineraryGroupBar">
+            <div class="itin-group-left">
+              <div class="itin-group-avatars" id="itineraryGroupAvatars"></div>
+              <span class="itin-group-count" id="itineraryGroupCountLabel">3 thành viên</span>
+            </div>
+            <button type="button" class="btn-itin-invite-group" id="btnOpenGroupInvite" aria-label="Mời bạn đồng hành">
+              <span>+ Mời</span>
+            </button>
+          </div>
+
           <!-- Toggle Tabs: Lịch trình | Chi phí -->
           <div class="pill-tab-toggle">
             <a href="itinerary.html" class="pill-tab-btn active" id="tabItineraryLink">Lịch trình</a>
@@ -235,6 +245,10 @@
             <span>24°</span>
           </div>
         </div>
+
+        <!-- QA Mock GPS Toolbar Slot (chỉ hiển thị khi USE_MOCK_API = true) & Check-in Toast -->
+        <div id="itineraryMockGpsSlot" class="itin-mock-gps-slot" style="display: none;"></div>
+        <div id="itineraryCheckinToast" class="itin-checkin-toast" role="status" aria-live="polite"></div>
 
         <!-- Vertical Timeline Track (Render động theo ngày) -->
         <div class="timeline-track-container" id="itineraryTimelineContainer">
@@ -650,5 +664,8 @@
     }
   </script>
   <script type="module" src="../../js/features/trips/itinerary.js"></script>
+  <script type="module" src="../../js/features/trips/group-invite.js"></script>
+  <script type="module" src="../../js/features/trips/checkin.js"></script>
+  <script type="module" src="../../js/features/notifications/notice.js"></script>
 </body>
 </html>

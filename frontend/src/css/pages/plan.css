@@ -1925,11 +1925,17 @@
 }
 
 .btn-proposal-edit-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  flex-shrink: 0;
   font-size: 12px;
   font-weight: 700;
   color: #0B8457;
   text-decoration: none;
-  padding: 4px 8px;
-  border-radius: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
   background: #EAF5ED;
+  border: 1px solid rgba(11, 132, 87, 0.16);
 }

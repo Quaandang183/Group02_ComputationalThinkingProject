@@ -68,6 +68,9 @@ class AppHeader extends HTMLElement {
 
     // Kích hoạt logic chức năng chuông thông báo & dropdown
     this.initLogic(headerNode, dropdownNode);
+
+    // Thông báo cho Smart Notice controller (notice.js) gắn dữ liệu động & badge chưa đọc
+    document.dispatchEvent(new CustomEvent('tripwise:header-mounted', { detail: { headerNode, dropdownNode } }));
   }
 
   getDropdownHTML() {

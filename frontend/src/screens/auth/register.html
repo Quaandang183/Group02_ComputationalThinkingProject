@@ -8,7 +8,44 @@
   <link rel="stylesheet" href="../../css/components/index.css">
   <link rel="stylesheet" href="../../css/pages/auth.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
-  <script src="../../../main.js" defer></script>
+  <style>
+    .auth-terms-checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      line-height: 16px;
+      color: #4A4A4A;
+    }
+    .auth-terms-checkbox-row input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      flex-shrink: 0;
+      accent-color: #0b8457;
+    }
+    .auth-terms-checkbox-row .auth-terms-text,
+    .auth-terms-checkbox-row .auth-terms-label {
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 400 !important;
+      color: #4A4A4A !important;
+    }
+    .auth-terms-checkbox-row a,
+    .auth-terms-checkbox-row a:link,
+    .auth-terms-checkbox-row a:visited,
+    .auth-terms-checkbox-row a:hover,
+    .auth-terms-checkbox-row a:active,
+    .auth-terms-checkbox-row a:focus {
+      color: #1b3b2b !important;
+      font-weight: 700 !important;
+      text-decoration: none !important;
+      border-bottom: none !important;
+      background-color: transparent !important;
+      filter: none !important;
+      transform: none !important;
+    }
+  </style>
 </head>
 <body class="phone-screen-body">
   <div class="app-container auth-form-container">
@@ -92,10 +129,12 @@
         </div>
 
         <!-- Điều khoản sử dụng (Gap trên và dưới là 12px chuẩn) -->
-        <label class="auth-terms-checkbox-row">
+        <div class="auth-terms-checkbox-row">
           <input type="checkbox" id="reg-terms" checked>
-          <span>Tôi đồng ý với <strong>Điều khoản sử dụng</strong> và <strong>Chính sách bảo mật</strong>.</span>
-        </label>
+          <span class="auth-terms-text">
+            <label for="reg-terms" class="auth-terms-label">Tôi đồng ý với </label><a href="./terms.html" class="auth-legal-link" id="linkTermsOfUse">Điều khoản sử dụng</a><label for="reg-terms" class="auth-terms-label"> và </label><a href="./privacy.html" class="auth-legal-link" id="linkPrivacyPolicy">Chính sách bảo mật</a><label for="reg-terms" class="auth-terms-label">.</label>
+          </span>
+        </div>
 
         <!-- Nút Đăng ký tài khoản -->
         <button type="submit" class="btn-auth-submit" id="btnSubmitRegister" aria-label="Xác nhận đăng ký tài khoản">

@@ -4,21 +4,27 @@
  * Quản lý gọi API /api/v1/trips/* và lưu trữ bền vững draft/active trip qua localStorage & sessionStorage.
  */
 
-import { apiRequest } from '../core/api-client.js';
+import { apiRequest, ApiError } from '../core/api-client.js';
 import { AI_TIMEOUT_MS, isMockApiEnabled } from '../core/config.js';
+import { getCurrentUser } from '../core/auth-storage.js';
+import { calculateHaversineMeters } from '../native/geolocation.js';
 import {
   MOCK_GENERATED_TRIP_DRAFT,
   MOCK_REPLANNED_TRIP_DRAFT,
   MOCK_APPLIED_TRIP_ACTIVE,
-  MOCK_TRIPS_LIST
+  MOCK_TRIPS_LIST,
+  MOCK_EXPLORE_PLACES
 } from './mock-data.js';
 
 export const TRIP_STORAGE_KEYS = {
   CURRENT_DRAFT: 'tripwise_current_draft',
   ACTIVE_TRIP: 'tripwise_active_trip',
   TRIPS_HISTORY: 'tripwise_trips_history',
-  LEGACY_ACTIVE_PLAN: 'tripwise_active_plan'
+  LEGACY_ACTIVE_PLAN: 'tripwise_active_plan',
+  CHECKINS: 'tripwise_checkins_v1'
 };
+
+export const CHECKIN_MAX_RADIUS_METERS = 300;
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -474,5 +480,327 @@ export const tripsService = {
     }
     const qs = new URLSearchParams(params).toString();
     return apiRequest(`/api/v1/trips${qs ? `?${qs}` : ''}`, { method: 'GET' });
+  },
+
+  /**
+   * Đọc trạng thái Check-in GPS của 1 địa điểm (bền vững qua localStorage theo user hiện tại)
+   */
+  getItemCheckinState(tripId, itemId, totalMembers = 3) {
+    const store = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS) || {};
+    const user = getCurrentUser();
+    const userKey = user?.user_id || user?.email || 'usr_01JTRIPWISE001';
+    const recordKey = `${tripId}::${itemId}::${userKey}`;
+    const saved = store[recordKey];
+    const total = Math.max(1, Number(totalMembers) || 3);
+
+    if (saved && saved.user_checked_in) {
+      const count = Math.min(total, Math.max(1, Number(saved.checked_in_count) || 1));
+      return {
+        user_checked_in: true,
+        checked_in_count: count,
+        total_members: total,
+        progress_label: `${count}/${total} thành viên đã đến`,
+        checked_in_at: saved.checked_in_at || null,
+        distance_meters: Number.isFinite(Number(saved.distance_meters)) ? Number(saved.distance_meters) : null
+      };
+    }
+
+    // Seed số bạn đồng hành đã đến trước đó (luôn < total để người dùng thấy rõ tăng tiến độ khi check-in)
+    const basePeers = total >= 3 ? total - 1 : Math.max(0, total - 1);
+    return {
+      user_checked_in: false,
+      checked_in_count: basePeers,
+      total_members: total,
+      progress_label: `${basePeers}/${total} thành viên đã đến`,
+      checked_in_at: null,
+      distance_meters: null
+    };
+  },
+
+  /**
+   * GPS Check-in tại 1 điểm đến trong lịch trình (POST /api/v1/trips/{trip_id}/items/{item_id}/checkin)
+   * Xác thực bán kính <= 300m và chống check-in trùng 1 tài khoản / 1 điểm.
+   */
+  async checkInAtPlace(tripId, itemId, coords = {}, options = {}) {
+    const latitude = Number(coords.latitude);
+    const longitude = Number(coords.longitude);
+    const accuracy_meters = Math.round(Number(coords.accuracy_meters) || 15);
+
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      throw new ApiError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Tọa độ GPS không hợp lệ. Vui lòng thử định vị lại.'
+      });
+    }
+
+    const totalMembers = Math.max(1, Number(options.totalMembers) || 3);
+    const currentState = this.getItemCheckinState(tripId, itemId, totalMembers);
+
+    if (!isMockApiEnabled()) {
+      const res = await apiRequest(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/items/${encodeURIComponent(itemId)}/checkin`,
+        {
+          method: 'POST',
+          body: { latitude, longitude, accuracy_meters }
+        }
+      );
+
+      if (res?.checked_in) {
+        const store = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS) || {};
+        const user = getCurrentUser();
+        const userKey = user?.user_id || user?.email || 'usr_01JTRIPWISE001';
+        store[`${tripId}::${itemId}::${userKey}`] = {
+          user_checked_in: true,
+          checked_in_count: res.checked_in_count || currentState.checked_in_count + 1,
+          total_members: res.total_members || totalMembers,
+          checked_in_at: res.checked_in_at || new Date().toISOString(),
+          distance_meters: res.distance_meters
+        };
+        safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS, store);
+      }
+      return res;
+    }
+
+    // Mock Mode: 1. Chống check-in trùng (HTTP 409 Conflict)
+    if (currentState.user_checked_in) {
+      throw new ApiError({
+        status: 409,
+        code: 'ALREADY_CHECKED_IN',
+        message: 'Bạn đã check-in tại địa điểm này trước đó rồi.'
+      });
+    }
+
+    // 2. Tìm tọa độ điểm đến trong activeTrip / draftTrip / mock
+    const active = this.getActiveTrip() || this.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+    let targetItem = null;
+    for (const day of active?.days || []) {
+      const found = (day.items || []).find((it) => it.item_id === itemId || it.place_id === itemId);
+      if (found) {
+        targetItem = found;
+        break;
+      }
+    }
+
+    if (!targetItem || !Number.isFinite(Number(targetItem.latitude)) || !Number.isFinite(Number(targetItem.longitude))) {
+      throw new ApiError({
+        status: 404,
+        code: 'NOT_FOUND',
+        message: 'Không tìm thấy tọa độ địa điểm để xác thực Check-in GPS.'
+      });
+    }
+
+    const distanceMeters = Math.round(
+      calculateHaversineMeters(latitude, longitude, targetItem.latitude, targetItem.longitude)
+    );
+
+    // 3. Kiểm tra bán kính Geofencing <= 300m
+    if (distanceMeters > CHECKIN_MAX_RADIUS_METERS) {
+      const err = new ApiError({
+        status: 400,
+        code: 'CHECKIN_OUT_OF_RANGE',
+        message: `Bạn đang cách ${targetItem.place_name} ${distanceMeters.toLocaleString('vi-VN')}m. Hãy di chuyển vào trong bán kính ${CHECKIN_MAX_RADIUS_METERS}m để Check-in.`,
+        details: [
+          { field: 'distance_meters', actual: distanceMeters, max_allowed: CHECKIN_MAX_RADIUS_METERS }
+        ]
+      });
+      err.distance_meters = distanceMeters;
+      throw err;
+    }
+
+    // 4. Hợp lệ (<= 300m): lưu trạng thái bền vững vào localStorage & cập nhật tiến độ
+    const newCount = Math.min(totalMembers, currentState.checked_in_count + 1);
+    const checkedInAt = new Date().toISOString();
+    const progressLabel = `${newCount}/${totalMembers} thành viên đã đến`;
+
+    const store = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS) || {};
+    const user = getCurrentUser();
+    const userKey = user?.user_id || user?.email || 'usr_01JTRIPWISE001';
+    store[`${tripId}::${itemId}::${userKey}`] = {
+      user_checked_in: true,
+      checked_in_count: newCount,
+      total_members: totalMembers,
+      checked_in_at: checkedInAt,
+      distance_meters: distanceMeters
+    };
+    safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS, store);
+
+    return {
+      trip_id: tripId,
+      item_id: itemId,
+      checked_in: true,
+      checked_in_at: checkedInAt,
+      distance_meters: distanceMeters,
+      checked_in_count: newCount,
+      total_members: totalMembers,
+      progress_label: progressLabel,
+      time_status: 'ON_TIME',
+      schedule_adjusted: false,
+      updated_items: []
+    };
+  },
+
+  /**
+   * Lưu chỉnh sửa lịch trình thủ công (PUT /api/v1/trips/{trip_id}/manual-edit)
+   */
+  async updateTripManualEdit(tripId, updatedDays) {
+    if (!Array.isArray(updatedDays) || updatedDays.length === 0) {
+      throw new ApiError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Lịch trình cần có ít nhất 1 ngày hợp lệ.'
+      });
+    }
+
+    const active = this.getActiveTrip() || this.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+    const resolvedTripId = tripId || active.trip_id;
+
+    if (!isMockApiEnabled()) {
+      const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/manual-edit`, {
+        method: 'PUT',
+        body: { days: updatedDays }
+      });
+      if (res?.updated_trip) {
+        if (res.updated_trip.status === 'DRAFT') {
+          this.saveDraftTrip(res.updated_trip);
+        } else {
+          this.saveActiveTrip(res.updated_trip);
+        }
+      }
+      return res;
+    }
+
+    const updatedTrip = deepClone(active);
+    updatedTrip.trip_id = resolvedTripId;
+    updatedTrip.days = deepClone(updatedDays);
+    updatedTrip.updated_at = new Date().toISOString();
+
+    // Kiểm tra cảnh báo khả thi đơn giản trên khung giờ vừa chỉnh
+    const warnings = [];
+    updatedTrip.days.forEach((day) => {
+      (day.items || []).forEach((it) => {
+        if (it.start_time && it.end_time && it.end_time < it.start_time) {
+          warnings.push({
+            warning_id: `warn_time_${day.day_number}_${it.item_id}`,
+            type: 'OPENING_HOURS',
+            severity: 'MEDIUM',
+            day_number: day.day_number,
+            item_id: it.item_id,
+            title: 'Khung giờ chưa hợp lý',
+            message: `${it.place_name} có giờ kết thúc (${it.end_time}) sớm hơn giờ bắt đầu (${it.start_time}).`,
+            suggestion: 'Vui lòng điều chỉnh lại giờ kết thúc lớn hơn giờ bắt đầu.'
+          });
+        }
+      });
+    });
+
+    if (warnings.length > 0) {
+      updatedTrip.feasibility_warnings = warnings;
+    }
+
+    if (updatedTrip.status === 'DRAFT') {
+      this.saveDraftTrip(updatedTrip);
+    } else {
+      updatedTrip.status = 'ACTIVE';
+      this.saveActiveTrip(updatedTrip);
+    }
+
+    return {
+      saved: true,
+      updated_trip: updatedTrip,
+      feasibility_warnings: warnings
+    };
+  },
+
+  /**
+   * Khám phá địa điểm & văn hóa bản địa (GET /api/v1/culture/explore)
+   */
+  async fetchExplorePlaces({ destination = '', category = 'ALL', query = '' } = {}) {
+    if (!isMockApiEnabled()) {
+      const params = new URLSearchParams();
+      if (destination) params.set('destination', destination);
+      if (category && category !== 'ALL') params.set('category', category);
+      if (query) params.set('q', query);
+      const qs = params.toString();
+      return apiRequest(`/api/v1/culture/explore${qs ? `?${qs}` : ''}`, { method: 'GET', auth: false });
+    }
+
+    const normalize = (str) =>
+      String(str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .trim();
+
+    let places = deepClone(MOCK_EXPLORE_PLACES.places || []);
+
+    if (category && category !== 'ALL') {
+      const catNorm = String(category).toLowerCase();
+      places = places.filter((p) => String(p.category || '').toLowerCase() === catNorm);
+    }
+
+    const qNorm = normalize(query);
+    if (qNorm) {
+      places = places.filter((p) => {
+        const hay = normalize(`${p.place_name} ${p.address} ${p.cultural_note} ${p.category}`);
+        return hay.includes(qNorm);
+      });
+    }
+
+    return {
+      destination: destination || MOCK_EXPLORE_PLACES.destination,
+      total: places.length,
+      places
+    };
+  },
+
+  /**
+   * Thêm mới hoặc thay thế 1 điểm đến từ Explore/Suggestion vào 1 ngày trong chuyến đi
+   */
+  async applyPlaceToTripDay(tripId, dayNumber = 1, place = {}, replaceItemId = '') {
+    const active = this.getActiveTrip() || this.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+    const updatedTrip = deepClone(active);
+    const resolvedTripId = tripId || updatedTrip.trip_id;
+    const days = Array.isArray(updatedTrip.days) ? updatedTrip.days : [];
+    const targetDay = days.find((d) => Number(d.day_number) === Number(dayNumber)) || days[0];
+
+    if (!targetDay) {
+      throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Không tìm thấy ngày tương ứng trong lịch trình.' });
+    }
+
+    const newItemData = {
+      item_id: replaceItemId || `item_d${targetDay.day_number}_${Date.now().toString().slice(-4)}`,
+      start_time: '16:30',
+      end_time: '18:00',
+      place_id: place.place_id || `plc_${Date.now()}`,
+      place_name: place.place_name || 'Địa điểm mới',
+      category: place.category || 'culture',
+      address: place.address || 'TP. Đà Lạt',
+      estimated_cost: Number(place.estimated_cost) || 0,
+      duration_minutes: 90,
+      travel_time_minutes: 15,
+      cultural_note: place.cultural_note || '',
+      image_url: place.image_url || '../../images/destinations/dest_dalat.png',
+      latitude: Number(place.latitude) || 11.9404,
+      longitude: Number(place.longitude) || 108.4583
+    };
+
+    targetDay.items = Array.isArray(targetDay.items) ? targetDay.items : [];
+
+    if (replaceItemId) {
+      const idx = targetDay.items.findIndex((it) => it.item_id === replaceItemId);
+      if (idx !== -1) {
+        newItemData.start_time = targetDay.items[idx].start_time || newItemData.start_time;
+        newItemData.end_time = targetDay.items[idx].end_time || newItemData.end_time;
+        targetDay.items[idx] = newItemData;
+      } else {
+        targetDay.items.push(newItemData);
+      }
+    } else {
+      targetDay.items.push(newItemData);
+    }
+
+    return this.updateTripManualEdit(resolvedTripId, days);
   }
 };

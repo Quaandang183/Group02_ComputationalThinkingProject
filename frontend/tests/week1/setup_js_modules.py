@@ -1,4 +1,7 @@
 import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent.parent)
+import os
 
 # src/js/services/api.service.js
 api_service_content = open('src/services/api.service.js', 'r', encoding='utf-8').read()

@@ -242,6 +242,11 @@ function initItineraryPage() {
       });
 
       timelineContainer.innerHTML = html;
+      document.dispatchEvent(
+        new CustomEvent('tripwise:itinerary-rendered', {
+          detail: { trip, dayIndex: dayIdx, dayObj }
+        })
+      );
     }
 
     // Đồng bộ AI Suggestion Box theo cảnh báo thực tế
@@ -307,6 +312,18 @@ function initItineraryPage() {
     activeDayIndex = Math.min(activeTrip.days.length - 1, activeDayIndex + 1);
     renderDayTrack(activeTrip);
     renderActiveDayTimeline(activeTrip, activeDayIndex);
+  });
+
+  // Lắng nghe cập nhật lịch trình trực tiếp từ Smart Notice (resolve-conflict)
+  document.addEventListener('tripwise:trip-updated', (e) => {
+    const updated = e.detail?.trip;
+    if (!updated) return;
+    activeTrip = updated;
+    wireNavigationLinks(activeTrip);
+    renderTripHeader(activeTrip);
+    renderDayTrack(activeTrip);
+    renderActiveDayTimeline(activeTrip, activeDayIndex);
+    renderChecklist(activeTrip);
   });
 
   (async () => {

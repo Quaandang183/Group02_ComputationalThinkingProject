@@ -9,7 +9,6 @@
   <link rel="stylesheet" href="../../css/pages/home.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
 
-  <script src="../../../main.js" defer></script>
 </head>
 <body class="phone-screen-body">
   <div class="app-container home-app-container">
@@ -257,6 +256,17 @@
           <span class="upcoming-duration-badge">3 ngày 2 đêm</span>
         </div>
       </a>
+
+      <!-- Quick Group Join Bar (Week 3 Group Collaboration) -->
+      <div class="home-group-join-strip">
+        <div class="home-group-join-copy">
+          <span class="home-group-join-title">Đi cùng bạn bè?</span>
+          <span class="home-group-join-sub">Nhập mã mời ngắn để đồng bộ lịch trình nhóm</span>
+        </div>
+        <button type="button" class="btn-home-join-group" id="btnHomeJoinGroup">
+          <span>Nhập mã mời nhóm</span>
+        </button>
+      </div>
 
       <!-- Popular Destinations Header: "Điểm đến phổ biến" (Node 1376:4276) -->
       <div class="popular-section-header">
@@ -553,5 +563,7 @@
   </script>
   <script type="module" src="../../js/features/auth/session-sync.js"></script>
   <script type="module" src="../../js/features/trips/home.js"></script>
+  <script type="module" src="../../js/features/trips/group-invite.js"></script>
+  <script type="module" src="../../js/features/notifications/notice.js"></script>
 </body>
 </html>

@@ -64,12 +64,27 @@ function extractValidationMessage(payload) {
   return 'Dữ liệu đầu vào chưa hợp lệ. Vui lòng kiểm tra lại.';
 }
 
+function extractDetailMessage(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  if (typeof payload.error?.message === 'string' && payload.error.message.trim()) {
+    return payload.error.message.trim();
+  }
+  if (typeof payload.detail === 'string' && payload.detail.trim()) {
+    return payload.detail.trim();
+  }
+  if (typeof payload.message === 'string' && payload.message.trim()) {
+    return payload.message.trim();
+  }
+  return '';
+}
+
 function normalizeHttpError(status, payload) {
   const details = payload?.error?.details || (Array.isArray(payload?.detail) ? payload.detail : []);
+  const serverMessage = extractDetailMessage(payload);
 
   if (status === 401) {
     clearAuthSession();
-    const message = payload?.error?.message || 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.';
+    const message = serverMessage || 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.';
     if (typeof window !== 'undefined' && !isOnLoginPage()) {
       try {
         sessionStorage.setItem('tripwise_auth_notice', message);
@@ -90,13 +105,31 @@ function normalizeHttpError(status, payload) {
     });
   }
 
+  if (status === 403) {
+    return new ApiError({
+      status: 403,
+      code: 'FORBIDDEN',
+      message: serverMessage || 'Bạn không có quyền thực hiện thao tác này.',
+      details
+    });
+  }
+
+  if (status === 404) {
+    return new ApiError({
+      status: 404,
+      code: 'NOT_FOUND',
+      message: serverMessage || 'Không tìm thấy dữ liệu hoặc đường dẫn yêu cầu.',
+      details
+    });
+  }
+
   if (status === 429) {
     const retryAfter = payload?.error?.retry_after ?? payload?.retry_after ?? null;
     const suffix = retryAfter ? ` (${retryAfter} giây).` : ' ít giây.';
     return new ApiError({
       status: 429,
       code: 'RATE_LIMIT_EXCEEDED',
-      message: payload?.error?.message || `Bạn thao tác quá nhanh, vui lòng thử lại sau${suffix}`,
+      message: serverMessage || `Bạn thao tác quá nhanh, vui lòng thử lại sau${suffix}`,
       details,
       retryAfter
     });
@@ -106,7 +139,7 @@ function normalizeHttpError(status, payload) {
     return new ApiError({
       status,
       code: 'INTERNAL_SERVER_ERROR',
-      message: payload?.error?.message || 'Máy chủ TripWise đang tạm bận. Vui lòng thử lại sau ít phút.',
+      message: serverMessage || 'Máy chủ TripWise đang tạm bận. Vui lòng thử lại sau ít phút.',
       details
     });
   }
@@ -114,7 +147,7 @@ function normalizeHttpError(status, payload) {
   return new ApiError({
     status,
     code: payload?.error?.code || `HTTP_${status}`,
-    message: payload?.error?.message || payload?.message || `Yêu cầu thất bại (Mã lỗi ${status}).`,
+    message: serverMessage || `Yêu cầu thất bại (Mã lỗi ${status}).`,
     details
   });
 }
