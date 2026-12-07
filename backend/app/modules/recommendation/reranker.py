@@ -12,7 +12,11 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
 
 logger = logging.getLogger(__name__)
 
@@ -186,4 +190,27 @@ def rank_places(places: Iterable[object], profile: object = None, *,
             -rating(item),
             item.place_id,
         ),
+    )
+
+
+def recommend_group_places(
+    db: Session,
+    *,
+    trip_id: str,
+    user_id: str,
+    candidates: Iterable[object],
+    exclude_ids: Iterable[str] = (),
+    previously_suggested_ids: Iterable[str] = (),
+    prefer_new: bool = False,
+) -> list[RankedPlace]:
+    """Rank candidates using the Backend's authorized, merged trip profile."""
+    from ..memory.long_term import get_group_profile
+
+    profile = get_group_profile(db, trip_id=trip_id, user_id=user_id)
+    return rank_places(
+        candidates,
+        profile,
+        exclude_ids=exclude_ids,
+        previously_suggested_ids=previously_suggested_ids,
+        prefer_new=prefer_new,
     )
