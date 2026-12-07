@@ -227,15 +227,32 @@ export const tripsService = {
   },
 
   getActiveTrip() {
-    return (
+    const trip =
       safeReadJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP) ||
-      safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP)
-    );
+      safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP);
+    if (
+      trip &&
+      trip.trip_id === 'trip_dalat_20261212_01' &&
+      (trip.title === 'Đà Lạt Di Sản, Cà Phê Chill & Hoàng Hôn 3N2Đ' || trip.title === 'Đà Lạt Săn Mây & Cà Phê Chill 3N2Đ')
+    ) {
+      const migrated = deepClone(MOCK_APPLIED_TRIP_ACTIVE);
+      this.saveActiveTrip(migrated);
+      return migrated;
+    }
+    return trip;
   },
 
   getTripsHistory() {
     const cached = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.TRIPS_HISTORY);
-    if (Array.isArray(cached) && cached.length > 0) return cached;
+    if (Array.isArray(cached) && cached.length > 0) {
+      const hasLegacySeed = cached.some(
+        (item) => item?.trip_id === 'trip_hoian_20270118_02' || item?.trip_id === 'trip_ninhbinh_20261010_03'
+      );
+      if (!hasLegacySeed) return cached;
+      const fresh = deepClone(MOCK_TRIPS_LIST.items);
+      this.saveTripsHistory(fresh);
+      return fresh;
+    }
     return deepClone(MOCK_TRIPS_LIST.items);
   },
 
@@ -318,6 +335,9 @@ export const tripsService = {
       if (current) {
         updatedDraft.trip_id = current.trip_id || tripId;
         updatedDraft.revision = (current.revision || 1) + 1;
+        if (current.title) {
+          updatedDraft.title = current.title;
+        }
         updatedDraft.destination = current.destination;
         updatedDraft.start_date = current.start_date;
         updatedDraft.end_date = current.end_date;
@@ -451,6 +471,27 @@ export const tripsService = {
     const draft = this.getCurrentDraftTrip();
     if (draft && tripId && draft.trip_id === tripId) {
       return { trip: draft, isDemoFallback: false };
+    }
+
+    // Kiểm tra trong Lịch sử chuyến đi (khi người dùng chọn chuyến đi từ profile.html hoặc dropdown map.html)
+    if (tripId) {
+      const historyMatch = this.getTripsHistory().find((h) => h.trip_id === tripId);
+      if (historyMatch) {
+        const hydrated = hydrateMockDraftFromPayload({
+          title: historyMatch.title,
+          destination: historyMatch.destination,
+          start_date: historyMatch.start_date,
+          end_date: historyMatch.end_date,
+          budget: historyMatch.total_budget || 6000000,
+          num_people: historyMatch.num_people || 2
+        });
+        hydrated.trip_id = historyMatch.trip_id;
+        hydrated.status = historyMatch.status || 'ACTIVE';
+        hydrated.match_score = historyMatch.match_score || hydrated.match_score;
+        hydrated.cover_image_url = historyMatch.cover_image_url || hydrated.cover_image_url;
+        this.saveActiveTrip(hydrated);
+        return { trip: hydrated, isDemoFallback: false };
+      }
     }
 
     if (active) {

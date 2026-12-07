@@ -174,37 +174,57 @@
       <div class="subpage-scroll-content">
         <!-- Group Header: Tiêu đề, Tên chuyến đi, Tab chuyển đổi với khoảng cách gap 12px -->
         <div class="trip-header-section">
-          <!-- Budget Heading (Node 1376:4097): Tiêu đề "Chi phí" -->
+          <!-- Budget Heading: Tiêu đề "Chi phí" + Nút chỉnh sửa hình cây bút kế bên -->
           <div class="page-heading-row">
             <h1 class="page-main-title">Chi phí</h1>
+            <div class="page-heading-actions">
+              <button class="btn-heading-action" type="button" id="btnEditBudget" title="Chỉnh sửa số người & ngân sách"
+                aria-label="Chỉnh sửa chi phí">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                </svg>
+              </button>
+            </div>
           </div>
 
-          <!-- Tên chuyến đi (ở giữa tiêu đề và tab toggle) -->
+          <!-- Tên chuyến đi đồng bộ trực tiếp bên dưới chữ "Chi phí" -->
           <div class="trip-title-subbar">
-            <span class="trip-name-txt">Trốn phố về rừng Đà Lạt</span>
+            <span class="trip-name-txt" id="budgetTripName">Trốn phố về rừng Đà Lạt</span>
           </div>
 
           <!-- Toggle Tabs: Lịch trình | Chi phí (Node 1376:4103) -->
           <div class="pill-tab-toggle">
-            <a href="../trip/itinerary.html" class="pill-tab-btn">Lịch trình</a>
-            <a href="budget.html" class="pill-tab-btn active">Chi phí</a>
+            <a href="../trip/itinerary.html" class="pill-tab-btn" id="tabItineraryLink">Lịch trình</a>
+            <a href="budget.html" class="pill-tab-btn active" id="tabBudgetLink">Chi phí</a>
           </div>
         </div>
 
-        <!-- Meta info (Node 1376:4084 & Attachment 6) -->
-        <div class="budget-meta-row">
-          <div>
-            <div class="meta-sub-text" id="budgetParticipantsText">Số người tham gia: 2</div>
-            <div class="meta-sub-text" id="budgetTotalText">Tổng ngân sách: 6.000.000đ</div>
+        <!-- Thanh trạng thái ACTIVE & Thanh thành viên nhóm (đồng bộ 100% với itinerary.html) -->
+        <div class="itin-status-group-stack">
+          <div class="itin-meta-summary" id="budgetMetaSummary">
+            <div class="itin-meta-row">
+              <span class="itin-status-badge" id="budgetStatusBadge">ACTIVE</span>
+              <span class="itin-meta-dest" id="budgetTripDest">Đà Lạt, Lâm Đồng</span>
+              <span class="itin-meta-sep">•</span>
+              <span id="budgetParticipantsText">2 người</span>
+            </div>
+            <div class="itin-meta-subrow">
+              <span id="budgetTripDates">24/10/2026 – 26/10/2026</span>
+              <span>Ngân sách: <strong id="budgetTotalText">6.000.000 đ</strong></span>
+            </div>
           </div>
-          <button class="btn-circle-edit" type="button" id="btnEditBudget" title="Chỉnh sửa số người & ngân sách"
-            aria-label="Chỉnh sửa chi phí">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 20h9"></path>
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-            </svg>
-          </button>
+
+          <div class="itin-group-bar" id="itineraryGroupBar">
+            <div class="itin-group-left">
+              <div class="itin-group-avatars" id="itineraryGroupAvatars"></div>
+              <span class="itin-group-count" id="itineraryGroupCountLabel">3 thành viên</span>
+            </div>
+            <button type="button" class="btn-itin-invite-group" id="btnOpenGroupInvite" aria-label="Chia sẻ & mời bạn đồng hành">
+              <span>+ Mời</span>
+            </button>
+          </div>
         </div>
 
         <!-- Primary Forest Green Card (Node 1376:4117 - Đã bỏ nút chỉnh sửa thứ 2 'Sửa') -->
@@ -581,6 +601,7 @@
   </script>
   <script type="module" src="../../js/features/auth/session-sync.js"></script>
   <script type="module" src="../../js/features/notifications/notice.js"></script>
+  <script type="module" src="../../js/features/trips/group-invite.js"></script>
   <script type="module" src="../../js/features/budget.js"></script>
 </body>
 

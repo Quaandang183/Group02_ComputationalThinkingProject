@@ -1,13 +1,66 @@
 /**
  * // Đường dẫn: frontend/src/js/features/budget.js
- * TripWise - Budget Formatting & Edit Modal Real-Time Recalculation Controller
+ * TripWise - Budget Formatting, Active Trip Sync (Title, ACTIVE Meta, Group Bar)
+ * & Edit Modal Real-Time Recalculation Controller
  */
+
+import { tripsService } from '../services/trips.service.js';
+import { MOCK_APPLIED_TRIP_ACTIVE } from '../services/mock-data.js';
 
 export function formatCurrency(amount, currency = 'VND') {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency }).format(amount);
 }
 
-function initBudgetEditFeature() {
+function formatIsoDateVN(isoStr) {
+  if (!isoStr) return '';
+  const m = String(isoStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return isoStr;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+async function resolveCurrentBudgetTrip() {
+  const params = new URLSearchParams(window.location.search);
+  const urlTripId = params.get('trip_id') || '';
+  try {
+    const { trip } = await tripsService.getActiveTripOrById(urlTripId);
+    if (trip) return trip;
+  } catch {
+    // Fallback to cached active or mock trip
+  }
+  return tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+}
+
+async function initBudgetEditFeature() {
+  const activeTrip = await resolveCurrentBudgetTrip();
+
+  const tripNameEl = document.getElementById('budgetTripName') || document.querySelector('.trip-name-txt');
+  const statusBadgeEl = document.getElementById('budgetStatusBadge');
+  const tripDestEl = document.getElementById('budgetTripDest');
+  const tripDatesEl = document.getElementById('budgetTripDates');
+  const tabItineraryLink = document.getElementById('tabItineraryLink') || document.querySelector('.pill-tab-toggle a[href*="itinerary.html"]');
+  const tabBudgetLink = document.getElementById('tabBudgetLink') || document.querySelector('.pill-tab-toggle a[href*="budget.html"]');
+
+  if (activeTrip) {
+    if (tripNameEl && activeTrip.title) {
+      tripNameEl.textContent = activeTrip.title;
+    }
+    if (statusBadgeEl) {
+      statusBadgeEl.textContent = activeTrip.status || 'ACTIVE';
+    }
+    if (tripDestEl) {
+      tripDestEl.textContent = activeTrip.destination || 'Đà Lạt, Lâm Đồng';
+    }
+    if (tripDatesEl) {
+      tripDatesEl.textContent =
+        activeTrip.start_date && activeTrip.end_date
+          ? `${formatIsoDateVN(activeTrip.start_date)} – ${formatIsoDateVN(activeTrip.end_date)}`
+          : `${activeTrip.days?.length || 3} ngày`;
+    }
+    const tid = activeTrip.trip_id ? `?trip_id=${encodeURIComponent(activeTrip.trip_id)}` : '';
+    if (tabItineraryLink && tid) tabItineraryLink.href = `../trip/itinerary.html${tid}`;
+    if (tabBudgetLink && tid) tabBudgetLink.href = `budget.html${tid}`;
+  }
+
   const btnEditBudget = document.getElementById('btnEditBudget');
   const modalEditBudget = document.getElementById('modalEditBudget');
   const formEditBudget = document.getElementById('formEditBudget');
@@ -38,13 +91,19 @@ function initBudgetEditFeature() {
   const elSummaryTotalVal = document.getElementById('budgetSummaryTotalVal');
 
   const STORAGE_KEY = 'tripwise_budget_state';
-  const ESTIMATED_PER_PERSON = 2850000;
+  const ESTIMATED_PER_PERSON =
+    Number(activeTrip?.budget_summary?.per_person_estimated) > 0
+      ? Math.round(Number(activeTrip.budget_summary.per_person_estimated))
+      : 2850000;
   const MIN_PARTICIPANTS = 1;
   const MAX_PARTICIPANTS = 99;
 
+  const initialParticipants = Number(activeTrip?.num_people) >= 1 ? Number(activeTrip.num_people) : 2;
+  const initialTotalBudget = Number(activeTrip?.budget_summary?.total_budget) || initialParticipants * 3000000;
+
   const state = {
-    participants: 2,
-    budgetPerPerson: 3000000
+    participants: initialParticipants,
+    budgetPerPerson: Math.max(100000, Math.round(initialTotalBudget / initialParticipants))
   };
 
   const formatNumberDot = (num) => {
@@ -53,6 +112,7 @@ function initBudgetEditFeature() {
   };
 
   const formatVND = (num) => `${formatNumberDot(num)}đ`;
+  const formatVNDSpaced = (num) => `${formatNumberDot(num)} đ`;
 
   const parseDigits = (val) => {
     const cleaned = String(val || '').replace(/\D/g, '').slice(0, 12);
@@ -76,6 +136,10 @@ function initBudgetEditFeature() {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
+      // Only restore local override if it matches the active trip_id (or legacy record)
+      if (parsed.tripId && activeTrip?.trip_id && parsed.tripId !== activeTrip.trip_id) {
+        return;
+      }
       const p = parseInt(parsed.participants, 10);
       const b = parseInt(parsed.budgetPerPerson, 10);
       if (Number.isInteger(p) && p >= MIN_PARTICIPANTS && p <= MAX_PARTICIPANTS) {
@@ -90,16 +154,43 @@ function initBudgetEditFeature() {
   };
 
   const saveState = () => {
+    const totalBudget = state.participants * state.budgetPerPerson;
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
+          tripId: activeTrip?.trip_id || '',
           participants: state.participants,
           budgetPerPerson: state.budgetPerPerson
         })
       );
     } catch {
       // Ignore storage access errors
+    }
+
+    // Sync updated participants & total budget back into activeTrip so itinerary.html stays 100% in sync!
+    if (activeTrip) {
+      activeTrip.num_people = state.participants;
+      activeTrip.budget_per_person = state.budgetPerPerson;
+      if (activeTrip.budget_summary) {
+        activeTrip.budget_summary.total_budget = totalBudget;
+        activeTrip.budget_summary.total_estimated = state.participants * ESTIMATED_PER_PERSON;
+        activeTrip.budget_summary.remaining_budget = totalBudget - activeTrip.budget_summary.total_estimated;
+      }
+      tripsService.saveActiveTrip(activeTrip);
+
+      // Keep history entry in sync too
+      const history = tripsService.getTripsHistory();
+      const idx = history.findIndex((item) => item.trip_id === activeTrip.trip_id);
+      if (idx >= 0) {
+        history[idx] = {
+          ...history[idx],
+          num_people: state.participants,
+          total_budget: totalBudget,
+          total_estimated: state.participants * ESTIMATED_PER_PERSON
+        };
+        tripsService.saveTripsHistory(history);
+      }
     }
   };
 
@@ -111,10 +202,10 @@ function initBudgetEditFeature() {
     const donut = formatDonutAmount(estimatedPerPerson);
 
     if (elParticipantsText) {
-      elParticipantsText.textContent = `Số người tham gia: ${state.participants}`;
+      elParticipantsText.textContent = `${state.participants} người`;
     }
     if (elTotalText) {
-      elTotalText.textContent = `Tổng ngân sách: ${formatVND(totalBudget)}`;
+      elTotalText.textContent = formatVNDSpaced(totalBudget);
     }
     if (elPerPersonAmount) {
       elPerPersonAmount.textContent = formatVND(state.budgetPerPerson);
@@ -155,12 +246,8 @@ function initBudgetEditFeature() {
   };
 
   const syncStepperButtons = (val) => {
-    if (btnDec) {
-      btnDec.classList.toggle('disabled', val <= MIN_PARTICIPANTS);
-    }
-    if (btnInc) {
-      btnInc.classList.toggle('disabled', val >= MAX_PARTICIPANTS);
-    }
+    if (btnDec) btnDec.classList.toggle('disabled', val <= MIN_PARTICIPANTS);
+    if (btnInc) btnInc.classList.toggle('disabled', val >= MAX_PARTICIPANTS);
   };
 
   const updateLivePreview = () => {
@@ -171,27 +258,17 @@ function initBudgetEditFeature() {
 
     syncStepperButtons(safeP || MIN_PARTICIPANTS);
 
-    if (previewTotalBudget) {
-      previewTotalBudget.textContent = formatVND(safeP * safeB);
-    }
-    if (previewTotalEst) {
-      previewTotalEst.textContent = formatVND(safeP * ESTIMATED_PER_PERSON);
-    }
+    if (previewTotalBudget) previewTotalBudget.textContent = formatVND(safeP * safeB);
+    if (previewTotalEst) previewTotalEst.textContent = formatVND(safeP * ESTIMATED_PER_PERSON);
   };
 
   const openModal = () => {
-    if (inputParticipants) {
-      inputParticipants.value = String(state.participants);
-    }
-    if (inputPerPerson) {
-      inputPerPerson.value = formatNumberDot(state.budgetPerPerson);
-    }
+    if (inputParticipants) inputParticipants.value = String(state.participants);
+    if (inputPerPerson) inputPerPerson.value = formatNumberDot(state.budgetPerPerson);
     clearError();
     updateLivePreview();
     modalEditBudget.classList.add('active');
-    if (inputParticipants) {
-      inputParticipants.focus();
-    }
+    if (inputParticipants) inputParticipants.focus();
   };
 
   const closeModal = () => {
@@ -212,16 +289,13 @@ function initBudgetEditFeature() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modalEditBudget.classList.contains('active')) {
-      closeModal();
-    }
+    if (e.key === 'Escape' && modalEditBudget.classList.contains('active')) closeModal();
   });
 
   if (btnDec && inputParticipants) {
     btnDec.addEventListener('click', () => {
       const current = parseInt(inputParticipants.value, 10) || MIN_PARTICIPANTS;
-      const next = Math.max(MIN_PARTICIPANTS, current - 1);
-      inputParticipants.value = String(next);
+      inputParticipants.value = String(Math.max(MIN_PARTICIPANTS, current - 1));
       clearError();
       updateLivePreview();
     });
@@ -230,8 +304,7 @@ function initBudgetEditFeature() {
   if (btnInc && inputParticipants) {
     btnInc.addEventListener('click', () => {
       const current = parseInt(inputParticipants.value, 10) || MIN_PARTICIPANTS;
-      const next = Math.min(MAX_PARTICIPANTS, current + 1);
-      inputParticipants.value = String(next);
+      inputParticipants.value = String(Math.min(MAX_PARTICIPANTS, current + 1));
       clearError();
       updateLivePreview();
     });
@@ -283,7 +356,9 @@ function initBudgetEditFeature() {
 
 if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initBudgetEditFeature);
+    document.addEventListener('DOMContentLoaded', () => {
+      initBudgetEditFeature();
+    });
   } else {
     initBudgetEditFeature();
   }

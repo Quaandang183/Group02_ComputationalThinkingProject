@@ -148,7 +148,7 @@ async function main() {
     await cdp.waitForExpr(`Boolean(document.getElementById('btnOpenGroupInvite'))`, 10000);
     await cdp.eval(`localStorage.clear();`);
     await cdp.send('Page.reload');
-    await cdp.waitForExpr(`document.querySelectorAll('#itineraryGroupAvatars img').length >= 3`, 10000);
+    await cdp.waitForExpr(`document.querySelectorAll('#itineraryGroupAvatars .itin-group-avatar').length >= 3`, 10000);
 
     await cdp.eval(`document.getElementById('btnOpenGroupInvite').click();`);
     await cdp.waitForExpr(`document.getElementById('twGroupInviteModal')?.classList.contains('open') && (document.getElementById('twGroupQrImg')?.src || '').startsWith('data:image/png;base64,')`, 8000);

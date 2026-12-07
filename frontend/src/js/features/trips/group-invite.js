@@ -170,11 +170,11 @@ function initGroupInviteFeature() {
   const btnSubmitJoin = document.getElementById('btnSubmitJoinCode');
 
   // Inline bar on itinerary.html & Join button on home.html
+  const itinGroupBar = document.getElementById('itineraryGroupBar');
   const itinAvatarsWrap = document.getElementById('itineraryGroupAvatars');
   const itinMembersCount = document.getElementById('itineraryGroupCountLabel');
   const btnOpenGroupInvite = document.getElementById('btnOpenGroupInvite');
   const btnHomeJoinGroup = document.getElementById('btnHomeJoinGroup');
-  const btnLegacyShareItinerary = document.getElementById('btnShareItinerary');
 
   let currentInviteData = null;
 
@@ -303,18 +303,15 @@ function initGroupInviteFeature() {
     if (e.target === modal) closeGroupModal();
   });
 
-  btnOpenGroupInvite?.addEventListener('click', () => openGroupModal('invite'));
-  btnHomeJoinGroup?.addEventListener('click', () => openGroupModal('join'));
-
-  // Intercept itinerary header share icon cleanly to open the new Group QR Modal
-  if (btnLegacyShareItinerary) {
-    const cleanShareBtn = btnLegacyShareItinerary.cloneNode(true);
-    btnLegacyShareItinerary.parentNode?.replaceChild(cleanShareBtn, btnLegacyShareItinerary);
-    cleanShareBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      openGroupModal('invite');
-    });
+  btnOpenGroupInvite?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openGroupModal('invite');
+  });
+  if (itinGroupBar) {
+    itinGroupBar.style.cursor = 'pointer';
+    itinGroupBar.addEventListener('click', () => openGroupModal('invite'));
   }
+  btnHomeJoinGroup?.addEventListener('click', () => openGroupModal('join'));
 
   // Copy Link Button
   btnCopyLink?.addEventListener('click', async () => {

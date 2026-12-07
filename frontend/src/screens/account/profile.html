@@ -735,88 +735,12 @@
       });
     });
 
-    // History Trips Render & Filter / Sort Logic (Node 1376:3644)
-    const historyList = document.getElementById('historyTripsList');
-    const filterMonth = document.getElementById('historyFilterMonth');
-    const filterYear = document.getElementById('historyFilterYear');
-    const btnSortNewest = document.getElementById('btnSortNewest');
-    const btnSortOldest = document.getElementById('btnSortOldest');
-
+    // History Trips Render được quản lý & đồng bộ thực tế bởi profile-history.js
     function renderHistoryTrips() {
-      if (!historyList) return;
-      historyList.innerHTML = '';
-
-      const selMonth = filterMonth ? filterMonth.value : 'all';
-      const selYear = filterYear ? filterYear.value : 'all';
-
-      // 1. Filter
-      let filtered = TRIPS_DATA.filter(trip => {
-        if (selMonth !== 'all' && trip.month !== parseInt(selMonth)) return false;
-        if (selYear !== 'all' && trip.year !== parseInt(selYear)) return false;
-        return true;
-      });
-
-      // 2. Sort
-      filtered.sort((a, b) => {
-        if (currentSortOrder === 'newest') {
-          return b.timestamp - a.timestamp;
-        } else {
-          return a.timestamp - b.timestamp;
-        }
-      });
-
-      // 3. Render
-      if (filtered.length === 0) {
-        historyList.innerHTML = '<div style="padding: 24px; text-align: center; color: #75816F; font-size: 13px;">Không có chuyến đi nào trong khoảng thời gian này.</div>';
-        return;
+      if (typeof window.renderHistoryTrips === 'function' && window.renderHistoryTrips !== renderHistoryTrips) {
+        window.renderHistoryTrips();
       }
-
-      filtered.forEach(trip => {
-        const card = document.createElement('div');
-        card.className = 'history-trip-card';
-        card.innerHTML = `
-          <div class="history-trip-main">
-            <div class="history-trip-title">${trip.title}</div>
-            <div class="history-trip-location">${trip.location}</div>
-            <div class="history-trip-date-row">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1F3D2E" stroke-width="2"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              <span>${trip.date}</span>
-            </div>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span class="history-trip-count-badge">${trip.places}</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#75816F" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
-          </div>
-        `;
-        card.addEventListener('click', () => {
-          window.location.href = '../trip/itinerary.html';
-        });
-        historyList.appendChild(card);
-      });
     }
-
-    // Filter Change Event Listeners
-    if (filterMonth) filterMonth.addEventListener('change', renderHistoryTrips);
-    if (filterYear) filterYear.addEventListener('change', renderHistoryTrips);
-
-    // Sort Segment Click Handlers
-    if (btnSortNewest && btnSortOldest) {
-      btnSortNewest.addEventListener('click', () => {
-        currentSortOrder = 'newest';
-        btnSortNewest.classList.add('active');
-        btnSortOldest.classList.remove('active');
-        renderHistoryTrips();
-      });
-      btnSortOldest.addEventListener('click', () => {
-        currentSortOrder = 'oldest';
-        btnSortOldest.classList.add('active');
-        btnSortNewest.classList.remove('active');
-        renderHistoryTrips();
-      });
-    }
-
-    // Initial history list
-    renderHistoryTrips();
 
     // Logout Confirmation Action (fallback; session-sync.js quản lý xóa session + điều hướng chính)
     document.getElementById('btnConfirmLogoutAction')?.addEventListener('click', () => {
@@ -828,5 +752,6 @@
   </script>
   <script type="module" src="../../js/features/auth/session-sync.js"></script>
   <script type="module" src="../../js/features/notifications/notice.js"></script>
+  <script type="module" src="../../js/features/trips/profile-history.js"></script>
 </body>
 </html>

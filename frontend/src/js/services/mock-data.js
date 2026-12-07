@@ -32,14 +32,14 @@ export const MOCK_AUTH_RESPONSE = {
 };
 
 export const MOCK_GENERATED_TRIP_DRAFT = {
-  trip_id: 'trip_dalat_20261212_01',
+  trip_id: 'trip_dalat_20261024_01',
   status: 'DRAFT',
   revision: 1,
-  title: 'Đà Lạt Săn Mây & Cà Phê Chill 3N2Đ',
+  title: 'Trốn phố về rừng Đà Lạt',
   destination: 'Đà Lạt, Lâm Đồng',
   cover_image_url: '../../images/destinations/dest_dalat.png',
-  start_date: '2026-12-12',
-  end_date: '2026-12-14',
+  start_date: '2026-10-24',
+  end_date: '2026-10-26',
   num_people: 2,
   travel_style: ['Cà phê chill', 'Thiên nhiên', 'Ẩm thực bản địa', 'Văn hóa'],
   preferences: ['Tránh nơi quá đông', 'Ưu tiên ngắm hoàng hôn'],
@@ -160,7 +160,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
   days: [
     {
       day_number: 1,
-      date: '2026-12-12',
+      date: '2026-10-24',
       theme: 'Di sản kiến trúc & Ẩm thực phố núi',
       weather_forecast: {
         condition: 'Nắng nhẹ, có mưa rào sau 15:00',
@@ -222,7 +222,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
     },
     {
       day_number: 2,
-      date: '2026-12-13',
+      date: '2026-10-25',
       theme: 'Thiên nhiên rừng thông & Kiến trúc tâm linh',
       weather_forecast: {
         condition: 'Trời mát, nhiều mây sáng sớm',
@@ -284,7 +284,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
     },
     {
       day_number: 3,
-      date: '2026-12-14',
+      date: '2026-10-26',
       theme: 'Đồi thông yên bình & Đặc sản mang về',
       weather_forecast: {
         condition: 'Nắng ấm dịu nhẹ cả ngày',
@@ -335,7 +335,7 @@ export const MOCK_REPLANNED_TRIP_DRAFT = {
   ...MOCK_GENERATED_TRIP_DRAFT,
   status: 'DRAFT',
   revision: 2,
-  title: 'Đà Lạt Di Sản, Cà Phê Chill & Hoàng Hôn 3N2Đ',
+  title: 'Trốn phố về rừng Đà Lạt',
   match_score: 96,
   replan_summary: 'Đã thay Hồ Xuân Hương bằng Ga Đà Lạt & Bảo tàng Lâm Đồng (có mái che, yên tĩnh), đồng thời đổi Thác Datanla sang Tiệm Cà Phê Túi Mơ To ngắm thung lũng chill hơn.',
   applied_at: null,
@@ -473,56 +473,92 @@ export const MOCK_REPLANNED_TRIP_DRAFT = {
 export const MOCK_APPLIED_TRIP_ACTIVE = {
   ...MOCK_REPLANNED_TRIP_DRAFT,
   status: 'ACTIVE',
-  applied_at: '2026-11-27T14:05:00+07:00'
+  places_count: 6,
+  applied_at: '2026-10-20T14:05:00+07:00'
 };
 
 export const MOCK_TRIPS_LIST = {
-  total: 3,
+  total: 5,
   items: [
     {
       trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
       status: 'ACTIVE',
-      title: MOCK_APPLIED_TRIP_ACTIVE.title,
-      destination: MOCK_APPLIED_TRIP_ACTIVE.destination,
+      title: 'Trốn phố về rừng Đà Lạt',
+      destination: 'Đà Lạt, Lâm Đồng',
       cover_image_url: '../../images/destinations/dest_dalat.png',
-      start_date: MOCK_APPLIED_TRIP_ACTIVE.start_date,
-      end_date: MOCK_APPLIED_TRIP_ACTIVE.end_date,
+      start_date: '2026-10-24',
+      end_date: '2026-10-26',
       num_people: MOCK_APPLIED_TRIP_ACTIVE.num_people,
       match_score: MOCK_APPLIED_TRIP_ACTIVE.match_score,
       total_budget: MOCK_APPLIED_TRIP_ACTIVE.budget_summary.total_budget,
       total_estimated: MOCK_APPLIED_TRIP_ACTIVE.budget_summary.total_estimated,
-      days_count: MOCK_APPLIED_TRIP_ACTIVE.days.length,
+      days_count: 3,
+      places_count: 6,
       applied_at: MOCK_APPLIED_TRIP_ACTIVE.applied_at
     },
     {
-      trip_id: 'trip_hoian_20270118_02',
-      status: 'DRAFT',
-      title: 'Phố Cổ Hội An Đèn Lồng & Ẩm Thực Miền Trung 3N2Đ',
-      destination: 'Hội An, Quảng Nam',
-      cover_image_url: '../../images/destinations/dest_hoian.png',
-      start_date: '2027-01-18',
-      end_date: '2027-01-20',
+      trip_id: 'trip_dalat_camp_20260218_02',
+      status: 'COMPLETED',
+      title: 'Cắm trại rừng thông',
+      destination: 'Đà Lạt, Lâm Đồng',
+      cover_image_url: '../../images/destinations/place_camp.png',
+      start_date: '2026-02-18',
+      end_date: '2026-02-21',
       num_people: 3,
       match_score: 94,
       total_budget: 7500000,
       total_estimated: 6900000,
-      days_count: 3,
-      applied_at: null
+      days_count: 4,
+      places_count: 7,
+      applied_at: '2026-02-10T09:00:00+07:00'
     },
     {
-      trip_id: 'trip_ninhbinh_20261010_03',
+      trip_id: 'trip_dalat_winter_20251228_03',
       status: 'COMPLETED',
-      title: 'Ninh Bình Tràng An & Hang Múa Cuối Tuần 2N1Đ',
-      destination: 'Ninh Bình',
-      cover_image_url: '../../images/destinations/dest_ninhbinh.png',
-      start_date: '2026-10-10',
-      end_date: '2026-10-11',
+      title: 'Du lịch đông',
+      destination: 'Đà Lạt, Lâm Đồng',
+      cover_image_url: '../../images/destinations/dest_mountains.png',
+      start_date: '2025-12-28',
+      end_date: '2025-12-31',
       num_people: 2,
       match_score: 92,
-      total_budget: 3800000,
-      total_estimated: 3550000,
-      days_count: 2,
-      applied_at: '2026-10-05T09:30:00+07:00'
+      total_budget: 5200000,
+      total_estimated: 4850000,
+      days_count: 4,
+      places_count: 4,
+      applied_at: '2025-12-20T10:15:00+07:00'
+    },
+    {
+      trip_id: 'trip_dalat_3004_20250430_04',
+      status: 'COMPLETED',
+      title: 'Đi với cốt 30/4',
+      destination: 'Đà Lạt, Lâm Đồng',
+      cover_image_url: '../../images/destinations/dest_dalat.png',
+      start_date: '2025-04-30',
+      end_date: '2025-05-02',
+      num_people: 4,
+      match_score: 95,
+      total_budget: 9600000,
+      total_estimated: 9100000,
+      days_count: 3,
+      places_count: 8,
+      applied_at: '2025-04-22T15:30:00+07:00'
+    },
+    {
+      trip_id: 'trip_dalat_daquy_20241110_05',
+      status: 'COMPLETED',
+      title: 'Chuyến đi ngắm hoa dã quỳ',
+      destination: 'Đà Lạt, Lâm Đồng',
+      cover_image_url: '../../images/destinations/place_cafe.png',
+      start_date: '2024-11-10',
+      end_date: '2024-11-12',
+      num_people: 2,
+      match_score: 93,
+      total_budget: 4800000,
+      total_estimated: 4500000,
+      days_count: 3,
+      places_count: 5,
+      applied_at: '2024-11-01T08:00:00+07:00'
     }
   ]
 };
