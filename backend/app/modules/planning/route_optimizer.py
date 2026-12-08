@@ -1,224 +1,212 @@
-"""Optimize daily TripWise stop order using directed road travel times."""
-
+"""Sắp xếp điểm tham quan theo thuật toán Greedy gần nhất."""
 from __future__ import annotations
 
-import json
-from collections import defaultdict
-from collections.abc import Callable, Collection, Mapping
-from itertools import permutations
-from math import ceil
-from pathlib import Path
+import math
+from typing import Any, Callable, Iterable
 
-from .prompts import DraftDay, DraftStop, PlanDraft
-
-Leg = tuple[str, str]
-TravelTimes = Mapping[Leg, float | None]
-RoadLookup = Callable[[dict[str, float], dict[str, float]], Mapping[str, object] | None]
-OpeningWindows = Mapping[tuple[int, str], Collection[tuple[str, str]]]
-RouteOptimizer = Callable[[PlanDraft], PlanDraft | None]
-MAX_EXACT_STOPS = 7
+from app.modules.planning.prompts import DraftDay, DraftStop, PlanDraft
+from app.modules.tool_usage.maps_service import get_route, haversine_km
 
 
-def _coordinate(value: object, limit: int) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+def _value(item: Any, name: str, default: Any = None) -> Any:
+    if isinstance(item, dict):
+        return item.get(name, default)
+    return getattr(item, name, default)
+
+
+def _coordinates(place: Any) -> tuple[float, float] | None:
+    latitude = _value(place, "latitude", _value(place, "lat"))
+    longitude = _value(place, "longitude", _value(place, "lng"))
+
+    try:
+        latitude = float(latitude)
+        longitude = float(longitude)
+    except (TypeError, ValueError):
         return None
-    return round(value, 6) if -limit <= value <= limit else None
 
-
-def load_colab_coordinates(path: str | Path) -> dict[str, dict[str, float]]:
-    """Read the enriched Colab export; exclude missing or ambiguous coordinates.
-
-    Exported place_id is the exact ORM Place.id value. This is a consistency
-    check within this export, not independent verification of a location.
-    """
-    with Path(path).open(encoding="utf-8-sig") as stream:
-        rows = json.load(stream)
-    if not isinstance(rows, list):
-        raise ValueError("Expected a JSON list from dalat_enriched_places.json")
-
-    points_by_id: dict[str, set[tuple[float, float]]] = defaultdict(set)
-    ids_by_point: dict[tuple[float, float], set[str]] = defaultdict(set)
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        place_id, point = row.get("place_id"), row.get("coordinates")
-        if not isinstance(place_id, str) or not place_id.strip() or not isinstance(point, dict):
-            continue
-        lat = _coordinate(point.get("lat"), 90)
-        lng = _coordinate(point.get("lng"), 180)
-        if lat is None or lng is None:
-            continue
-        points_by_id[place_id].add((lat, lng))
-        ids_by_point[lat, lng].add(place_id)
-
-    coordinates = {}
-    for place_id, points in points_by_id.items():
-        if len(points) != 1:
-            continue
-        lat, lng = next(iter(points))
-        if len(ids_by_point[lat, lng]) == 1:
-            coordinates[place_id] = {"lat": lat, "lng": lng}
-    return coordinates
-
-
-def _minute(clock: str) -> int:
-    if len(clock) != 5 or not clock.isascii() or clock[2] != ":" or not (
-        clock[:2].isdigit() and clock[3:].isdigit()
+    if (
+        not math.isfinite(latitude)
+        or not math.isfinite(longitude)
+        or not -90 <= latitude <= 90
+        or not -180 <= longitude <= 180
     ):
-        raise ValueError("Expected a time in HH:MM format")
-    hour, minute = int(clock[:2]), int(clock[3:])
+        return None
+
+    return latitude, longitude
+
+
+def optimize_route_greedy(
+    places: Iterable[Any],
+    *,
+    start: tuple[float, float] | None = None,
+    distance_fn: Callable[
+        [tuple[float, float], tuple[float, float]], float
+    ] = haversine_km,
+) -> list[Any]:
+    """Chọn lần lượt địa điểm gần nhất; giữ địa điểm đầu nếu không có điểm xuất phát."""
+    remaining = list(places)
+    if len(remaining) < 2:
+        return remaining
+
+    if start is None:
+        ordered = [remaining.pop(0)]
+        current = _coordinates(ordered[0])
+    else:
+        ordered = []
+        current = start
+
+    while remaining:
+        if current is None:
+            # Không có tọa độ để tính khoảng cách, giữ thứ tự các điểm còn lại.
+            ordered.extend(remaining)
+            break
+
+        reachable = []
+        for index, place in enumerate(remaining):
+            point = _coordinates(place)
+            if point is not None:
+                reachable.append(
+                    (distance_fn(current, point), str(_value(place, "id", "")), index)
+                )
+
+        if not reachable:
+            ordered.extend(remaining)
+            break
+
+        _, _, selected_index = min(reachable)
+        selected = remaining.pop(selected_index)
+        ordered.append(selected)
+        current = _coordinates(selected)
+
+    return ordered
+
+
+def route_length_km(
+    places: Iterable[Any],
+    *,
+    start: tuple[float, float] | None = None,
+) -> float:
+    """Tính tổng khoảng cách đường chim bay qua các điểm có tọa độ."""
+    total = 0.0
+    current = start
+
+    for place in places:
+        point = _coordinates(place)
+        if point is None:
+            continue
+        if current is not None:
+            total += haversine_km(current, point)
+        current = point
+
+    return round(total, 2)
+
+
+async def optimize_plan_schedule(
+    plan: PlanDraft,
+    places_by_id: dict[str, Any],
+    *,
+    daily_start: str = "08:00",
+    daily_end: str = "21:00",
+) -> PlanDraft | None:
+    """Sắp xếp điểm trong từng ngày rồi tạo lại giờ theo thời gian di chuyển.
+
+    Trả về None nếu thứ tự mới không thể hoàn thành trong ngày hoặc trong
+    giờ mở cửa của địa điểm.
+    """
+    cursor_start = _to_minutes(daily_start)
+    day_end = _to_minutes(daily_end)
+
+    if day_end <= cursor_start:
+        raise ValueError("daily_end phải sau daily_start")
+
+    new_days: list[DraftDay] = []
+
+    for day in plan.days:
+        stops_by_id = {stop.place_id: stop for stop in day.stops}
+
+        if len(stops_by_id) != len(day.stops):
+            # Tránh làm mất dữ liệu nếu một địa điểm bị lặp trong cùng ngày.
+            return None
+
+        places = []
+        for stop in day.stops:
+            place = places_by_id.get(stop.place_id)
+            if place is None:
+                return None
+            places.append(place)
+
+        ordered_places = optimize_route_greedy(places)
+        cursor = cursor_start
+        previous_place = None
+        scheduled_stops: list[DraftStop] = []
+
+        for place in ordered_places:
+            place_id = str(_value(place, "id"))
+            original_stop = stops_by_id[place_id]
+
+            original_duration = (
+                _to_minutes(original_stop.end_time)
+                - _to_minutes(original_stop.start_time)
+            )
+            if original_duration <= 0:
+                return None
+
+            if previous_place is not None:
+                origin = _coordinates(previous_place)
+                destination = _coordinates(place)
+
+                if origin is not None and destination is not None:
+                    route = await get_route(origin, destination, "driving")
+                    cursor += max(0, int(route.get("duration_mins", 0)))
+
+            opening = _value(place, "open_time")
+            closing = _value(place, "close_time")
+
+            if opening:
+                cursor = max(cursor, _to_minutes(str(opening)[:5]))
+
+            end_time = cursor + original_duration
+
+            if end_time > day_end:
+                return None
+            if closing and end_time > _to_minutes(str(closing)[:5]):
+                return None
+
+            scheduled_stops.append(
+                DraftStop(
+                    place_id=place_id,
+                    start_time=_to_clock(cursor),
+                    end_time=_to_clock(end_time),
+                    ai_reason=original_stop.ai_reason,
+                )
+            )
+
+            cursor = end_time
+            previous_place = place
+
+        new_days.append(
+            DraftDay(
+                day_number=day.day_number,
+                stops=scheduled_stops,
+            )
+        )
+
+    return PlanDraft(days=new_days)
+
+
+def _to_minutes(value: str) -> int:
+    try:
+        hour, minute = map(int, value[:5].split(":"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Thời gian phải theo định dạng HH:MM") from exc
+
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        raise ValueError("Time must be within the same day")
+        raise ValueError("Thời gian phải theo định dạng HH:MM")
+
     return hour * 60 + minute
 
 
-def _clock(minute: int) -> str:
-    return f"{minute // 60:02d}:{minute % 60:02d}"
-
-
-def _drive_minutes(value: object) -> int | None:
-    # Zero for distinct IDs often indicates invalid or coincident routing data.
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if not 0 < value < 24 * 60:
-        return None
-    return ceil(value)
-
-
-def _schedule_day(
-    day: DraftDay,
-    travel: Callable[[str, str], int | None],
-    locked_ids: Collection[str],
-    opening_windows: OpeningWindows,
-) -> list[DraftStop] | None:
-    stops = day.stops
-    starts = [_minute(s.start_time) for s in stops]
-    ends = [_minute(s.end_time) for s in stops]
-    earliest, latest = starts[0], ends[-1]
-    original = tuple(range(len(stops)))
-    fixed = {i for i, stop in enumerate(stops) if stop.place_id in locked_ids}
-    movable = tuple(i for i in original if i not in fixed)
-    windows: list[list[tuple[int, int]]] = []
-    for stop in stops:
-        raw = opening_windows.get((day.day_number, stop.place_id))
-        if raw is None:
-            windows.append([(earliest, latest)])
-            continue
-        intervals = sorted((_minute(start), _minute(end)) for start, end in raw)
-        if any(start >= end for start, end in intervals):
-            raise ValueError("Opening windows must end after they start")
-        windows.append(intervals)
-
-    best_key = None
-    best_times = None
-    orders = permutations(movable) if len(movable) <= MAX_EXACT_STOPS else (movable,)
-    for candidate in orders:
-        remaining = iter(candidate)
-        order = tuple(i if i in fixed else next(remaining) for i in original)
-        available = earliest
-        previous = None
-        total_drive = 0
-        times = []
-        for i in order:
-            if previous is not None:
-                leg = travel(stops[previous].place_id, stops[i].place_id)
-                if leg is None:
-                    break
-                total_drive += leg
-                available += leg
-                if best_key is not None and total_drive > best_key[0]:
-                    break
-            duration = ends[i] - starts[i]
-            start = None
-            for opens, closes in windows[i]:
-                lower = max(available, opens)
-                proposed = starts[i] if i in fixed else lower
-                if lower <= proposed and proposed + duration <= min(closes, latest):
-                    start = proposed
-                    break
-            if start is None:
-                break
-            available = start + duration
-            times.append((i, start, available))
-            previous = i
-        else:
-            key = (total_drive, order != original, available, order)
-            if best_key is None or key < best_key:
-                best_key, best_times = key, times
-
-    if best_times is None:
-        return None
-    return [
-        DraftStop.model_validate({
-            **stops[i].model_dump(),
-            "start_time": _clock(start),
-            "end_time": _clock(end),
-        })
-        for i, start, end in best_times
-    ]
-
-
-def optimize_route(
-    draft: PlanDraft,
-    travel_minutes: TravelTimes,
-    *,
-    locked_place_ids: Collection[str] = (),
-    opening_windows: OpeningWindows | None = None,
-) -> PlanDraft | None:
-    """Use a directed Maps/OSRM matrix in minutes; missing legs are unavailable."""
-    return _optimize(draft, travel_minutes.get, locked_place_ids, opening_windows)
-
-
-def _optimize(
-    draft: PlanDraft,
-    get_minutes: Callable[[Leg], object],
-    locked_place_ids: Collection[str],
-    opening_windows: OpeningWindows | None,
-) -> PlanDraft | None:
-    cache: dict[Leg, int | None] = {}
-
-    def travel(origin: str, destination: str) -> int | None:
-        if origin == destination:
-            return 0
-        leg = origin, destination
-        if leg not in cache:
-            cache[leg] = _drive_minutes(get_minutes(leg))
-        return cache[leg]
-
-    locked_ids = frozenset(locked_place_ids)
-    days = []
-    for day in draft.days:
-        stops = _schedule_day(day, travel, locked_ids, opening_windows or {})
-        if stops is None:
-            return None
-        days.append({"day_number": day.day_number, "stops": [s.model_dump() for s in stops]})
-    return PlanDraft.model_validate({"days": days})
-
-
-def make_colab_route_optimizer(
-    places_json: str | Path,
-    road_lookup: RoadLookup,
-    *,
-    locked_place_ids: Collection[str] = (),
-    opening_windows: OpeningWindows | None = None,
-) -> RouteOptimizer:
-    """Bind Colab places and a Maps/OSRM lookup for replan_stop.
-
-    The lookup receives the same lat/lng dictionaries as Colab get_road_route.
-    Return a result with duration_minutes, or None for unverified routes.
-    The caller handles provider errors, traffic assumptions, and cache expiry.
-    """
-    coordinates = load_colab_coordinates(places_json)
-    locked_ids = frozenset(locked_place_ids)
-
-    def get_minutes(leg: Leg) -> object:
-        origin, destination = (coordinates.get(place_id) for place_id in leg)
-        if origin is None or destination is None:
-            return None
-        result = road_lookup(origin.copy(), destination.copy())
-        return result.get("duration_minutes") if result is not None else None
-
-    def optimize(draft: PlanDraft) -> PlanDraft | None:
-        return _optimize(draft, get_minutes, locked_ids, opening_windows)
-
-    return optimize
+def _to_clock(value: int) -> str:
+    if not 0 <= value < 24 * 60:
+        raise ValueError("Thời gian vượt quá một ngày")
+    return f"{value // 60:02d}:{value % 60:02d}"
