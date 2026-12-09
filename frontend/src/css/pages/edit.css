@@ -8,7 +8,7 @@
 .edit-plan-container {
   width: 100%;
   min-height: 852px;
-  background: radial-gradient(circle at 85% 8%, rgba(246, 238, 205, 0.7) 0%, rgba(250, 247, 238, 0) 55%), #FAF7EE;
+  background: #ffffff;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -21,8 +21,7 @@
 }
 
 .edit-plan-container .bg-botanical-art {
-  display: none !important;
-  /* Đảm bảo nền sắc nét, không bị hình phủ làm mờ chữ */
+  opacity: 1 !important;
 }
 
 .edit-plan-scroll-content {
@@ -578,7 +577,7 @@
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0 auto;
-  background-color: #FAF7EE;
+  background-color: #ffffff;
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
@@ -598,12 +597,11 @@
 
 .suggestion-bg-pattern {
   position: absolute;
-  top: 0;
-  left: -19px;
-  width: 431px;
-  height: 930px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  opacity: 0.10;
+  opacity: 1;
   pointer-events: none;
   z-index: 0;
 }
@@ -944,9 +942,9 @@
 
 
 
-/* Suggestion Watermark Pattern Opacity 20% */
+/* Suggestion White Background Pattern Opacity 100% */
 .suggestion-bg-pattern {
-  opacity: 0.2 !important;
+  opacity: 1 !important;
   pointer-events: none !important;
   z-index: 0 !important;
 }

@@ -18,7 +18,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background-color: #f3f3ea;
+  background: #ffffff url('../../images/backgrounds/white_bg.png') center / cover no-repeat;
 }
 
 /* Map Viewport Area (393px x 410px on desktop, fluid on mobile) */
@@ -27,6 +27,7 @@
   flex: 1 1 auto;
   min-height: 320px;
   position: relative;
+  z-index: 1;
   background: #e9eee4;
   overflow: hidden;
 }

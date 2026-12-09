@@ -314,13 +314,17 @@
 
 .delete-account-container {
   overflow-y: auto;
-  background-color: #faf7ee;
+  background-color: #ffffff;
+}
+
+.delete-account-container .auth-bg-img {
+  opacity: 1 !important;
 }
 
 .delete-bg-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(250, 247, 238, 0.92);
+  background: transparent;
 }
 
 .delete-main-content {
@@ -1134,15 +1138,15 @@
    ĐỒNG BỘ MÀU NỀN PROFILE VÀ CÁC POPUP VỚI MÀU NỀN LỊCH SỬ CHUYẾN ĐI (#FAF8F2)
    ========================================================================== */
 .profile-subpage-container {
-  background-color: #FAF8F2 !important;
+  background-color: #ffffff !important;
 }
 
 
 .history-dialog-box,
 #modalPreferences .modal-dialog-box,
 #modalLanguage .modal-dialog-box {
-  background: #FAF8F2 !important;
-  background-color: #FAF8F2 !important;
+  background: #ffffff !important;
+  background-color: #ffffff !important;
 }
 
 /* Các trường input/select và thẻ con trên nền #FAF8F2 giữ độ sắc nét tương phản cao */

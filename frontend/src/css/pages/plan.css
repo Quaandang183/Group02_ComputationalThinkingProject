@@ -21,8 +21,8 @@
   margin: auto !important;
   overflow-y: auto !important;
   border-radius: 24px;
-  background-color: #faf7ee;
-  background-image: url('../../images/backgrounds/botanical_bg.png');
+  background-color: #ffffff;
+  background-image: url('../../images/backgrounds/white_bg.png');
   background-size: cover;
   background-repeat: no-repeat;
   background-position: center;
@@ -66,6 +66,8 @@
 }
 
 .plan-form-body {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -436,7 +438,7 @@
   margin: auto !important;
   overflow-y: auto !important;
   border-radius: 24px;
-  background: #FAF8F2;
+  background: #ffffff url('../../images/backgrounds/white_bg.png') center / cover no-repeat;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
 }
 
@@ -555,11 +557,13 @@
   flex-direction: column;
   padding: 48px 16px 28px 16px;
   /* Cố định mép trên 48px theo yêu cầu */
-  background-color: #FAF8F2;
+  background-color: #ffffff;
   box-sizing: border-box;
 }
 
 .plan-page-header {
+  position: relative;
+  z-index: 2;
   display: flex;
   justify-content: flex-start;
   align-items: center;
@@ -698,7 +702,7 @@
 .proposal-page-container {
   width: 100%;
   min-height: 852px;
-  background-color: #FAF8F2;
+  background-color: #ffffff;
   position: relative;
   display: flex;
   flex-direction: column;
