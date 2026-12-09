@@ -101,3 +101,23 @@ def validate_planning_response(raw_json: str, *, allowed_place_ids: Collection[s
     if set(required_place_ids) - ids:
         raise ValueError("The plan omits a required place")
     return response
+
+
+NoticeTrigger = Literal["rain", "traffic", "closure"]
+_NOTICE_COPY = {
+    "rain": ("Cảnh báo mưa", "Dự báo có mưa tại"),
+    "traffic": ("Cảnh báo giao thông", "Có báo cáo ùn tắc trên đường đến"),
+    "closure": ("Địa điểm đóng cửa", "Có thông báo đóng cửa tại"),
+}
+
+
+def format_replan_notice(
+    trigger: NoticeTrigger, original_name: str, replacement_name: str | None = None,
+) -> tuple[str, str]:
+    """Build a Vietnamese notice using known names and the reported disruption."""
+    title, prefix = _NOTICE_COPY[trigger]
+    original = " ".join(original_name.split())[:100] or "điểm hẹn"
+    replacement = " ".join(replacement_name.split())[:100] if replacement_name else ""
+    if replacement:
+        return title, f"{prefix} {original}. Gợi ý đổi sang {replacement}. Xem phương án trước khi xác nhận."
+    return title, f"{prefix} {original}. Chưa có phương án thay thế đã kiểm tra."
