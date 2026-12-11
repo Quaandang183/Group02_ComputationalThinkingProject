@@ -8,29 +8,15 @@ Phân chia nghiêm ngặt thành 4 khu vực theo quy tắc làm việc nhóm:
 """
 
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.database.models import (
-    ActivityCheckin,
-    BenchmarkItinerary,
-    Expense,
-    ExpenseSplit,
-    Itinerary,
-    Notification,
-    Place,
-    RouteCluster,
-    Trip,
-    TripMember,
-    User,
-    UserFavorite,
-    UserProfile,
-)
+from app.database.models import Place, Trip, TripMember, User, UserProfile
 
 
-def _normalize_tags(tags: Optional[List[str]]) -> set[str]:
+def _normalize_tags(tags: Optional[List[str]]) -> Set[str]:
     """Chuẩn hóa danh sách tags về chữ thường, loại bỏ khoảng trắng thừa."""
     if not tags:
         return set()
@@ -39,8 +25,8 @@ def _normalize_tags(tags: Optional[List[str]]) -> set[str]:
 
 def _place_matches_tags(
     place_tags: Any,
-    required_tags: set[str],
-    excluded_tags: Optional[set[str]] = None,
+    required_tags: Set[str],
+    excluded_tags: Optional[Set[str]] = None,
 ) -> bool:
     """Kiểm tra tags của địa điểm có khớp ít nhất 1 tag yêu cầu và không vi phạm tag loại trừ."""
     normalized_place_tags = _normalize_tags(place_tags if isinstance(place_tags, list) else [])
@@ -77,9 +63,9 @@ def create_user(db: Session, email: str, hashed_password: str, full_name: Option
         db.commit()
         db.refresh(user)
         return user
-    except IntegrityError as exc:
+    except IntegrityError:
         db.rollback()
-        raise ValueError("Email đã tồn tại trong hệ thống.") from exc
+        raise
 
 
 def trip_exists(db: Session, trip_id: str) -> bool:
@@ -148,6 +134,7 @@ def get_verified_places(
     category: Optional[str] = None,
     city: Optional[str] = None,
     tags: Optional[List[str]] = None,
+    exclude_tags: Optional[List[str]] = None,
     is_indoor: Optional[bool] = None,
     max_price: Optional[float] = None,
     limit: int = 20,
@@ -155,7 +142,7 @@ def get_verified_places(
 ) -> List[Place]:
     """
     Lấy danh sách các địa điểm đã kiểm duyệt, hỗ trợ lọc theo thành phố, danh mục,
-    tags, trong nhà/ngoài trời và giá vé tối đa. Tối ưu 1 truy vấn (tránh N+1 query).
+    tags mong muốn / loại trừ, trong nhà/ngoài trời và giá vé tối đa (1 truy vấn, không N+1).
     """
     q = db.query(Place).filter(Place.verification_status == "verified")
     if city:
@@ -170,11 +157,14 @@ def get_verified_places(
     q = q.order_by(Place.rating_score.desc().nullslast())
 
     required_tags = _normalize_tags(tags)
-    if not required_tags:
+    excluded_set = _normalize_tags(exclude_tags)
+    if not required_tags and not excluded_set:
         return q.offset(offset).limit(limit).all()
 
     candidates = q.all()
-    filtered = [p for p in candidates if _place_matches_tags(p.tags, required_tags)]
+    filtered = [
+        p for p in candidates if _place_matches_tags(p.tags, required_tags, excluded_set)
+    ]
     return filtered[offset : offset + limit]
 
 
@@ -188,28 +178,17 @@ def filter_places_by_tags(
     max_price: Optional[float] = None,
     limit: int = 20,
 ) -> List[Place]:
-    """
-    Lọc địa điểm đã kiểm duyệt theo danh sách tags mong muốn và loại trừ các disliked_tags.
-    Tương thích đồng thời SQLite JSON và PostgreSQL JSONB, tránh N+1 query.
-    """
-    q = db.query(Place).filter(Place.verification_status == "verified")
-    if city:
-        q = q.filter(Place.city.ilike(f"%{city.strip()}%"))
-    if category:
-        q = q.filter(Place.category.ilike(f"%{category.strip()}%"))
-    if is_indoor is not None:
-        q = q.filter(Place.is_indoor == is_indoor)
-    if max_price is not None:
-        q = q.filter(or_(Place.ticket_price.is_(None), Place.ticket_price <= max_price))
-
-    candidates = q.order_by(Place.rating_score.desc().nullslast()).all()
-    required_tags = _normalize_tags(tags)
-    excluded_set = _normalize_tags(exclude_tags)
-
-    results = [
-        p for p in candidates if _place_matches_tags(p.tags, required_tags, excluded_set)
-    ]
-    return results[:limit]
+    """Lọc địa điểm đã kiểm duyệt theo tags mong muốn và loại trừ disliked_tags."""
+    return get_verified_places(
+        db=db,
+        city=city,
+        category=category,
+        tags=tags,
+        exclude_tags=exclude_tags,
+        is_indoor=is_indoor,
+        max_price=max_price,
+        limit=limit,
+    )
 
 
 def get_nearby_places_haversine(

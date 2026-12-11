@@ -112,7 +112,7 @@ class Place(Base):
     images = Column(get_json_type(), default=list)
     rating_score = Column(Numeric(3, 2), nullable=True)
     google_maps_url = Column(Text, nullable=True)
-    verification_status = Column(String(50), default="verified", index=True)
+    verification_status = Column(String(50), default="verified")
     updated_at = Column(DateTime, default=utcnow)
 
     __table_args__ = (

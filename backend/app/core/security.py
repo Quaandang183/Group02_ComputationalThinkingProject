@@ -50,20 +50,28 @@ security_bearer = HTTPBearer(auto_error=False)
 def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:
     """Cấp phát JWT Access Token kèm thời gian hết hạn an toàn."""
     to_encode = data.copy()
-    if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
+    now = datetime.now(timezone.utc)
+    if expires_delta is not None:
+        if expires_delta.total_seconds() <= 0:
+            raise ValueError("Thời hạn token (expires_delta) phải lớn hơn 0.")
+        expire = now + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
-    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc)})
+    to_encode.update({"exp": expire, "iat": now})
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
 
 
 def decode_access_token(token: str) -> Dict[str, Any]:
-    """Giải mã và kiểm tra tính hợp lệ của JWT Token. Bắn lỗi nếu token hết hạn hoặc giả mạo."""
+    """Giải mã và kiểm tra tính hợp lệ của JWT Token. Bắt buộc có claim `exp` và `sub`."""
     try:
-        payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+            options={"require": ["exp", "sub"]},
+        )
         return payload
     except jwt.ExpiredSignatureError:
         raise HTTPException(
@@ -117,6 +125,7 @@ def get_user_or_ip_key(request: Request) -> str:
                     token,
                     settings.JWT_SECRET_KEY,
                     algorithms=[settings.JWT_ALGORITHM],
+                    options={"require": ["exp", "sub"]},
                 )
                 user_id = payload.get("sub")
                 if user_id:
@@ -130,6 +139,7 @@ def get_user_or_ip_key(request: Request) -> str:
 limiter = Limiter(
     key_func=get_user_or_ip_key,
     default_limits=[settings.DEFAULT_RATE_LIMIT],
+    config_filename=None,  # Tránh lỗi UnicodeDecodeError trên Windows khi .env có tiếng Việt
 )
 
 # Decorator giới hạn phân tầng cho các endpoint gọi LLM nặng:
@@ -153,11 +163,12 @@ def setup_security_and_cors(app: Any) -> None:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
-    # 2. Cấu hình CORS an toàn
+    # 2. Cấu hình CORS an toàn (không bật allow_credentials nếu dùng wildcard '*')
+    allow_creds = "*" not in settings.cors_origins
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=True,
+        allow_credentials=allow_creds,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
         allow_headers=["*"],
     )
@@ -176,18 +187,8 @@ def check_group_member_permission(user_id: str, trip_id: str, db_session: Any) -
     return is_user_in_trip(db=db_session, user_id=user_id, trip_id=trip_id)
 
 
-async def require_trip_member(
-    request: Request,
-    current_user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-) -> str:
-    """
-    FastAPI Dependency kiểm tra người dùng hiện tại thuộc nhóm chuyến đi (Owner hoặc Member).
-    Hỗ trợ linh hoạt tên path parameter là `{trip_id}` hoặc `{id}`.
-    - Trả về 400 nếu thiếu mã chuyến đi trong đường dẫn.
-    - Trả về 404 nếu chuyến đi không tồn tại.
-    - Trả về 403 Forbidden nếu user không thuộc nhóm.
-    """
+def _get_verified_trip_id(request: Request, db: Session) -> str:
+    """Lấy `trip_id` (hoặc `id`) từ đường dẫn và kiểm tra chuyến đi có tồn tại không."""
     from app.database.queries import trip_exists
 
     trip_id = request.path_params.get("trip_id") or request.path_params.get("id")
@@ -196,19 +197,26 @@ async def require_trip_member(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Thiếu mã chuyến đi trong yêu cầu.",
         )
-
     if not trip_exists(db=db, trip_id=trip_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy chuyến đi.",
         )
+    return trip_id
 
+
+async def require_trip_member(
+    request: Request,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+) -> str:
+    """Dependency bắt buộc user hiện tại phải là thành viên chuyến đi (Owner hoặc Member)."""
+    trip_id = _get_verified_trip_id(request, db)
     if not check_group_member_permission(user_id=current_user_id, trip_id=trip_id, db_session=db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Bạn không có quyền truy cập vào lịch trình của nhóm này.",
         )
-
     return current_user_id
 
 
@@ -217,32 +225,13 @@ async def require_trip_owner(
     current_user_id: str = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ) -> str:
-    """
-    FastAPI Dependency kiểm tra người dùng hiện tại là Trưởng nhóm (Owner) của chuyến đi.
-    Hỗ trợ linh hoạt tên path parameter là `{trip_id}` hoặc `{id}`.
-    - Trả về 400 nếu thiếu mã chuyến đi trong đường dẫn.
-    - Trả về 404 nếu chuyến đi không tồn tại.
-    - Trả về 403 Forbidden nếu không phải trưởng nhóm.
-    """
-    from app.database.queries import is_user_trip_owner, trip_exists
+    """Dependency bắt buộc user hiện tại phải là Trưởng nhóm (Owner) của chuyến đi."""
+    from app.database.queries import is_user_trip_owner
 
-    trip_id = request.path_params.get("trip_id") or request.path_params.get("id")
-    if not trip_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Thiếu mã chuyến đi trong yêu cầu.",
-        )
-
-    if not trip_exists(db=db, trip_id=trip_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy chuyến đi.",
-        )
-
+    trip_id = _get_verified_trip_id(request, db)
     if not is_user_trip_owner(db=db, user_id=current_user_id, trip_id=trip_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Chỉ trưởng nhóm mới có quyền thực hiện thao tác này.",
         )
-
     return current_user_id
