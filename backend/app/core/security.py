@@ -16,6 +16,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from limits import parse as parse_rate_limit
 from passlib.context import CryptContext
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
@@ -145,6 +146,27 @@ limiter = Limiter(
 # Decorator giới hạn phân tầng cho các endpoint gọi LLM nặng:
 # POST /api/trips/generate, POST /api/trips/{id}/replan-feedback, POST /api/trips/{id}/resolve-conflict
 ai_rate_limit = limiter.limit(AI_RATE_LIMIT, key_func=get_user_or_ip_key)
+_AI_LIMIT_ITEM = parse_rate_limit(AI_RATE_LIMIT)
+
+
+def require_ai_rate_limit(request: Request) -> None:
+    """
+    FastAPI Dependency giới hạn tần suất gọi AI (mặc định 3 lần/phút/user) cho các endpoint nặng.
+    Tương thích hoàn toàn với `from __future__ import annotations` và chỉ kích hoạt khi ứng dụng
+    đã gắn `app.state.limiter` (như `main.py`).
+    """
+    active_limiter = getattr(request.app.state, "limiter", None)
+    if active_limiter is None or not getattr(active_limiter, "enabled", True):
+        return
+
+    client_key = get_user_or_ip_key(request)
+    route = request.scope.get("route")
+    route_key = getattr(route, "path", request.url.path)
+    if not active_limiter._limiter.hit(_AI_LIMIT_ITEM, client_key, route_key):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Bạn đã vượt quá giới hạn tần suất gọi AI (3 lần/phút). Vui lòng thử lại sau ít phút.",
+        )
 
 
 def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
