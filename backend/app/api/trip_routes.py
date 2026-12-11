@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.core.security import require_ai_rate_limit
 from app.modules.planning.json_schemas import (CreateTripRequest, GenerateTripRequest, PlanSubmission,
     ReplanFeedbackRequest, FrontendFeedback, ManualEdit, InviteRequest, CheckinRequest,
     ResolveConflictRequest, ExpenseRequest, EmptyApply)
@@ -262,7 +263,7 @@ def create_trip(payload:CreateTripRequest,db:Session=Depends(get_db),user:User=D
     db.commit();return _trip_detail(db,trip)
 
 
-@router.post("/generate",status_code=201)
+@router.post("/generate",status_code=201,dependencies=[Depends(require_ai_rate_limit)])
 async def create_and_generate(payload:CreateTripRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
     """Frontend Week 2 compatibility: create a DB-backed DRAFT, not a fake ID."""
     trip=q.create_trip(db,owner_id=user.id,title=payload.title or f"Khám phá {payload.destination}",destination_city=_city(payload.destination),start_date=datetime.combine(payload.start_date,time.min),end_date=datetime.combine(payload.end_date,time.min),total_budget=payload.budget)
@@ -308,7 +309,7 @@ def get_trip_detail(trip_id:str,db:Session=Depends(get_db),user:User=Depends(get
     return _trip_detail(db,_get_trip(db,trip_id,user,dates=False))
 
 
-@router.post("/{trip_id}/generate")
+@router.post("/{trip_id}/generate",dependencies=[Depends(require_ai_rate_limit)])
 async def generate_trip_plan(trip_id:str,payload:GenerateTripRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
     trip=_get_trip(db,trip_id,user,lock=True);_owner(trip,user)
     if trip.status!="DRAFT":_error(409,"Chỉ tạo lại lịch nháp")
@@ -327,7 +328,7 @@ async def validate_manual_edit(trip_id:str,payload:ManualEdit|PlanSubmission,db:
     return {"saved":True,"updated_trip":_trip_detail(db,trip,report=report),"feasibility_warnings":_warnings(report)}
 
 
-@router.post("/{trip_id}/replan-feedback")
+@router.post("/{trip_id}/replan-feedback",dependencies=[Depends(require_ai_rate_limit)])
 async def replan_feedback(trip_id:str,payload:ReplanFeedbackRequest|FrontendFeedback,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
     trip=_get_trip(db,trip_id,user,lock=True);_editable(trip)
     if isinstance(payload,ReplanFeedbackRequest):
@@ -497,7 +498,7 @@ async def refresh_smart_notices(trip_id:str,db:Session=Depends(get_db),user:User
     db.commit();return {"trip_id":trip.id,"created":created,"items_checked":checked,"weather_days_available":available_weather,"traffic_legs_checked":traffic_checked,"unread_count":q.count_unread_notifications(db,user.id,trip.id)}
 
 
-@router.post("/{trip_id}/resolve-conflict")
+@router.post("/{trip_id}/resolve-conflict",dependencies=[Depends(require_ai_rate_limit)])
 async def resolve_conflict(trip_id:str,payload:ResolveConflictRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
     trip=_get_trip(db,trip_id,user,lock=True)
     if trip.status!="ACTIVE":_error(409,"Chỉ xử lý lịch ACTIVE")
