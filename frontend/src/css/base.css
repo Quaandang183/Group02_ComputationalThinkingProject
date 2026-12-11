@@ -169,7 +169,7 @@ body {
   width: 100%;
   max-width: 393px;
   min-height: 852px;
-  background-color: var(--c-bg-cream);
+  background-color: #ffffff;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -177,6 +177,10 @@ body {
   border-radius: 40px;
   border: 1px solid rgba(255, 255, 255, 0.8);
   overflow: hidden;
+}
+
+.app-container.auth-form-container {
+  background-color: var(--c-bg-cream);
 }
 
 @media (max-width: 600px) {
@@ -191,7 +195,7 @@ body {
   }
 }
 
-/* Persistent Background Botanical Art (Figma Node 1376:4183) */
+/* Persistent Background Layer */
 .bg-botanical-art {
   position: absolute;
   top: 0;
@@ -200,7 +204,7 @@ body {
   height: 100%;
   object-fit: cover;
   pointer-events: none;
-  opacity: 0.2 !important;
+  opacity: 1 !important;
   z-index: 0;
 }
 
@@ -212,7 +216,7 @@ body {
   height: 100%;
   object-fit: cover;
   pointer-events: none;
-  opacity: 0.2 !important;
+  opacity: 1 !important;
   z-index: 0;
 }
 
@@ -221,7 +225,7 @@ body {
 .subpage-container {
   width: 100%;
   min-height: 852px;
-  background-color: #faf7ee;
+  background-color: #ffffff;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -272,8 +276,7 @@ body,
    PIXEL-PERFECT FIGMA REFACTORING (ITINERARY, BUDGET & PROFILE)
    ========================================================================== */
 
-/* Nền Botanical Art mờ tinh tế (20%), giữ nền kem trong trẻo và sắc nét tuyệt đối của chữ & thẻ */
-.bg-botanical-art {
+  .bg-botanical-art {
   position: absolute !important;
   top: 0 !important;
   left: 0 !important;
@@ -281,12 +284,12 @@ body,
   height: 100% !important;
   object-fit: cover !important;
   pointer-events: none !important;
-  opacity: 0.2 !important;
+  opacity: 1 !important;
   z-index: 0 !important;
 }
 
 .subpage-container {
-  background-color: #FAF7EE !important;
+  background-color: #ffffff !important;
   position: relative !important;
 }
 
@@ -297,14 +300,14 @@ body,
 
 
 /* =========================================================================
-   BOTANICAL & WATERMARK BACKGROUND OPACITY 20% (Crisp Cream Base)
+   WHITE BACKGROUND LAYER OPACITY 100% (Crisp White Base)
    ========================================================================= */
 .home-app-container .bg-botanical-art,
 .subpage-container .bg-botanical-art,
 .profile-subpage-container .bg-botanical-art,
 .bg-botanical-art,
 .bg-cultural-pattern {
-  opacity: 0.2 !important;
+  opacity: 1 !important;
   pointer-events: none !important;
   z-index: 0 !important;
 }

@@ -8,7 +8,7 @@
 .edit-plan-container {
   width: 100%;
   min-height: 852px;
-  background: radial-gradient(circle at 85% 8%, rgba(246, 238, 205, 0.7) 0%, rgba(250, 247, 238, 0) 55%), #FAF7EE;
+  background: #ffffff;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -21,8 +21,7 @@
 }
 
 .edit-plan-container .bg-botanical-art {
-  display: none !important;
-  /* Đảm bảo nền sắc nét, không bị hình phủ làm mờ chữ */
+  opacity: 1 !important;
 }
 
 .edit-plan-scroll-content {
@@ -578,7 +577,7 @@
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0 auto;
-  background-color: #FAF7EE;
+  background-color: #ffffff;
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
@@ -598,12 +597,11 @@
 
 .suggestion-bg-pattern {
   position: absolute;
-  top: 0;
-  left: -19px;
-  width: 431px;
-  height: 930px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  opacity: 0.10;
+  opacity: 1;
   pointer-events: none;
   z-index: 0;
 }
@@ -944,9 +942,9 @@
 
 
 
-/* Suggestion Watermark Pattern Opacity 20% */
+/* Suggestion White Background Pattern Opacity 100% */
 .suggestion-bg-pattern {
-  opacity: 0.2 !important;
+  opacity: 1 !important;
   pointer-events: none !important;
   z-index: 0 !important;
 }
@@ -980,4 +978,321 @@
 .suggestion-badge-pill.recommended,
 .suggestion-option-card.selected .suggestion-radio-dot {
   background: #1E6B47 !important;
+}
+
+
+/* ==========================================================================
+   WEEK 3: MANUAL EDIT (REORDER/TIME/DELETE) & CULTURAL EXPLORE (360px SAFE)
+   ========================================================================== */
+
+.manual-day-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 8px;
+}
+
+.manual-day-pill {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #d5e1d2;
+  background: #ffffff;
+  color: #2f4d36;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.manual-day-pill.active {
+  background: #0B8457;
+  border-color: #0B8457;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(11, 132, 87, 0.25);
+}
+
+.edit-feedback-banner,
+.explore-feedback-banner {
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-bottom: 10px;
+}
+
+.edit-feedback-banner.is-success,
+.explore-feedback-banner.is-success {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.edit-feedback-banner.is-error,
+.explore-feedback-banner.is-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+}
+
+.edit-feedback-banner.is-info,
+.explore-feedback-banner.is-info {
+  background: #edf5ef;
+  border: 1px solid #b9dec8;
+  color: #1E3F20;
+}
+
+.manual-stop-card-v3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 10px;
+  background: #ffffff;
+  border: 1px solid #dde6da;
+  border-radius: 16px;
+}
+
+.manual-stop-order-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e3f2ea;
+  color: #0B8457;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.manual-stop-card-v3 .manual-stop-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.manual-time-inputs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.manual-time-field {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid #d4dfd2;
+  border-radius: 7px;
+  background: #f7faf6;
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 600;
+  color: #1E3F20;
+  width: auto;
+  min-width: 96px;
+  max-width: 114px;
+}
+
+@media (max-width: 375px) {
+  .manual-time-field {
+    min-width: 88px;
+    padding: 0 4px;
+    font-size: 10.5px;
+  }
+}
+
+.manual-time-dash {
+  font-size: 11px;
+  color: #6f7f6e;
+}
+
+.manual-stop-actions-v3 {
+  display: grid;
+  grid-template-columns: repeat(2, 28px);
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.btn-manual-move,
+.btn-manual-replace,
+.manual-stop-actions-v3 .btn-stop-delete {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid #d7e2d4;
+  background: #f6f9f4;
+  color: #1E3F20;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.btn-manual-move:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.btn-manual-replace {
+  background: #e8f5ee;
+  border-color: #9cd0b3;
+  color: #0B8457;
+}
+
+.manual-stop-actions-v3 .btn-stop-delete {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.manual-empty-state,
+.explore-empty-card {
+  padding: 18px 14px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px dashed #c8d6c4;
+  text-align: center;
+  font-size: 12.5px;
+  color: #5b6d5b;
+  line-height: 1.5;
+}
+
+/* Explore Search & Category Pills on suggestion.html */
+.explore-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 12px;
+  margin-top: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #d7e2d4;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(30, 63, 32, 0.05);
+}
+
+.explore-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-main);
+  font-size: 13px;
+  color: #1E3F20;
+}
+
+.explore-cat-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 10px 0 4px;
+}
+
+.explore-cat-pill {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #d5e1d2;
+  background: rgba(255, 255, 255, 0.92);
+  color: #2f4d36;
+  font-family: var(--font-main);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.explore-cat-pill.active {
+  background: #0B8457;
+  border-color: #0B8457;
+  color: #ffffff;
+}
+
+.explore-places-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.explore-card-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.explore-rating-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #92400e;
+  background: #fef3c7;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.explore-cultural-note {
+  font-size: 11.5px;
+  color: #465747;
+  line-height: 1.45;
+  margin: 4px 0 0;
+}
+
+.explore-card-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #e1e8de;
+}
+
+.explore-address-txt {
+  font-size: 11px;
+  color: #637363;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.btn-explore-quick-add {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: none;
+  background: #0B8457;
+  color: #ffffff;
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Guarantee CTA footer is never covered by BottomBar on 360x800 */
+.suggestion-content-wrap {
+  padding-bottom: calc(88px + var(--safe-bottom)) !important;
+}
+
+.explore-apply-footer {
+  margin-top: 14px;
+  position: relative;
+  z-index: 5;
 }

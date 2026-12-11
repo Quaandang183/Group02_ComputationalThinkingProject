@@ -1050,3 +1050,405 @@
 .share-avatar-circle.leader {
   background: #1E6B47 !important;
 }
+
+/* ==========================================================================
+   WEEK 2 STEP 5: Dynamic Active Itinerary Meta, Cultural Notes & Checklist
+   ========================================================================== */
+.itin-status-group-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px;
+  margin-bottom: 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.itin-meta-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #d9e4d5;
+  box-shadow: 0 3px 12px rgba(30, 63, 32, 0.05);
+}
+
+.itin-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1E3F20;
+}
+
+.itin-status-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #0B8457;
+  color: #FFFFFF;
+}
+
+.itin-meta-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #5D705F;
+}
+
+.itin-travel-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #0B8457;
+  background: #EAF5ED;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.itin-card-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.itin-card-address {
+  font-size: 11px;
+  color: #728574;
+  line-height: 1.35;
+}
+
+.itin-cultural-note {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #4D6550;
+  line-height: 1.4;
+  background: #F6F9F4;
+  border-left: 2.5px solid #0B8457;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+/* Interactive Checklist Card inside Itinerary */
+.itin-checklist-card {
+  margin: 0 16px 20px 16px;
+  background: #FFFFFF;
+  border-radius: 18px;
+  border: 1px solid #DEE6DC;
+  padding: 16px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.itin-checklist-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.itin-checklist-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1E3F20;
+  margin: 0;
+}
+
+.itin-checklist-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0B8457;
+  background: #EAF5ED;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.itin-checklist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.itin-checklist-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #F8FAF6;
+  border: 1px solid #E6EDE3;
+  cursor: pointer;
+}
+
+.itin-checklist-row.is-checked {
+  opacity: 0.72;
+  background: #EFF5EE;
+}
+
+.itin-checklist-row.is-checked .itin-checklist-label {
+  text-decoration: line-through;
+}
+
+.itin-checklist-cb {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: #0B8457;
+  flex-shrink: 0;
+}
+
+.itin-checklist-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.itin-checklist-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.itin-checklist-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1E3F20;
+}
+
+.itin-checklist-cat {
+  font-size: 10px;
+  font-weight: 700;
+  color: #4D6650;
+  background: #E8F0E8;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.itin-checklist-reason {
+  font-size: 11.5px;
+  color: #66745F;
+  line-height: 1.35;
+}
+
+
+/* ==========================================================================
+   WEEK 3: GPS CHECK-IN (<= 300m) & MOCK GPS QA TOOLBAR (360px SAFE)
+   ========================================================================== */
+
+.itin-mock-gps-slot {
+  padding: 0 16px 8px;
+}
+
+.itin-mock-gps-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px dashed #8db79b;
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 3px 10px rgba(30, 63, 32, 0.05);
+}
+
+.mock-gps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mock-gps-title {
+  font-family: var(--font-main);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1E3F20;
+}
+
+.mock-gps-status-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #5b6d5b;
+  background: #edf2ea;
+  padding: 2px 8px;
+  border-radius: 999px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mock-gps-status-pill.is-active {
+  background: #e3f2ea;
+  color: #0B8457;
+}
+
+.mock-gps-select {
+  width: 100%;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid #d1dfd0;
+  background: #f8faf6;
+  padding: 0 10px;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 600;
+  color: #1E3F20;
+  outline: none;
+}
+
+.mock-gps-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-mock-gps {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-mock-gps.is-near {
+  background: #e3f2ea;
+  border-color: #0B8457;
+  color: #0B8457;
+}
+
+.btn-mock-gps.is-far {
+  background: #fef2f2;
+  border-color: #f87171;
+  color: #b91c1c;
+}
+
+.btn-mock-gps.is-reset {
+  background: #f1f5f1;
+  border-color: #cbd5cb;
+  color: #4b5d4b;
+}
+
+/* Check-in Row inside each Timeline Activity Card */
+.itin-checkin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed #dfe7dc;
+  flex-wrap: wrap;
+}
+
+.itin-checkin-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-main);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #556856;
+  min-width: 0;
+}
+
+.itin-checkin-progress.is-done {
+  color: #0B8457;
+}
+
+.btn-itin-checkin {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: none;
+  background: #0B8457;
+  color: #ffffff;
+  font-family: var(--font-main);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 3px 8px rgba(11, 132, 87, 0.22);
+  transition: transform 0.15s ease, background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.btn-itin-checkin:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.btn-itin-checkin.is-loading {
+  opacity: 0.75;
+  cursor: wait;
+}
+
+.btn-itin-checkin.is-checked-in,
+.btn-itin-checkin:disabled.is-checked-in {
+  background: #e3f2ea;
+  color: #0B8457;
+  border: 1px solid #9cd0b3;
+  box-shadow: none;
+  cursor: default;
+  opacity: 1;
+}
+
+/* Floating Toast Feedback for GPS Check-in */
+.itin-checkin-toast {
+  position: fixed;
+  top: calc(16px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%) translateY(-16px);
+  z-index: 9600;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  box-shadow: 0 10px 26px rgba(20, 38, 24, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.25s ease;
+}
+
+.itin-checkin-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.itin-checkin-toast.is-success {
+  background: #065f46;
+  color: #ffffff;
+}
+
+.itin-checkin-toast.is-error {
+  background: #991b1b;
+  color: #ffffff;
+}
+
+.itin-checkin-toast.is-info {
+  background: #1e3f20;
+  color: #ffffff;
+}

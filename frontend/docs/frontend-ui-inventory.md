@@ -17,7 +17,7 @@ TripWise được thiết kế theo tư duy **Mobile-first** lấy kích thướ
   - **Tầng 2 (Components):** `src/css/components/` — Web Components độc lập (`<app-header>`, `<app-bottom-bar>`, `<loved-modal>`), Buttons (`button.css`), Form Controls, Popups/Modals (`modal.css`).
   - **Tầng 3 (Pages):** `src/css/pages/` — Style chuyên biệt cho từng màn hình (`auth.css`, `home.css`, `plan.css`, `itinerary.css`, `map.css`, `edit.css`, `budget.css`, `profile.css`).
 - **Build & Đóng gói:** Vite Multi-Page Build (`vite.config.js`) ➔ Xuất bản sang `dist/` ➔ Đồng bộ sang nền tảng di động với Capacitor Android (`@capacitor/android`, `@capacitor/cli`).
-- **Môi trường dự phòng:** Node.js HTTP Server (`main.js`) + Python Server (`main.py`) + Script khởi động 1-click (`run.bat`).
+- **Môi trường vận hành:** Vite Multi-Page Dev/Preview Server (`npm run dev`, `npm run preview`) & Capacitor Android (`npx cap sync android`).
 
 ---
 

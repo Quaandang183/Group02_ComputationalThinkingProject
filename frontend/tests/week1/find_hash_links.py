@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent.parent)
 with open('src/screens/auth/login.html', 'r', encoding='utf-8') as f:
     for i, line in enumerate(f):
         if 'href="#"' in line or "href='#'" in line:

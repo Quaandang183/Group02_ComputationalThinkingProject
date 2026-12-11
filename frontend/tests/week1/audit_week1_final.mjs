@@ -1,10 +1,12 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 
-const ROOT_DIR = path.resolve('dist');
+const FRONTEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT_DIR = path.join(FRONTEND_DIR, 'dist');
 const PORT = 4173;
 const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const CDP_PORT = 9305;
@@ -369,7 +371,7 @@ async function main() {
     console.log(`LovedModal test result: ${results.summary.lovedModalPass ? 'PASS' : 'FAIL'} (open: ${mData.hasOpenBtn}, modal: ${mData.hasModal}, visible: ${mData.isVisible}, closedAfterClick: ${mData.isClosed})`);
 
     // Save final report
-    fs.writeFileSync('tests/audit-results-week1.json', JSON.stringify(results, null, 2), 'utf-8');
+    fs.writeFileSync(path.join(FRONTEND_DIR, 'tests/reports/audit-results-week1.json'), JSON.stringify(results, null, 2), 'utf-8');
     console.log('\n======================================================');
     console.log('            WEEK 1 FULL AUDIT SUMMARY                 ');
     console.log('======================================================');

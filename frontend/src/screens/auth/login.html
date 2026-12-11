@@ -6,10 +6,8 @@
   <title>TripWise · Đăng nhập</title>
   <link rel="stylesheet" href="../../css/base.css">
   <link rel="stylesheet" href="../../css/components/index.css">
-  <link rel="stylesheet" href="../../css/components/button.css">
   <link rel="stylesheet" href="../../css/pages/auth.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
-  <script src="../../../main.js" defer></script>
 </head>
 <body class="phone-screen-body">
   <div class="app-container auth-form-container">
@@ -37,8 +35,8 @@
       <!-- Tiêu đề: Đăng nhập ở dưới nút mũi tên -->
       <h1 class="auth-page-title">Đăng nhập</h1>
 
-      <!-- Form Đăng nhập (Bỏ logic điền email và mật khẩu - Click đăng nhập trực tiếp chuyển trang) -->
-      <form class="auth-fields-form" id="loginForm" autocomplete="off" onsubmit="event.preventDefault(); handleDirectLogin(); return false;">
+      <!-- Form Đăng nhập -->
+      <form class="auth-fields-form" id="loginForm" autocomplete="off" novalidate>
         
         <!-- Trường 1: Email hoặc Tên đăng nhập -->
         <div class="auth-field-group">
@@ -65,8 +63,8 @@
           </div>
         </div>
 
-        <!-- Nút Đăng nhập chính: Bấm trực tiếp chuyển sang home.html không cần validate -->
-        <button type="button" class="btn-auth-submit" id="btnSubmitLogin" onclick="handleDirectLogin();" aria-label="Xác nhận đăng nhập">
+        <!-- Nút Đăng nhập chính -->
+        <button type="submit" class="btn-auth-submit" id="btnSubmitLogin" aria-label="Xác nhận đăng nhập">
           <span>Đăng nhập</span>
         </button>
 
@@ -82,21 +80,6 @@
 
   </div>
 
-  <script>
-    // Eye toggle for password
-    const toggleBtn = document.getElementById('btnToggleLoginPwd');
-    const pwdInput = document.getElementById('login-pwd');
-    if (toggleBtn && pwdInput) {
-      toggleBtn.addEventListener('click', () => {
-        pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
-      });
-    }
-
-    // Direct Login without validation logic
-    function handleDirectLogin() {
-      sessionStorage.setItem('isLoggedIn', 'true');
-      window.location.href = '../trip/home.html';
-    }
-  </script>
+  <script type="module" src="../../js/features/auth/login.js"></script>
 </body>
 </html>

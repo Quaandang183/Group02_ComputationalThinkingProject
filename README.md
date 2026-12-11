@@ -1,10 +1,15 @@
 ```text
 tripwise/
-├── frontend/                           # Giao diện Mobile App (React Native / Flutter)
-│   └── src/
-│       ├── screens/                    # Các màn hình chính của ứng dụng
-│       ├── components/                 # Các cụm UI tái sử dụng
-│       └── services/                   # Kết nối API Backend, xin quyền GPS & xử lý Deep Link mời nhóm
+├── frontend/                           # Giao diện Mobile-first (HTML5/CSS3/JS ES Modules + Vite 8 MPA + Capacitor 8 Android)
+│   ├── src/
+│   │   ├── screens/                    # 14 màn hình HTML chia theo 4 cụm (auth, trip, finance, account)
+│   │   ├── css/                        # Kiến trúc CSS 3 tầng (base.css, components/, pages/)
+│   │   ├── js/                         # Kiến trúc JS 5 lớp (core/, services/, features/, components/, native/)
+│   │   └── images/                     # Kho ảnh tập trung (avatars, backgrounds, destinations, icons)
+│   ├── android/                        # Dự án Capacitor Android (đã cấu hình INTERNET & cleartext HTTP cho LAN)
+│   ├── docs/                           # Tài liệu UI Inventory & API Contract Frontend (api-contract-frontend.md)
+│   ├── tests/                          # Bộ kiểm thử E2E tự động & báo cáo Smoke Test (Tuần 1 & Tuần 2)
+│   └── README.md                       # Hướng dẫn chi tiết cài đặt, Mock/Real API & build Android
 │
 ├── backend/                            # Hệ thống xử lý ngầm, CSDL & AI (FastAPI)
 │   ├── app/
@@ -163,13 +168,15 @@ Ai phụ trách file nào theo bảng Timeline thì chỉ chỉnh sửa trong fi
   * ✅ Đúng: `from app.database.models import Trip, TripMember`
   * ❌ Sai: `from ..database.models import Trip`
 
-### 3.2. Đối với Mobile Frontend (React Native / Flutter)
-* **Đặt tên**:
-  * Màn hình (`screens/`) và Component (`components/`): `PascalCase` (VD: `PlanPreviewScreen.tsx`, `GroupInviteSheet.tsx`).
-  * Hàm xử lý sự kiện và biến state: `camelCase` (VD: `handleApplyTrip`, `isUnreadNotice`).
+### 3.2. Đối với Mobile Frontend (Vite 8 MPA + Capacitor 8 Android)
+* **Đặt tên & Cấu trúc**:
+  * Màn hình HTML (`frontend/src/screens/{auth,trip,finance,account}/`): `snake_case.html` (VD: `plan.html`, `proposal.html`, `itinerary.html`, `edit_plan.html`).
+  * Component dùng chung (`frontend/src/js/components/`): `PascalCase.js` (VD: `Header.js`, `BottomBar.js`, `LovedModal.js`).
+  * Service / Controller / Biến JS: `camelCase` cho hàm & state (VD: `handleApplyTrip`, `generateTripPlan`), `kebab-case.js` cho module lõi (`api-client.js`, `auth-storage.js`).
 * **Quản lý Theme & API**:
-  * Tuyệt đối không gõ cứng (hardcode) địa chỉ IP/URL của Backend vào trong từng màn hình; phải gọi thông qua biến cấu hình chung trong `frontend/src/services/`.
-  * Sử dụng thống nhất bảng màu thương hiệu: Xanh lá rừng đậm (`#1E3F20`), Kem ấm (`#F9F6F0`), Vàng đồng (`#D4AF37`).
+  * Tuyệt đối không gõ cứng (hardcode) địa chỉ IP/URL của Backend vào từng màn hình; gọi tập trung qua `frontend/src/js/core/config.js` & `api-client.js` (hỗ trợ `VITE_API_BASE_URL`, `VITE_USE_MOCK_API` và `localStorage` override).
+  * Sử dụng thống nhất bảng màu thương hiệu trong `frontend/src/css/base.css`: Xanh lá rừng đậm (`#1E3F20`), Xanh ngọc chủ đạo (`#0B8457`), Kem ấm (`#F8F7F2`), Vàng đồng (`#D4AF37`).
+  * Chi tiết cách chạy Web Dev/Preview, chuyển `MOCK ↔ REAL_API` và build APK xem tại [`frontend/README.md`](frontend/README.md).
 
 ---
 
