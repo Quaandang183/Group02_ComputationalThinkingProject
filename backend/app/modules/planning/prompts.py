@@ -1,70 +1,20 @@
-"""TripWise itinerary draft contract and TravelAgent instructions."""
+"""TravelAgent instructions and backward-compatible planning schema exports."""
 import json
-from collections.abc import Collection
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-
-from .json_schemas import PlaceId
-
-Clock = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
-Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-
-
-class DraftModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-
-class DraftStop(DraftModel):
-    place_id: PlaceId
-    start_time: Clock
-    end_time: Clock
-    ai_reason: Reason
-
-    @model_validator(mode="after")
-    def validate_time_order(self):
-        if self.start_time >= self.end_time:
-            raise ValueError("A stop must end after it starts on the same day")
-        return self
-
-
-class DraftDay(DraftModel):
-    day_number: Annotated[int, Field(ge=1)]
-    stops: list[DraftStop] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def validate_stop_order(self):
-        if any(a.end_time > b.start_time for a, b in zip(self.stops, self.stops[1:])):
-            raise ValueError("Stops must be chronological and must not overlap")
-        return self
-
-
-class PlanDraft(DraftModel):
-    days: list[DraftDay] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def validate_day_order(self):
-        if [d.day_number for d in self.days] != list(range(1, len(self.days) + 1)):
-            raise ValueError("Day numbers must be consecutive and start at 1")
-        return self
-
-
-class NoPlan(DraftModel):
-    reason: Reason
-
-
-class PlanningResponse(DraftModel):
-    status: Literal["draft", "no_plan"]
-    plan: PlanDraft | None
-    failure: NoPlan | None
-
-    @model_validator(mode="after")
-    def validate_status(self):
-        if self.status == "draft" and self.plan is not None and self.failure is None:
-            return self
-        if self.status == "no_plan" and self.failure is not None and self.plan is None:
-            return self
-        raise ValueError("Status does not match plan and failure")
+# Existing AI imports keep working without duplicating model definitions.
+from .json_schemas import (
+    Clock as Clock,
+    DraftDay as DraftDay,
+    DraftModel as DraftModel,
+    DraftStop as DraftStop,
+    NoPlan as NoPlan,
+    PlaceId as PlaceId,
+    PlanDraft as PlanDraft,
+    PlanningResponse as PlanningResponse,
+    Reason as Reason,
+    validate_planning_response as validate_planning_response,
+)
 
 
 TRAVEL_AGENT_SYSTEM_PROMPT = """You are TripWise TravelAgent. Use only the backend-provided
@@ -83,24 +33,6 @@ def build_planning_messages(context: dict) -> list[dict[str, str]]:
         {"role": "system", "content": TRAVEL_AGENT_SYSTEM_PROMPT + "\nJSON schema:\n" + schema},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False, allow_nan=False)},
     ]
-
-
-def validate_planning_response(raw_json: str, *, allowed_place_ids: Collection[str],
-                               expected_days: int, required_place_ids: Collection[str] = (),
-                               excluded_place_ids: Collection[str] = ()) -> PlanningResponse:
-    if expected_days < 1:
-        raise ValueError("Expected days must be positive")
-    response = PlanningResponse.model_validate_json(raw_json)
-    if response.plan is None:
-        return response
-    if len(response.plan.days) != expected_days:
-        raise ValueError("Wrong number of itinerary days")
-    ids = {s.place_id for day in response.plan.days for s in day.stops}
-    if ids - set(allowed_place_ids) or ids.intersection(excluded_place_ids):
-        raise ValueError("The plan contains a disallowed place")
-    if set(required_place_ids) - ids:
-        raise ValueError("The plan omits a required place")
-    return response
 
 
 NoticeTrigger = Literal["rain", "traffic", "closure"]
