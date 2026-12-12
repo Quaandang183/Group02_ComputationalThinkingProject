@@ -1,4 +1,7 @@
 import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent.parent)
+import os
 import re
 import glob
 
@@ -19,7 +22,7 @@ for cf in css_files:
         if broken:
             print("    BROKEN:", broken)
 
-js_files = sorted(glob.glob('src/js/**/*.js', recursive=True)) + ['main.js']
+js_files = sorted(glob.glob('src/js/**/*.js', recursive=True))
 for jf in js_files:
     txt = open(jf, encoding='utf-8').read()
     # Image paths rendered by JS components are evaluated relative to src/screens/<cluster>/*.html

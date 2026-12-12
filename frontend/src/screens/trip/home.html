@@ -6,21 +6,15 @@
   <title>TripWise · Trang chủ</title>
   <link rel="stylesheet" href="../../css/base.css">
   <link rel="stylesheet" href="../../css/components/index.css">
-  <link rel="stylesheet" href="../../css/components/header.css">
-  <link rel="stylesheet" href="../../css/components/bottom-bar.css">
-  <link rel="stylesheet" href="../../css/components/modal.css">
-  <link rel="stylesheet" href="../../css/components/loved-modal.css">
-  <link rel="stylesheet" href="../../css/components/button.css">
   <link rel="stylesheet" href="../../css/pages/home.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
 
-  <script src="../../../main.js" defer></script>
 </head>
 <body class="phone-screen-body">
   <div class="app-container home-app-container">
     
-    <!-- Botanical Background Layer (Node 1376:4183) -->
-    <img src="../../images/backgrounds/botanical_bg.png" alt="Botanical Art" class="bg-botanical-art" style="opacity: 0.3;">
+    <!-- White Background Layer -->
+    <img src="../../images/backgrounds/white_bg.png" alt="White Background" class="bg-botanical-art">
 
     <!-- Traveler Header (Node 1376:2933) -->
     <header class="traveler-header">
@@ -250,7 +244,7 @@
         </div>
         <div class="upcoming-details">
           <span class="upcoming-label">Chuyến đi sắp tới</span>
-          <h3 class="upcoming-title">Đà Lạt • 24 - 26/10/2026</h3>
+          <h3 class="upcoming-title">Trốn phố về rừng Đà Lạt • 24 - 26/10/2026</h3>
         </div>
         <div class="upcoming-stats-col">
           <div class="upcoming-weather-pill">
@@ -262,6 +256,17 @@
           <span class="upcoming-duration-badge">3 ngày 2 đêm</span>
         </div>
       </a>
+
+      <!-- Quick Group Join Bar (Week 3 Group Collaboration) -->
+      <div class="home-group-join-strip">
+        <div class="home-group-join-copy">
+          <span class="home-group-join-title">Đi cùng bạn bè?</span>
+          <span class="home-group-join-sub">Nhập mã mời ngắn để đồng bộ lịch trình nhóm</span>
+        </div>
+        <button type="button" class="btn-home-join-group" id="btnHomeJoinGroup">
+          <span>Nhập mã mời nhóm</span>
+        </button>
+      </div>
 
       <!-- Popular Destinations Header: "Điểm đến phổ biến" (Node 1376:4276) -->
       <div class="popular-section-header">
@@ -556,5 +561,9 @@
       });
     }
   </script>
+  <script type="module" src="../../js/features/auth/session-sync.js"></script>
+  <script type="module" src="../../js/features/trips/home.js"></script>
+  <script type="module" src="../../js/features/trips/group-invite.js"></script>
+  <script type="module" src="../../js/features/notifications/notice.js"></script>
 </body>
 </html>

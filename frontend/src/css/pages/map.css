@@ -18,17 +18,95 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background-color: #f3f3ea;
+  background: #ffffff url('../../images/backgrounds/white_bg.png') center / cover no-repeat;
 }
 
-/* Map Viewport Area (393px x 472px on desktop, fluid on mobile) */
+/* Map Viewport Area (393px x 410px on desktop, fluid on mobile) */
 .map-viewport-section {
   width: 100%;
-  height: 472px;
+  flex: 1 1 auto;
+  min-height: 320px;
   position: relative;
-  flex-shrink: 0;
-  background: #f3f3ea url('../../images/backgrounds/dalat_map_viewport.png') no-repeat center center / cover;
+  z-index: 1;
+  background: #e9eee4;
   overflow: hidden;
+}
+
+.tripwise-leaflet-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  background: #e9eee4;
+}
+
+/* Override Leaflet attribution to stay subtle and never crowd buttons */
+.tripwise-leaflet-canvas .leaflet-control-attribution {
+  font-size: 9px;
+  background: rgba(255, 255, 255, 0.72);
+  padding: 1px 6px;
+  border-radius: 6px 0 0 0;
+  color: #4b6349;
+}
+
+/* Custom Numbered Markers (L.divIcon - zero missing PNG assets in dist/) */
+.tw-leaflet-marker-shell {
+  background: transparent;
+  border: none;
+}
+
+.tw-map-marker {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--marker-bg, #0B8457);
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(30, 63, 32, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-main);
+  font-size: 13px;
+  font-weight: 800;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.tw-map-marker.is-active {
+  background: #1E3F20;
+  border: 3px solid #D4AF37;
+  transform: scale(1.22);
+  box-shadow: 0 0 0 4px rgba(212, 175, 55, 0.32), 0 6px 16px rgba(30, 63, 32, 0.42);
+}
+
+/* User GPS Pulsing Marker */
+.tw-user-loc-shell {
+  background: transparent;
+  border: none;
+}
+
+.tw-user-dot {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2563EB;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.55);
+}
+
+.tw-user-dot-pulse {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 2px solid rgba(37, 99, 235, 0.55);
+  animation: twUserPulse 1.8s ease-out infinite;
+}
+
+@keyframes twUserPulse {
+  0% { transform: scale(0.7); opacity: 0.9; }
+  100% { transform: scale(1.8); opacity: 0; }
 }
 
 @media (max-width: 600px) {
@@ -40,20 +118,19 @@
   }
 
   .map-viewport-section {
-    flex: 1;
-    height: auto;
-    min-height: 300px;
+    flex: 1 1 auto;
+    min-height: 290px;
   }
 }
 
-/* Map Trip Selector & Dropdown */
+/* Map Trip Selector & Dropdown (z-index > 400 so it floats cleanly above Leaflet panes) */
 .map-trip-selector-wrap {
   position: absolute;
-  top: calc(48px + var(--safe-top));
-  left: 16px;
-  width: calc(100% - 88px);
-  max-width: 300px;
-  z-index: 40;
+  top: calc(16px + var(--safe-top));
+  left: 14px;
+  width: calc(100% - 82px);
+  max-width: 304px;
+  z-index: 460;
 }
 
 .map-trip-selector-btn {
@@ -241,21 +318,26 @@
   white-space: nowrap;
 }
 
-/* Floating Map Tools (Node 1376:3051 & 1376:3059) */
+/* Floating Map Tools (z-index > 400 to sit above Leaflet map panes) */
 .map-fab-btn {
   position: absolute;
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   border-radius: 100px;
   background: #ffffff;
-  box-shadow: 0px 3px 8px 0px rgba(30, 63, 32, 0.15);
-  border: none;
+  box-shadow: 0px 3px 10px 0px rgba(30, 63, 32, 0.18);
+  border: 1px solid rgba(223, 231, 220, 0.9);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 25;
+  z-index: 450;
   transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+}
+
+.map-fab-btn.is-locating {
+  opacity: 0.72;
+  pointer-events: none;
 }
 
 .map-fab-btn:hover {
@@ -269,27 +351,27 @@
 
 .map-fab-btn img,
 .map-fab-btn svg {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
   display: block;
 }
 
 /* Specific button coordinates (anchored to right edge for 360px-412px fluidity) */
 .map-fab-compass {
-  top: calc(48px + var(--safe-top));
-  right: 14px;
+  top: calc(16px + var(--safe-top));
+  right: 12px;
   left: auto;
 }
 
 .map-fab-layers {
-  top: calc(104px + var(--safe-top));
-  right: 14px;
+  top: calc(70px + var(--safe-top));
+  right: 12px;
   left: auto;
 }
 
 .map-fab-locate {
-  bottom: 16px;
-  right: 14px;
+  bottom: 18px;
+  right: 12px;
   top: auto;
   left: auto;
 }
@@ -317,20 +399,255 @@
 
 /* Bottom Sheet Container (Node 1376:3063) */
 .map-sheet-container {
-  width: calc(100% - 24px);
-  max-width: calc(100% - 24px);
-  min-height: 280px;
-  margin: 0 auto;
+  width: calc(100% - 16px);
+  max-width: calc(100% - 16px);
+  margin: -10px auto 0;
   background: #ffffff;
-  border-radius: 24px 24px 0 0;
-  padding: 12px 16px 16px;
-  box-shadow: 0px -4px 24px 0px rgba(30, 63, 32, 0.08);
+  border-radius: 22px 22px 0 0;
+  padding: 10px 14px 12px;
+  box-shadow: 0px -4px 24px 0px rgba(30, 63, 32, 0.1);
   display: flex;
   flex-direction: column;
   gap: 8px;
   position: relative;
-  z-index: 30;
+  z-index: 480;
   flex-shrink: 0;
+  max-height: 46%;
+}
+
+/* Day Filter Pills (Tất cả, Ngày 1, Ngày 2, ...) */
+.map-day-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+  width: 100%;
+}
+
+.map-day-pill {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #d7e2d4;
+  background: #f5f8f3;
+  color: #2c4a32;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.map-day-pill.active {
+  background: #0B8457;
+  border-color: #0B8457;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(11, 132, 87, 0.26);
+}
+
+/* Selected Place Detail Card */
+.map-place-detail-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: #f8faf6;
+  border: 1px solid #d9e5d6;
+  border-radius: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.map-place-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #e8f0e8;
+}
+
+.map-place-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.map-place-top-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.map-place-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #0B8457;
+  background: #e3f2ea;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.map-place-cost {
+  font-size: 11px;
+  font-weight: 700;
+  color: #1E3F20;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.map-place-title {
+  font-family: var(--font-main);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #1E3F20;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-place-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #5b6d5b;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.map-place-time {
+  font-weight: 600;
+  color: #2f4d36;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.map-place-distance {
+  font-size: 10.5px;
+  color: #6b7b6a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-place-distance.has-distance {
+  color: #0B8457;
+  font-weight: 600;
+}
+
+.map-btn-dir-inline {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: none;
+  background: #0B8457;
+  color: #ffffff;
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(11, 132, 87, 0.25);
+  white-space: nowrap;
+}
+
+.map-btn-dir-inline:active {
+  transform: scale(0.95);
+}
+
+/* Compact Scrollable Stop List inside Bottom Sheet */
+.map-stops-track {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-height: 118px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.map-stop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.map-stop-node {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e8f0e8;
+  color: #1E3F20;
+  border: 1.5px solid #1E3F20;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-stop-node.node-active {
+  background: #0B8457 !important;
+  color: #ffffff;
+  border-color: #D4AF37;
+}
+
+.map-stop-card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid #e6ece2;
+  background: #ffffff;
+  font-size: 12px;
+  color: #1E3F20;
+}
+
+.map-stop-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-stop-time {
+  font-size: 11px;
+  color: #6b7b6a;
+  flex-shrink: 0;
+}
+
+.map-empty-state {
+  font-size: 12px;
+  color: #6b7b6a;
+  text-align: center;
+  padding: 12px;
 }
 
 /* Drag Handle (Node 1376:3065) */
@@ -403,95 +720,15 @@
   box-shadow: none;
 }
 
-/* Connected Stop Inputs (Node 1376:3068) */
-.map-stops-track {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-}
-
-/* Vertical Connecting Line (Node 1376:3069) */
-.map-stops-line {
-  position: absolute;
-  left: 10px;
-  top: 16px;
-  width: 1.5px;
-  height: 126px;
-  background: #CDDAC9;
-  z-index: 1;
-}
-
-/* Stop Row (Node 1376:3070, 3074, 3078, 3082) */
-.map-stop-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 38px;
-  width: 100%;
-  position: relative;
-  z-index: 2;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-/* Stop Node Circle (21px x 21px) */
-.map-stop-node {
-  width: 21px;
-  height: 21px;
-  border-radius: 100px;
-  background: #ffffff;
-  border: 2px solid #1E3F20;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s ease;
-}
-
-.map-stop-node.node-muted {
-  border-color: #777C72;
-}
-
-.map-stop-node.node-active {
-  background: #1E3F20;
-  border: 3px solid #D4AF37;
-  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.25);
-}
-
-/* Stop Input Card */
-.map-stop-card {
-  flex: 1;
-  padding: 9px 10px;
-  background: #F9F6F0;
-  border: 1px solid #EEEFE7;
-  border-radius: 12px;
-  font-family: var(--font-main);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.45;
-  color: #1E3F20;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: all 0.2s ease;
-}
-
-.map-stop-card.card-muted {
-  color: #777C72;
-}
-
 .map-stop-card.card-active {
-  background: #E8F0E8;
+  background: #E8F0E8 !important;
   border: 1px solid #D4AF37;
-  font-weight: 600;
   color: #1E3F20;
 }
 
 .map-stop-row:hover .map-stop-card {
   border-color: #0b8457;
-  background: #f0f7f2;
+  background: #f0f7f2 !important;
 }
 
 /* CTA: Mở trong Google Maps (Node 1376:3086) */
@@ -551,8 +788,11 @@
   pointer-events: none;
   opacity: 0;
   transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-  z-index: 100;
+  z-index: 600;
   white-space: nowrap;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .map-toast-pill.show {

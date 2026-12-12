@@ -1,19 +1,17 @@
 /**
  * // Đường dẫn: frontend/src/js/services/trip.service.js
- * TripWise - Trip Planning Service
+ * Alias tương thích ngược -> re-export từ trips.service.js
  */
-export class TripService {
-  static getTrips() {
-    if (typeof window !== 'undefined' && window.apiService) {
-      return window.apiService.get('/trips');
-    }
-    return Promise.resolve({ success: true, isMock: true, data: [] });
-  }
 
+import { tripsService } from './trips.service.js';
+
+export { tripsService };
+
+export class TripService {
+  static getTrips(params) {
+    return tripsService.listTrips(params);
+  }
   static createTrip(tripData) {
-    if (typeof window !== 'undefined' && window.apiService) {
-      return window.apiService.post('/trips', tripData);
-    }
-    return Promise.resolve({ success: true, isMock: true, data: tripData });
+    return tripsService.generateTripPlan(tripData);
   }
 }

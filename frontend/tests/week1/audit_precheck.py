@@ -1,4 +1,7 @@
 import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent.parent)
+import os
 import re
 import json
 import glob

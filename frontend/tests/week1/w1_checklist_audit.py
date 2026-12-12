@@ -1,4 +1,7 @@
 import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent.parent)
+import os
 import re
 import glob
 import json
@@ -51,9 +54,9 @@ print(".env.example exists:", os.path.exists('.env.example'))
 print(".gitignore exists:", os.path.exists('.gitignore'))
 gi = open('.gitignore', encoding='utf-8').read()
 print(".gitignore ignores:", [x for x in ['node_modules/', 'dist/', '.vite/', '.env'] if x in gi])
-print("legacy files:", {f: os.path.exists(f) for f in ['HowToRunFrontend.md', 'run.bat', 'main.js', 'main.py']})
+print("legacy files remaining (expected all False):", {f: os.path.exists(f) for f in ['HowToRunFrontend.md', 'run.bat', 'main.js', 'main.py']})
 
 print("\n=== [W1-6] DOCS CHECK ===")
 print("docs/frontend-ui-inventory.md exists:", os.path.exists('docs/frontend-ui-inventory.md'))
 print("README.md exists:", os.path.exists('README.md'))
-print("tests/smoke-test-week1.md exists:", os.path.exists('tests/smoke-test-week1.md'))
+print("tests/reports/smoke-test-week1.md exists:", os.path.exists('tests/reports/smoke-test-week1.md'))

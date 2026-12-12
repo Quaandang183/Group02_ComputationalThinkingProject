@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent.parent)
 import glob
 import re
 import os

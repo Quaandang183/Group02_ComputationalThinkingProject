@@ -1,0 +1,237 @@
+{
+  "demo_password_plain": "TripWise@2026",
+  "users": [
+    {
+      "id": "demo-user-01",
+      "email": "minh.anh@tripwise.vn",
+      "full_name": "Nguyễn Minh Anh",
+      "avatar_url": "https://api.dicebear.com/9.x/avataaars/svg?seed=MinhAnh",
+      "profile": {
+        "travel_styles": ["Chill & thư giãn", "Khám phá"],
+        "food_preferences": ["Ẩm thực địa phương", "Cà phê view đẹp"],
+        "budget_level": "Trung bình",
+        "disliked_tags": ["Quá đông đúc"]
+      }
+    },
+    {
+      "id": "demo-user-02",
+      "email": "quoc.bao@tripwise.vn",
+      "full_name": "Trần Quốc Bảo",
+      "avatar_url": "https://api.dicebear.com/9.x/avataaars/svg?seed=QuocBao",
+      "profile": {
+        "travel_styles": ["Khám phá", "Check-in"],
+        "food_preferences": ["Đồ nướng", "Đặc sản vùng miền"],
+        "budget_level": "Trung bình",
+        "disliked_tags": ["Di chuyển quá xa"]
+      }
+    },
+    {
+      "id": "demo-user-03",
+      "email": "thao.linh@tripwise.vn",
+      "full_name": "Lê Thảo Linh",
+      "avatar_url": "https://api.dicebear.com/9.x/avataaars/svg?seed=ThaoLinh",
+      "profile": {
+        "travel_styles": ["Văn hóa bản địa", "Sống ảo"],
+        "food_preferences": ["Trà bánh", "Ẩm thực địa phương"],
+        "budget_level": "Tiết kiệm",
+        "disliked_tags": ["Ồn ào"]
+      }
+    },
+    {
+      "id": "demo-user-04",
+      "email": "gia.huy@tripwise.vn",
+      "full_name": "Phạm Gia Huy",
+      "avatar_url": "https://api.dicebear.com/9.x/avataaars/svg?seed=GiaHuy",
+      "profile": {
+        "travel_styles": ["Ẩm thực", "Nghỉ dưỡng"],
+        "food_preferences": ["Lẩu", "Hải sản"],
+        "budget_level": "Cao cấp",
+        "disliked_tags": []
+      }
+    }
+  ],
+  "extra_places": [],
+  "trips": [
+    {
+      "id": "demo-trip-dalat-01",
+      "owner_id": "demo-user-01",
+      "title": "Đà Lạt 3N2Đ - Săn Mây & Ẩm Thực Cao Nguyên",
+      "destination_city": "Đà Lạt",
+      "start_date": "2026-12-18T08:00:00+00:00",
+      "end_date": "2026-12-20T18:00:00+00:00",
+      "total_budget": 12000000.0,
+      "status": "ACTIVE",
+      "invite_code": "DL2026GO",
+      "budget_breakdown": {
+        "luu_tru": 3600000,
+        "an_uong": 3200000,
+        "di_chuyen": 2000000,
+        "ve_tham_quan": 1400000,
+        "mua_sam": 1000000,
+        "du_phong": 800000
+      },
+      "checklist_items": [
+        {"item": "Áo khoác giữ ấm & khăn choàng", "checked": true},
+        {"item": "Ô/Áo mưa gấp gọn (dự báo có mưa chiều)", "checked": true},
+        {"item": "Giày thể thao chống trượt", "checked": false},
+        {"item": "Sạc dự phòng & CCCD", "checked": true}
+      ],
+      "members": [
+        {"user_id": "demo-user-01", "role": "OWNER", "invite_code": "DL202601"},
+        {"user_id": "demo-user-02", "role": "MEMBER", "invite_code": "DL202602"},
+        {"user_id": "demo-user-03", "role": "MEMBER", "invite_code": "DL202603"},
+        {"user_id": "demo-user-04", "role": "MEMBER", "invite_code": "DL202604"}
+      ],
+      "itineraries": [
+        {
+          "id": "demo-itin-dl-01",
+          "place_id": "dalat_1d3d9a49f5",
+          "day_number": 1,
+          "order_index": 1,
+          "start_time": "11:30",
+          "end_time": "13:00",
+          "travel_time_mins": 15,
+          "distance_km": 2.4,
+          "estimated_cost": 640000.0,
+          "match_score": 94,
+          "ai_reason": "Hợp gu ẩm thực bản địa cả nhóm, gần trung tâm và đánh giá 4.7/5.",
+          "status": "COMPLETED"
+        },
+        {
+          "id": "demo-itin-dl-02",
+          "place_id": "dalat_74ea7429ca",
+          "day_number": 1,
+          "order_index": 2,
+          "start_time": "16:30",
+          "end_time": "18:30",
+          "travel_time_mins": 22,
+          "distance_km": 9.8,
+          "estimated_cost": 800000.0,
+          "match_score": 91,
+          "ai_reason": "Không gian đồi thông chill ngắm hoàng hôn, phù hợp nhóm 4 người.",
+          "status": "IN_PROGRESS"
+        },
+        {
+          "id": "demo-itin-dl-03",
+          "place_id": "dalat_c8a3c13243",
+          "day_number": 2,
+          "order_index": 1,
+          "start_time": "12:00",
+          "end_time": "13:30",
+          "travel_time_mins": 18,
+          "distance_km": 6.5,
+          "estimated_cost": 720000.0,
+          "match_score": 89,
+          "ai_reason": "Trải nghiệm đặc sản Tây Nguyên trong nhà, an toàn nếu chiều có mưa.",
+          "status": "PENDING"
+        }
+      ]
+    }
+  ],
+  "checkins": [
+    {
+      "itinerary_id": "demo-itin-dl-01",
+      "user_id": "demo-user-01",
+      "checkin_lat": 11.933700,
+      "checkin_lng": 108.443710
+    },
+    {
+      "itinerary_id": "demo-itin-dl-01",
+      "user_id": "demo-user-02",
+      "checkin_lat": 11.933680,
+      "checkin_lng": 108.443650
+    },
+    {
+      "itinerary_id": "demo-itin-dl-01",
+      "user_id": "demo-user-03",
+      "checkin_lat": 11.933620,
+      "checkin_lng": 108.443720
+    }
+  ],
+  "notifications": [
+    {
+      "trip_id": "demo-trip-dalat-01",
+      "user_id": "demo-user-01",
+      "type": "WEATHER",
+      "title": "Cảnh báo mưa to lúc 16:30 tại Đà Lạt",
+      "message": "Dự báo mưa lớn 18mm/h tại khu vực Tiệm Gà Lưng Chừng Đồi. TripWise gợi ý chuyển sang Quán ăn Chiêng (không gian trong nhà) gần đó.",
+      "action_payload": {
+        "itinerary_id": "demo-itin-dl-02",
+        "suggested_place_id": "dalat_c8a3c13243",
+        "severity": "HIGH"
+      },
+      "is_read": false
+    },
+    {
+      "trip_id": "demo-trip-dalat-01",
+      "user_id": "demo-user-02",
+      "type": "WEATHER",
+      "title": "Cảnh báo mưa to lúc 16:30 tại Đà Lạt",
+      "message": "Dự báo mưa lớn 18mm/h tại khu vực Tiệm Gà Lưng Chừng Đồi. TripWise gợi ý chuyển sang Quán ăn Chiêng (không gian trong nhà) gần đó.",
+      "action_payload": {
+        "itinerary_id": "demo-itin-dl-02",
+        "suggested_place_id": "dalat_c8a3c13243",
+        "severity": "HIGH"
+      },
+      "is_read": true
+    },
+    {
+      "trip_id": "demo-trip-dalat-01",
+      "user_id": "demo-user-01",
+      "type": "TRAFFIC",
+      "title": "Cảnh báo tắc đường tuyến trung tâm Đà Lạt",
+      "message": "Tuyến đường ra điểm tiếp theo đang ùn tắc (+20 phút di chuyển). Bạn nên xuất phát sớm hoặc đổi sang điểm gần hơn.",
+      "action_payload": {
+        "itinerary_id": "demo-itin-dl-02",
+        "delay_mins": 20,
+        "suggested_place_id": "dalat_8adcd7cbb9"
+      },
+      "is_read": false
+    },
+    {
+      "trip_id": "demo-trip-dalat-01",
+      "user_id": "demo-user-01",
+      "type": "CHECKIN",
+      "title": "3/4 thành viên đã Check-in",
+      "message": "Nguyễn Minh Anh, Trần Quốc Bảo và Lê Thảo Linh đã check-in thành công tại Tiệm ăn Đà Lạt Phố.",
+      "action_payload": {
+        "itinerary_id": "demo-itin-dl-01",
+        "checked_in_count": 3,
+        "total_members": 4
+      },
+      "is_read": true
+    }
+  ],
+  "expenses": [
+    {
+      "trip_id": "demo-trip-dalat-01",
+      "payer_id": "demo-user-01",
+      "itinerary_id": "demo-itin-dl-01",
+      "title": "Bữa trưa cả nhóm tại Tiệm ăn Đà Lạt Phố",
+      "amount": 640000.0,
+      "category": "Ẩm thực",
+      "split_type": "EQUAL",
+      "splits": [
+        {"user_id": "demo-user-01", "owed_amount": 160000.0, "is_settled": true},
+        {"user_id": "demo-user-02", "owed_amount": 160000.0, "is_settled": false},
+        {"user_id": "demo-user-03", "owed_amount": 160000.0, "is_settled": false},
+        {"user_id": "demo-user-04", "owed_amount": 160000.0, "is_settled": true}
+      ]
+    },
+    {
+      "trip_id": "demo-trip-dalat-01",
+      "payer_id": "demo-user-02",
+      "itinerary_id": null,
+      "title": "Thuê xe 7 chỗ di chuyển ngày 1 tại Đà Lạt",
+      "amount": 1000000.0,
+      "category": "Di chuyển",
+      "split_type": "EQUAL",
+      "splits": [
+        {"user_id": "demo-user-01", "owed_amount": 250000.0, "is_settled": false},
+        {"user_id": "demo-user-02", "owed_amount": 250000.0, "is_settled": true},
+        {"user_id": "demo-user-03", "owed_amount": 250000.0, "is_settled": false},
+        {"user_id": "demo-user-04", "owed_amount": 250000.0, "is_settled": false}
+      ]
+    }
+  ]
+}

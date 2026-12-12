@@ -359,21 +359,24 @@
 /* Checkbox điều khoản */
 .auth-terms-checkbox-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   font-size: 11px;
   line-height: 16px;
-  color: var(--c-forest-dark);
-  cursor: pointer;
+  color: #4A4A4A;
   margin-top: 12px;
   /* Gap trên 12px theo đúng yêu cầu */
   margin-bottom: 12px;
   /* Gap dưới 12px theo đúng yêu cầu */
 }
 
-.auth-terms-checkbox-row input {
-  margin-top: 2px;
-  accent-color: var(--c-emerald);
+.auth-terms-checkbox-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--c-emerald, #0b8457);
+  cursor: pointer;
 }
 
 /* Divider "Hoặc" */
@@ -672,4 +675,57 @@
 .btn-pwd-eye {
   cursor: pointer !important;
   transition: opacity 0.2s ease, transform 0.15s ease, filter 0.2s ease, background-color 0.2s ease !important;
+}
+
+
+/* ==========================================================================
+   REGISTER LEGAL LINKS (register.html)
+   ========================================================================== */
+
+.auth-terms-text {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 400;
+  color: #4A4A4A;
+}
+
+.auth-terms-label {
+  font-weight: 400 !important;
+  color: #4A4A4A !important;
+  cursor: pointer;
+}
+
+.auth-terms-checkbox-row a,
+.auth-terms-checkbox-row a:link,
+.auth-terms-checkbox-row a:visited,
+.auth-terms-checkbox-row a:hover,
+.auth-terms-checkbox-row a:active,
+.auth-terms-checkbox-row a:focus,
+.auth-terms-checkbox-row a.auth-legal-link,
+.auth-terms-checkbox-row a.auth-legal-link:link,
+.auth-terms-checkbox-row a.auth-legal-link:visited,
+.auth-terms-checkbox-row a.auth-legal-link:hover,
+.auth-terms-checkbox-row a.auth-legal-link:active,
+.auth-terms-checkbox-row a.auth-legal-link:focus {
+  color: var(--c-forest-dark, #1F2924) !important;
+  font-weight: 700 !important;
+  text-decoration: none !important;
+  border-bottom: none !important;
+  background-color: transparent !important;
+  padding: 0 !important;
+  border-radius: 3px;
+  cursor: pointer !important;
+  filter: none !important;
+  transform: none !important;
+  transition: opacity 0.15s ease, color 0.15s ease !important;
+}
+
+.auth-terms-checkbox-row a.auth-legal-link:hover {
+  color: #143D29 !important;
+  opacity: 0.82;
+}
+
+.auth-terms-checkbox-row a.auth-legal-link:focus-visible {
+  outline: 2px solid rgba(11, 132, 87, 0.35);
+  outline-offset: 2px;
 }

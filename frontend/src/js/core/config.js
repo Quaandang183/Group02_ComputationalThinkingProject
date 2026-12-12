@@ -1,0 +1,155 @@
+/**
+ * // Đường dẫn: frontend/src/js/core/config.js
+ * TripWise - Environment & API Configuration (Vite + Capacitor Android)
+ * Hỗ trợ cấu hình linh hoạt IP LAN / Domain qua .env hoặc localStorage override
+ * để chạy mượt trên Web Dev, Vite Preview, Android Emulator và thiết bị Android thật.
+ */
+
+export const API_PREFIX = '/api/v1';
+export const DEFAULT_TIMEOUT_MS = 10000;
+export const AI_TIMEOUT_MS = 35000;
+
+export const STORAGE_KEYS = {
+  API_BASE_URL: 'tripwise_api_base_url',
+  USE_MOCK_API: 'tripwise_use_mock_api',
+  TOKEN: 'tripwise_token',
+  USER: 'tripwise_user'
+};
+
+const AI_ENDPOINT_PATTERNS = ['/generate', '/replan-feedback', '/replan', '/suggest'];
+
+function readEnv(key) {
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta.env && key in import.meta.env) {
+      return import.meta.env[key];
+    }
+  } catch {
+    // Ignore when executed outside Vite
+  }
+  if (typeof window !== 'undefined' && window.__ENV__ && key in window.__ENV__) {
+    return window.__ENV__[key];
+  }
+  return undefined;
+}
+
+function isAndroidNativeRuntime() {
+  try {
+    if (typeof window !== 'undefined' && window.Capacitor) {
+      if (typeof window.Capacitor.getPlatform === 'function') {
+        return window.Capacitor.getPlatform() === 'android';
+      }
+      if (typeof window.Capacitor.isNativePlatform === 'function') {
+        return window.Capacitor.isNativePlatform();
+      }
+    }
+  } catch {
+    // Fallback to web
+  }
+  return false;
+}
+
+function normalizeBaseUrl(rawUrl) {
+  return String(rawUrl || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1$/i, '')
+    .replace(/\/api$/i, '');
+}
+
+/**
+ * Lấy Base URL của Backend FastAPI theo thứ tự ưu tiên:
+ * 1. localStorage('tripwise_api_base_url') -> dễ đổi IP LAN khi test máy Android thật
+ * 2. import.meta.env.VITE_API_BASE_URL (.env)
+ * 3. Fallback: http://10.0.2.2:8000 (Android Emulator) hoặc http://localhost:8000 (Web)
+ */
+export function getApiBaseUrl() {
+  try {
+    const override = typeof localStorage !== 'undefined'
+      ? localStorage.getItem(STORAGE_KEYS.API_BASE_URL)
+      : null;
+    if (override && override.trim()) {
+      return normalizeBaseUrl(override);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+
+  const envUrl = readEnv('VITE_API_BASE_URL');
+  if (envUrl && String(envUrl).trim()) {
+    return normalizeBaseUrl(envUrl);
+  }
+
+  return isAndroidNativeRuntime() ? 'http://10.0.2.2:8000' : 'http://localhost:8000';
+}
+
+export function setApiBaseUrl(url) {
+  if (typeof localStorage === 'undefined') return;
+  const cleaned = normalizeBaseUrl(url);
+  if (!cleaned) {
+    localStorage.removeItem(STORAGE_KEYS.API_BASE_URL);
+  } else {
+    localStorage.setItem(STORAGE_KEYS.API_BASE_URL, cleaned);
+  }
+}
+
+/**
+ * Xác định có đang bật chế độ Mock API hay không.
+ * Ưu tiên: localStorage('tripwise_use_mock_api') > VITE_USE_MOCK_API > VITE_ENABLE_MOCK > mặc định true
+ */
+export function isMockApiEnabled() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const override = localStorage.getItem(STORAGE_KEYS.USE_MOCK_API);
+      if (override === 'true') return true;
+      if (override === 'false') return false;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  const envFlag = readEnv('VITE_USE_MOCK_API') ?? readEnv('VITE_ENABLE_MOCK');
+  if (envFlag !== undefined && envFlag !== '') {
+    return String(envFlag).toLowerCase() !== 'false' && String(envFlag) !== '0';
+  }
+
+  return true;
+}
+
+export function setMockApiEnabled(enabled) {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(STORAGE_KEYS.USE_MOCK_API, enabled ? 'true' : 'false');
+}
+
+export function isAiEndpoint(endpoint = '') {
+  const lower = String(endpoint).toLowerCase();
+  return AI_ENDPOINT_PATTERNS.some((pattern) => lower.includes(pattern));
+}
+
+export function buildEndpointUrl(endpoint = '') {
+  if (/^https?:\/\//i.test(endpoint)) {
+    return endpoint;
+  }
+  const base = getApiBaseUrl();
+  const normalizedPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  if (normalizedPath.startsWith(API_PREFIX)) {
+    return `${base}${normalizedPath}`;
+  }
+  return `${base}${API_PREFIX}${normalizedPath}`;
+}
+
+export const CONFIG = {
+  API_PREFIX,
+  DEFAULT_TIMEOUT_MS,
+  AI_TIMEOUT_MS,
+  STORAGE_KEYS,
+  getApiBaseUrl,
+  setApiBaseUrl,
+  isMockApiEnabled,
+  setMockApiEnabled,
+  isAiEndpoint,
+  buildEndpointUrl
+};
+
+if (typeof window !== 'undefined') {
+  window.TripWiseConfig = CONFIG;
+}
