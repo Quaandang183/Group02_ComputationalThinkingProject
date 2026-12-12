@@ -15,6 +15,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
     from sqlalchemy.orm import Session
 
 
@@ -54,15 +55,15 @@ class ColabRanker:
             encoder = SentenceTransformer(str(model_dir), device="cpu", local_files_only=True)
 
         self._encoder = encoder
-        self._index = {pid: i for i, pid in enumerate(catalog)}
-        self._vectors = self._encode(list(catalog.values()))
+        self._catalog = catalog
+        self._vectors: dict[str, NDArray] = {}
 
-    def _encode(self, texts: list[str]):
+    def _encode(self, texts: list[str]) -> NDArray:
+        """Encode a batch while the caller holds the model lock."""
         np = self._np
-        with self._lock:
-            raw = self._encoder.encode(
-                texts, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False
-            )
+        raw = self._encoder.encode(
+            texts, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False
+        )
         vectors = np.asarray(raw, dtype=np.float32)
         if vectors.ndim != 2 or vectors.shape[0] != len(texts) or not np.isfinite(vectors).all():
             raise ValueError("Invalid TripWise MiniLM embeddings")
@@ -73,12 +74,21 @@ class ColabRanker:
 
     def score(self, profile: str, place_ids: Sequence[str]) -> dict[str, float] | None:
         """Score one batch; return None if the catalog cannot cover every candidate."""
-        if not profile.strip() or not place_ids or any(pid not in self._index for pid in place_ids):
+        profile = profile.strip()
+        if not profile or not place_ids or any(pid not in self._catalog for pid in place_ids):
             return None
-        query = self._encode([profile.strip()])[0]
-        vectors = self._vectors[[self._index[pid] for pid in place_ids]]
-        if query.shape[0] != vectors.shape[1]:
-            raise ValueError("Incompatible TripWise MiniLM embeddings")
+        with self._lock:
+            missing = [pid for pid in dict.fromkeys(place_ids) if pid not in self._vectors]
+            encoded = self._encode([profile, *(self._catalog[pid] for pid in missing)])
+            query = encoded[0]
+            new_vectors = dict(zip(missing, encoded[1:]))
+            vectors = self._np.stack([
+                new_vectors[pid] if pid in new_vectors else self._vectors[pid]
+                for pid in place_ids
+            ])
+            if query.shape[0] != vectors.shape[1]:
+                raise ValueError("Incompatible TripWise MiniLM embeddings")
+            self._vectors.update(new_vectors)
         values = self._np.clip(vectors @ query, -1.0, 1.0)
         return dict(zip(place_ids, (float(value) for value in values)))
 
