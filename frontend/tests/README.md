@@ -33,10 +33,13 @@ tests/
 │   ├── test_notice_week3.mjs
 │   ├── test_legal_pages.mjs
 │   └── test_e2e_week3_full.mjs
+├── week4/                                 # Tổng kiểm thử E2E Tuần 1→4 (Finance, Account, Export PDF & 16-Screen Responsive Audit)
+│   └── test_e2e_week4_full.mjs
 └── reports/                               # Báo cáo Smoke Test & kết quả JSON nghiệm thu
     ├── smoke-test-week1.md
     ├── smoke-test-week2.md
     ├── smoke-test-week3.md
+    ├── smoke-test-week4.md
     └── audit-results-week1.json
 ```
 
@@ -62,4 +65,9 @@ node tests/week2/audit_week2_full_system.mjs
 ```powershell
 node tests/week3/test_e2e_week3_full.mjs
 node tests/week3/test_legal_pages.mjs
+```
+
+### Tuần 4 (Tổng duyệt E2E Tuần 1 → Tuần 4 & 48 Viewport Checks trên 16 Màn Hình)
+```powershell
+node tests/week4/test_e2e_week4_full.mjs
 ```

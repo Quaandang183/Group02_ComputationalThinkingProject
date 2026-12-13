@@ -26,7 +26,7 @@ js_files = sorted(glob.glob('src/js/**/*.js', recursive=True))
 for jf in js_files:
     txt = open(jf, encoding='utf-8').read()
     # Image paths rendered by JS components are evaluated relative to src/screens/<cluster>/*.html
-    img_refs = re.findall(r'["\'`]([^"\'`]*images/[^"\'`]+)["\'`]', txt)
+    img_refs = re.findall(r'["\'`]([^"\'`\r\n]*images/[^"\'`\r\n]+)["\'`]', txt)
     if img_refs:
         broken = []
         for ir in img_refs:

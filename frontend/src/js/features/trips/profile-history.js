@@ -7,6 +7,10 @@
 
 import { tripsService } from '../../services/trips.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
+import {
+  renderEmptyState,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 function parseIso(isoStr) {
   const m = String(isoStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -75,6 +79,7 @@ function buildSyncedHistoryList() {
 }
 
 function initProfileTripHistory() {
+  initGlobalNetworkAndKeyboardGuard();
   const historyList = document.getElementById('historyTripsList');
   if (!historyList) return;
 
@@ -103,8 +108,18 @@ function initProfileTripHistory() {
     historyList.innerHTML = '';
 
     if (filtered.length === 0) {
-      historyList.innerHTML =
-        '<div style="padding: 24px; text-align: center; color: #75816F; font-size: 13px;">Không có chuyến đi nào trong khoảng thời gian này.</div>';
+      renderEmptyState(historyList, {
+        title: 'Không có chuyến đi nào',
+        description: 'Không tìm thấy chuyến đi phù hợp với tháng/năm đang lọc.',
+        icon: 'compass',
+        actionLabel: 'Xem tất cả chuyến đi',
+        onAction: () => {
+          if (filterMonth) filterMonth.value = 'all';
+          if (filterYear) filterYear.value = 'all';
+          renderHistory();
+        },
+        compact: true
+      });
       return;
     }
 

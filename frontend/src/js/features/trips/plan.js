@@ -6,6 +6,11 @@
 
 import { tripsService } from '../../services/trips.service.js';
 import '../../core/config.js';
+import {
+  setButtonLoading,
+  showToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 const MIN_BUDGET_VND = 200000;
 
@@ -130,6 +135,7 @@ function setFieldError(fieldGroupEl, inputContainerEl, errorId, message) {
 }
 
 function initPlanPage() {
+  initGlobalNetworkAndKeyboardGuard();
   const formPlan = document.getElementById('planTripPageForm');
   const inputTripName = document.getElementById('planTripName');
   const inputDest = document.getElementById('planDestination');
@@ -577,14 +583,8 @@ function initPlanPage() {
 
   function setLoadingState(loading) {
     isSubmitting = loading;
-    btnSubmitPlan.disabled = loading;
+    setButtonLoading(btnSubmitPlan, loading, 'AI đang thiết kế lịch trình...');
     btnSubmitPlan.classList.toggle('is-loading', loading);
-    const labelSpan = btnSubmitPlan.querySelector('span');
-    if (labelSpan) {
-      labelSpan.textContent = loading
-        ? 'AI đang thiết kế lịch trình...'
-        : 'Lập kế hoạch chuyến đi';
-    }
     if (loadingOverlay) {
       loadingOverlay.classList.toggle('active', loading);
       loadingOverlay.setAttribute('aria-hidden', loading ? 'false' : 'true');
@@ -605,9 +605,9 @@ function initPlanPage() {
       window.location.href = `./proposal.html?trip_id=${encodeURIComponent(tripDraft.trip_id)}`;
     } catch (error) {
       setLoadingState(false);
-      showSubmitError(
-        error?.message || 'Không thể tạo lịch trình lúc này. Vui lòng kiểm tra kết nối và thử lại.'
-      );
+      const errMsg = error?.message || 'Không thể tạo lịch trình lúc này. Vui lòng kiểm tra kết nối và thử lại.';
+      showSubmitError(errMsg);
+      showToast(errMsg, 'error');
     }
   }
 

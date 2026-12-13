@@ -122,11 +122,7 @@
   width: 120px;
   height: 120px;
   border-radius: 999px;
-  background: conic-gradient(#2e4d34 0% 35%,
-      #cf9f2e 35% 60%,
-      #648da2 60% 80%,
-      #c77b5d 80% 95%,
-      #b2a294 95% 100%);
+  background: var(--c-bg-tint, #edf2e5);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -712,7 +708,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: calc(48px + var(--safe-top)) 16px 24px 16px;
+  padding: calc(16px + var(--safe-top)) 16px 24px 16px;
   box-sizing: border-box;
   overflow-y: auto;
   scrollbar-width: none;
@@ -732,6 +728,7 @@
 .btn-spending-back {
   width: 40px;
   height: 40px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: #ffffff;
   border: 1px solid #DFE7DC;
@@ -742,6 +739,11 @@
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-spending-back svg {
+  width: 20px;
+  height: 20px;
 }
 
 .btn-spending-back:hover {
@@ -1311,4 +1313,668 @@
 .budget-hero-box {
   background: linear-gradient(135deg, #1E6B47 0%, #2D8E62 100%) !important;
   box-shadow: 0 8px 24px rgba(30, 107, 71, 0.22) !important;
+}
+
+/* ==========================================================================
+   WEEK 4 [P1]: DYNAMIC 6-CATEGORY BUDGET VISUALIZATION & RESPONSIVE POLISH
+   ========================================================================== */
+.budget-state-slot {
+  padding: 0 16px 20px 16px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.budget-trip-switcher-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  margin-top: 2px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.budget-switcher-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5D705F;
+  flex-shrink: 0;
+}
+
+.budget-switcher-select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid #D9E4D5;
+  background: rgba(255, 255, 255, 0.94);
+  font-family: var(--font-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1E3F20;
+  outline: none;
+  cursor: pointer;
+}
+
+.budget-over-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(254, 226, 226, 0.95);
+  color: #991B1B;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.budget-overall-progress-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.budget-overall-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.budget-overall-progress-head strong {
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.budget-overall-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.budget-overall-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #A7F3D0;
+  transition: width 0.35s ease, background-color 0.25s ease;
+}
+
+.budget-overall-progress-fill.is-over {
+  background: #FCA5A5;
+}
+
+/* 6-Category Detailed Breakdown Card */
+.budget-categories-card {
+  background: #FFFFFF;
+  border-radius: 22px;
+  border: 1px solid rgba(223, 228, 216, 0.85);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+  padding: 18px 16px;
+  margin: 0 16px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+}
+
+.budget-categories-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.budget-categories-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #1E3F20;
+}
+
+.budget-categories-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0B8457;
+  background: #E8F4EE;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.budget-categories-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.budget-cat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.budget-cat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.budget-cat-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.budget-cat-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.budget-cat-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1E3F20;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.budget-cat-pct-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #556657;
+  background: #F1F5EE;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.budget-cat-amount {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1E3F20;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.budget-cat-amount.is-over {
+  color: #C9563C;
+}
+
+.budget-cat-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #EEF3EB;
+  overflow: hidden;
+}
+
+.budget-cat-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.budget-cat-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #6B7B6D;
+}
+
+.budget-cat-over-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #B91C1C;
+  background: #FEE2E2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* Enhanced Summary Card */
+.summary-top-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.summary-remain-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0B8457;
+  background: #E8F4EE;
+  padding: 5px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.summary-remain-pill.is-over {
+  color: #B91C1C;
+  background: #FEE2E2;
+}
+
+.summary-actual-row {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #ECEEEA;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #5D705F;
+}
+
+.summary-actual-row strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1E3F20;
+  white-space: nowrap;
+}
+
+/* Tight Mobile 360px Guards for Donut + 6-Category Legend + Amounts */
+@media (max-width: 375px) {
+  .donut-chart-row {
+    gap: 10px;
+  }
+  .donut-container,
+  .donut-svg {
+    width: 114px;
+    height: 114px;
+  }
+  .donut-num-main {
+    font-size: 18px;
+  }
+  .donut-legend-col {
+    gap: 6px;
+    min-width: 0;
+  }
+  .legend-item {
+    font-size: 11.5px;
+  }
+  .legend-dot {
+    margin-right: 6px;
+  }
+  .legend-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .legend-pct {
+    margin-left: 4px;
+    flex-shrink: 0;
+  }
+  .budget-main-amount {
+    font-size: 28px;
+  }
+  .summary-total-val {
+    font-size: 22px;
+  }
+}
+
+/* ==========================================================================
+   WEEK 4 [P2]: GROUP EXPENSE FORM, PARTICIPANT CHIPS & DEBT SETTLEMENT UI
+   ========================================================================== */
+.spending-trip-pill {
+  max-width: calc(100% - 54px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #EEF5EF;
+  border: 1px solid #D6E4D8;
+  color: #1E3F20;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spending-two-col-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.spending-select-field {
+  width: 100%;
+  height: 46px;
+  background: #ffffff;
+  border: 1px solid #DCE5D8;
+  border-radius: 10px;
+  padding: 0 10px;
+  font-family: var(--font-main);
+  font-size: 13px;
+  font-weight: 500;
+  color: #1F3D2E;
+  box-sizing: border-box;
+  outline: none;
+  cursor: pointer;
+}
+
+.spending-select-field:focus {
+  border-color: #0B8457;
+  box-shadow: 0 0 0 3px rgba(11, 132, 87, 0.12);
+}
+
+.spending-participants-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.btn-toggle-all-participants {
+  border: none;
+  background: transparent;
+  color: #0B8457;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.spending-participants-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.spending-participant-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid #DCE5D8;
+  background: #F8FAF7;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #38503C;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.16s ease;
+  max-width: 100%;
+}
+
+.spending-participant-chip input {
+  accent-color: #0B8457;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.spending-participant-chip.is-selected {
+  background: #E6F4EC;
+  border-color: #0B8457;
+  color: #14301C;
+}
+
+.spending-split-preview {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #4D6A54;
+  background: #F3F8F4;
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+.spending-form-error {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* Minimal Settlements ("Ai trả cho ai") */
+.spending-settlements-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.spending-settlement-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #F7FAF6;
+  border: 1px solid #DCE8DB;
+  box-sizing: border-box;
+}
+
+.spending-settlement-row.is-settled {
+  background: #F2F9F5;
+  border-color: #BFE3CE;
+}
+
+.spending-settlement-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.spending-settlement-pair {
+  font-size: 13px;
+  color: #1E3F20;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.spending-arrow {
+  color: #0B8457;
+  font-weight: 800;
+  margin: 0 4px;
+}
+
+.spending-settlement-amount {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0B8457;
+}
+
+.spending-settlement-action {
+  flex-shrink: 0;
+}
+
+.btn-settle-debt {
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid #0B8457;
+  background: #ffffff;
+  color: #0B8457;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-settle-debt:hover {
+  background: #0B8457;
+  color: #ffffff;
+}
+
+.spending-settled-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #DCFCE7;
+  color: #166534;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.spending-notice-box.is-balanced {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+}
+
+/* Balances Section */
+.spending-balances-section {
+  border-top: 1px solid #EDF3EC;
+  padding-top: 12px;
+}
+
+.spending-balances-heading {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5D705F;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.spending-person-left {
+  min-width: 0;
+  flex: 1;
+  padding-right: 8px;
+}
+
+.spending-net-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.spending-net-pill.is-positive {
+  background: #E6F6EE;
+  color: #0B8457;
+}
+
+.spending-net-pill.is-negative {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.spending-net-pill.is-neutral {
+  background: #F1F5EE;
+  color: #5D705F;
+}
+
+/* Recorded Expenses V4 Card */
+.spending-recorded-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.spending-recorded-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #556657;
+  background: #F1F5EE;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.spending-recorded-item-v4 {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.spending-recorded-item-v4 .spending-rec-left {
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.spending-rec-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spending-cat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.spending-rec-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: #6B7B6D;
+}
+
+.spending-cat-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #1E3F20;
+  background: #EEF4EC;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.spending-rec-splits {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #556657;
+  word-break: break-word;
+}
+
+.spending-recorded-item-v4 .spending-rec-right {
+  flex-shrink: 0;
+}
+
+.spending-split-section {
+  margin-bottom: 20px;
+}
+
+@media (max-width: 375px) {
+  .spending-two-col-row {
+    grid-template-columns: 1fr;
+  }
+  .spending-settlement-row {
+    flex-wrap: wrap;
+  }
+  .spending-settlement-action {
+    width: 100%;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .spending-person-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }

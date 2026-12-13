@@ -55,6 +55,11 @@ function extractValidationMessage(payload) {
     const msg = first.msg || 'Giá trị không hợp lệ';
     return field ? `Trường "${field}": ${msg}` : msg;
   }
+  if (payload.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)) {
+    if (typeof payload.detail.message === 'string' && payload.detail.message.trim()) {
+      return payload.detail.message.trim();
+    }
+  }
   if (typeof payload.detail === 'string') {
     return payload.detail;
   }
@@ -68,6 +73,11 @@ function extractDetailMessage(payload) {
   if (!payload || typeof payload !== 'object') return '';
   if (typeof payload.error?.message === 'string' && payload.error.message.trim()) {
     return payload.error.message.trim();
+  }
+  if (payload.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)) {
+    if (typeof payload.detail.message === 'string' && payload.detail.message.trim()) {
+      return payload.detail.message.trim();
+    }
   }
   if (typeof payload.detail === 'string' && payload.detail.trim()) {
     return payload.detail.trim();
@@ -97,12 +107,20 @@ function normalizeHttpError(status, payload) {
   }
 
   if (status === 400 || status === 422) {
-    return new ApiError({
+    const serverCode = payload?.error?.code || (payload?.detail && typeof payload.detail === 'object' ? payload.detail.code : null);
+    const err = new ApiError({
       status,
-      code: status === 422 ? 'VALIDATION_ERROR' : 'BAD_REQUEST',
+      code: serverCode || (status === 422 ? 'VALIDATION_ERROR' : 'BAD_REQUEST'),
       message: extractValidationMessage(payload),
       details
     });
+    const dist =
+      payload?.detail?.distance_meters ??
+      (Array.isArray(details) ? details.find((d) => d?.field === 'distance_meters')?.actual : undefined);
+    if (Number.isFinite(Number(dist))) {
+      err.distance_meters = Number(dist);
+    }
+    return err;
   }
 
   if (status === 403) {

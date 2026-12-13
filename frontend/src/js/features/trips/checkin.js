@@ -14,6 +14,10 @@ import {
   getMockLocation,
   clearMockLocation
 } from '../../native/geolocation.js';
+import {
+  setButtonLoading,
+  showToast as showGlobalToast
+} from '../../components/ui-state.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -198,9 +202,8 @@ function initCheckinFeature() {
       if (btn && !state.user_checked_in) {
         btn.addEventListener('click', async () => {
           if (btn.disabled) return;
-          btn.disabled = true;
           btn.classList.add('is-loading');
-          btn.textContent = 'Đang xác định vị trí GPS...';
+          setButtonLoading(btn, true, 'Đang xác định vị trí GPS...');
 
           try {
             const pos = await getCurrentPosition({ enableHighAccuracy: true, timeout: 10000 });
@@ -209,6 +212,7 @@ function initCheckinFeature() {
               totalMembers: latestTotal
             });
 
+            setButtonLoading(btn, false);
             btn.classList.remove('is-loading');
             btn.classList.add('is-checked-in');
             btn.textContent = 'Đã Check-in ✓';
@@ -226,6 +230,7 @@ function initCheckinFeature() {
               'success'
             );
           } catch (err) {
+            setButtonLoading(btn, false);
             btn.classList.remove('is-loading');
             if (err?.status === 409 || err?.code === 'ALREADY_CHECKED_IN') {
               btn.classList.add('is-checked-in');
@@ -236,7 +241,11 @@ function initCheckinFeature() {
               btn.disabled = false;
               btn.textContent = 'Check-in GPS';
             }
-            showToast(`⚠️ ${err?.message || 'Không thể Check-in GPS lúc này.'}`, 'error');
+            const errMsg = err?.message || 'Không thể Check-in GPS lúc này.';
+            showToast(`⚠️ ${errMsg}`, 'error');
+            if (err?.code === 'GPS_PERMISSION_DENIED') {
+              showGlobalToast(errMsg, 'warning', 4000);
+            }
           }
         });
       }

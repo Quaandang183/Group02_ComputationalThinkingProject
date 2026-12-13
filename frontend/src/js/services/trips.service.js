@@ -197,15 +197,273 @@ function hydrateMockDraftFromPayload(payload) {
   return draft;
 }
 
+const DEFAULT_BUDGET_CATEGORIES = [
+  { key: 'accommodation', label: 'Lưu trú', ratio: 0.35 },
+  { key: 'transport', label: 'Di chuyển', ratio: 0.12 },
+  { key: 'food', label: 'Ăn uống', ratio: 0.25 },
+  { key: 'tickets', label: 'Vé tham quan', ratio: 0.1 },
+  { key: 'shopping_cafe', label: 'Hoạt động / cà phê', ratio: 0.1 },
+  { key: 'contingency', label: 'Dự phòng', ratio: 0.08 }
+];
+
+function mapItemCategoryToBudgetKey(category = '') {
+  const norm = normalizeSearch(category);
+  if (norm.includes('accommodation') || norm.includes('hotel') || norm.includes('homestay') || norm.includes('luu tru')) {
+    return 'accommodation';
+  }
+  if (norm.includes('transport') || norm.includes('di chuyen')) {
+    return 'transport';
+  }
+  if (norm.includes('food') || norm.includes('am thuc') || norm.includes('nha hang')) {
+    return 'food';
+  }
+  if (norm.includes('shopping') || norm.includes('cafe') || norm.includes('coffee') || norm.includes('ca phe') || norm.includes('activities')) {
+    return 'shopping_cafe';
+  }
+  if (norm.includes('contingency') || norm.includes('du phong')) {
+    return 'contingency';
+  }
+  return 'tickets';
+}
+
+function sumItemCostsByBudgetKey(days = []) {
+  const totals = {
+    accommodation: 0,
+    transport: 0,
+    food: 0,
+    tickets: 0,
+    shopping_cafe: 0,
+    contingency: 0
+  };
+  for (const day of Array.isArray(days) ? days : []) {
+    for (const item of Array.isArray(day?.items) ? day.items : []) {
+      const key = mapItemCategoryToBudgetKey(item?.category);
+      const cost = Number(item?.estimated_cost);
+      if (Number.isFinite(cost) && cost > 0) {
+        totals[key] += cost;
+      }
+    }
+  }
+  return totals;
+}
+
+function normalizeTripData(rawTrip) {
+  if (!rawTrip || typeof rawTrip !== 'object') return rawTrip;
+  const trip = deepClone(rawTrip);
+  trip.trip_id = trip.trip_id || trip.id || MOCK_APPLIED_TRIP_ACTIVE.trip_id;
+  trip.status = trip.status || 'ACTIVE';
+  trip.destination = trip.destination || 'Đà Lạt, Lâm Đồng';
+  trip.title = trip.title || `Khám phá ${trip.destination}`;
+  trip.cover_image_url = trip.cover_image_url || pickCoverImage(trip.destination);
+  trip.num_people = Math.max(1, parseInt(trip.num_people, 10) || 2);
+  trip.revision = Math.max(1, parseInt(trip.revision, 10) || 1);
+  trip.travel_style = Array.isArray(trip.travel_style) ? trip.travel_style : [];
+  trip.preferences = Array.isArray(trip.preferences) ? trip.preferences : [];
+  trip.notes = typeof trip.notes === 'string' ? trip.notes : '';
+  trip.checklist = Array.isArray(trip.checklist) ? trip.checklist : [];
+  trip.feasibility_warnings = Array.isArray(trip.feasibility_warnings) ? trip.feasibility_warnings : [];
+  trip.members = Array.isArray(trip.members) ? trip.members : [];
+  trip.days = (Array.isArray(trip.days) ? trip.days : []).map((day, dIdx) => ({
+    ...day,
+    day_number: Number(day?.day_number) || dIdx + 1,
+    date: day?.date || (trip.start_date ? addDaysIso(trip.start_date, dIdx) : ''),
+    theme: day?.theme || `Ngày ${dIdx + 1}`,
+    items: (Array.isArray(day?.items) ? day.items : []).map((item, iIdx) => ({
+      ...item,
+      item_id: item?.item_id || `item_d${dIdx + 1}_${String(iIdx + 1).padStart(2, '0')}`,
+      place_id: item?.place_id || `plc_d${dIdx + 1}_${iIdx + 1}`,
+      place_name: item?.place_name || 'Địa điểm tham quan',
+      category: item?.category || 'tickets',
+      estimated_cost: Number.isFinite(Number(item?.estimated_cost)) ? Number(item.estimated_cost) : 0,
+      image_url: item?.image_url || pickCoverImage(trip.destination)
+    }))
+  }));
+
+  const rawTotalBudgetCandidate = trip.budget_summary?.total_budget ?? trip.total_budget ?? trip.budget;
+  const hasExplicitTotalBudget =
+    rawTotalBudgetCandidate !== undefined &&
+    rawTotalBudgetCandidate !== null &&
+    rawTotalBudgetCandidate !== '' &&
+    Number.isFinite(Number(rawTotalBudgetCandidate));
+  const fallbackTotalBudget = hasExplicitTotalBudget
+    ? Math.max(0, Math.round(Number(rawTotalBudgetCandidate)))
+    : 6000000;
+
+  const existingCats = Array.isArray(trip.budget_summary?.categories) ? trip.budget_summary.categories : [];
+  const existingByKey = new Map();
+  existingCats.forEach((c) => {
+    if (!c || !c.key) return;
+    const normKey = c.key === 'activities' ? 'shopping_cafe' : c.key;
+    existingByKey.set(normKey, c);
+  });
+  const itemCosts = sumItemCostsByBudgetKey(trip.days);
+
+  const categories = DEFAULT_BUDGET_CATEGORIES.map((def) => {
+    const found = existingByKey.get(def.key);
+    const hasFoundAlloc =
+      found?.allocated !== undefined && found?.allocated !== null && Number.isFinite(Number(found.allocated));
+    const hasFoundEst =
+      found?.estimated !== undefined && found?.estimated !== null && Number.isFinite(Number(found.estimated));
+    const allocated = hasFoundAlloc
+      ? Math.max(0, Math.round(Number(found.allocated)))
+      : fallbackTotalBudget > 0
+        ? Math.round((fallbackTotalBudget * def.ratio) / 10000) * 10000
+        : 0;
+    const estimated = hasFoundEst
+      ? Math.max(0, Math.round(Number(found.estimated)))
+      : Math.max(0, Math.round(itemCosts[def.key] || 0));
+    return {
+      key: def.key,
+      label: found?.label || def.label,
+      allocated,
+      estimated,
+      percentage: Number.isFinite(Number(found?.percentage)) ? Math.max(0, Number(found.percentage)) : 0
+    };
+  });
+
+  const sumEstimatedCats = categories.reduce((acc, c) => acc + c.estimated, 0);
+  const rawTotalEst = trip.budget_summary?.total_estimated;
+  const totalEstimated =
+    rawTotalEst !== undefined && rawTotalEst !== null && Number.isFinite(Number(rawTotalEst))
+      ? Math.max(0, Math.round(Number(rawTotalEst)))
+      : sumEstimatedCats;
+
+  // Chuẩn hóa tỷ lệ % an toàn (không bao giờ NaN khi totalEstimated = 0)
+  if (sumEstimatedCats > 0) {
+    let pctAcc = 0;
+    categories.forEach((cat, idx) => {
+      if (idx === categories.length - 1) {
+        cat.percentage = Math.max(0, 100 - pctAcc);
+      } else {
+        cat.percentage = Math.round((cat.estimated / sumEstimatedCats) * 100);
+        pctAcc += cat.percentage;
+      }
+    });
+  } else {
+    categories.forEach((cat) => {
+      cat.percentage = 0;
+    });
+  }
+
+  trip.budget_summary = {
+    currency: trip.budget_summary?.currency || 'VND',
+    total_budget: fallbackTotalBudget,
+    total_estimated: totalEstimated,
+    remaining_budget: fallbackTotalBudget - totalEstimated,
+    per_person_estimated: trip.num_people > 0 ? Math.round(totalEstimated / trip.num_people) : 0,
+    categories
+  };
+
+  return trip;
+}
+
+function recalculateTripBudget(updatedTrip, previousTrip = null) {
+  const normalized = normalizeTripData(updatedTrip);
+  const prevDays = Array.isArray(previousTrip?.days) ? previousTrip.days : null;
+
+  if (prevDays) {
+    const prevByCat = sumItemCostsByBudgetKey(prevDays);
+    const nextByCat = sumItemCostsByBudgetKey(normalized.days);
+
+    let totalEst = 0;
+    normalized.budget_summary.categories = normalized.budget_summary.categories.map((cat) => {
+      const delta = (nextByCat[cat.key] || 0) - (prevByCat[cat.key] || 0);
+      const nextEst = Math.max(0, Math.round((Number(cat.estimated) || 0) + delta));
+      totalEst += nextEst;
+      return {
+        ...cat,
+        estimated: nextEst
+      };
+    });
+
+    let pctAcc = 0;
+    normalized.budget_summary.categories = normalized.budget_summary.categories.map((cat, idx, arr) => {
+      if (idx === arr.length - 1) {
+        return { ...cat, percentage: Math.max(0, 100 - pctAcc) };
+      }
+      const pct = totalEst > 0 ? Math.round((cat.estimated / totalEst) * 100) : cat.percentage;
+      pctAcc += pct;
+      return { ...cat, percentage: pct };
+    });
+
+    normalized.budget_summary.total_estimated = totalEst;
+    normalized.budget_summary.remaining_budget = normalized.budget_summary.total_budget - totalEst;
+    normalized.budget_summary.per_person_estimated = Math.round(totalEst / normalized.num_people);
+  }
+
+  return normalized;
+}
+
+function sanitizeManualEditDays(updatedDays = []) {
+  return updatedDays.map((day, dIdx) => ({
+    day_number: Number(day?.day_number) || dIdx + 1,
+    items: (Array.isArray(day?.items) ? day.items : []).map((it) => {
+      const payloadItem = {
+        place_id: String(it?.place_id || '').trim(),
+        start_time: String(it?.start_time || '09:00').trim().slice(0, 5),
+        end_time: String(it?.end_time || '11:00').trim().slice(0, 5),
+        ai_reason: String(it?.ai_reason || it?.cultural_note || 'Điểm đến do người dùng chọn.').trim().slice(0, 500) || 'Điểm đến do người dùng chọn.'
+      };
+      if (it?.item_id && String(it.item_id).trim()) {
+        payloadItem.item_id = String(it.item_id).trim();
+      }
+      return payloadItem;
+    })
+  }));
+}
+
+function buildHistorySummaryFromTrip(trip) {
+  const normalized = normalizeTripData(trip);
+  const placesCount = (normalized.days || []).reduce((acc, d) => acc + (Array.isArray(d?.items) ? d.items.length : 0), 0);
+  return {
+    trip_id: normalized.trip_id,
+    status: normalized.status,
+    title: normalized.title,
+    destination: normalized.destination,
+    cover_image_url: normalized.cover_image_url,
+    start_date: normalized.start_date,
+    end_date: normalized.end_date,
+    num_people: normalized.num_people,
+    match_score: normalized.match_score ?? null,
+    total_budget: normalized.budget_summary?.total_budget || 0,
+    total_estimated: normalized.budget_summary?.total_estimated || 0,
+    days_count: normalized.days?.length || 1,
+    places_count: placesCount || undefined,
+    applied_at: normalized.applied_at || null
+  };
+}
+
 function simulateDelay(ms = 1200) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export const tripsService = {
+  normalizeTrip(tripData) {
+    return normalizeTripData(tripData);
+  },
+
+  recalculateTripBudget(updatedTrip, previousTrip = null) {
+    return recalculateTripBudget(updatedTrip, previousTrip);
+  },
+
+  syncTripIntoHistory(tripData) {
+    if (!tripData || !tripData.trip_id) return;
+    const summary = buildHistorySummaryFromTrip(tripData);
+    const history = this.getTripsHistory();
+    const idx = history.findIndex((t) => t.trip_id === summary.trip_id);
+    if (idx >= 0) {
+      history[idx] = { ...history[idx], ...summary };
+    } else {
+      history.unshift(summary);
+    }
+    this.saveTripsHistory(history);
+  },
+
   saveDraftTrip(tripData) {
-    safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CURRENT_DRAFT, tripData);
-    safeWriteJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, TRIP_STORAGE_KEYS.CURRENT_DRAFT, tripData);
-    return tripData;
+    const normalized = tripData ? normalizeTripData(tripData) : tripData;
+    safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CURRENT_DRAFT, normalized);
+    safeWriteJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, TRIP_STORAGE_KEYS.CURRENT_DRAFT, normalized);
+    return normalized;
   },
 
   getCurrentDraftTrip() {
@@ -221,9 +479,17 @@ export const tripsService = {
   },
 
   saveActiveTrip(tripData) {
-    safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP, tripData);
-    safeWriteJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP, tripData);
-    return tripData;
+    const normalized = tripData ? normalizeTripData(tripData) : tripData;
+    if (normalized && typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem('tripwise_trips_empty');
+      } catch {
+        // Ignore storage error
+      }
+    }
+    safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP, normalized);
+    safeWriteJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP, normalized);
+    return normalized;
   },
 
   getActiveTrip() {
@@ -273,6 +539,7 @@ export const tripsService = {
       end_date: payload.end_date,
       budget: Math.round(Number(payload.budget)),
       num_people: parseInt(payload.num_people, 10),
+      ...(payload.title && String(payload.title).trim() ? { title: String(payload.title).trim() } : {}),
       travel_style: Array.isArray(payload.travel_style) ? payload.travel_style : [],
       preferences: Array.isArray(payload.preferences) ? payload.preferences : [],
       notes: String(payload.notes || '').trim()
@@ -291,14 +558,15 @@ export const tripsService = {
         budget_per_person: payload.budget_per_person
       });
     } else {
-      tripDraft = await apiRequest('/api/v1/trips/generate', {
+      const remote = await apiRequest('/api/v1/trips/generate', {
         method: 'POST',
         body: contractPayload,
         timeoutMs: AI_TIMEOUT_MS
       });
+      tripDraft = normalizeTripData(remote);
     }
 
-    this.saveDraftTrip(tripDraft);
+    tripDraft = this.saveDraftTrip(tripDraft);
 
     // Đồng bộ thêm key cũ cho proposal.html nếu cần
     safeWriteJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, TRIP_STORAGE_KEYS.LEGACY_ACTIVE_PLAN, {
@@ -369,14 +637,15 @@ export const tripsService = {
       }
       updatedDraft.last_feedback = body;
     } else {
-      updatedDraft = await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/replan-feedback`, {
+      const remoteReplan = await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/replan-feedback`, {
         method: 'POST',
         body,
         timeoutMs: AI_TIMEOUT_MS
       });
+      updatedDraft = normalizeTripData(remoteReplan);
     }
 
-    this.saveDraftTrip(updatedDraft);
+    updatedDraft = this.saveDraftTrip(updatedDraft);
     return updatedDraft;
   },
 
@@ -388,37 +657,37 @@ export const tripsService = {
     if (isMockApiEnabled()) {
       await simulateDelay(450);
       const current = this.getCurrentDraftTrip() || deepClone(MOCK_APPLIED_TRIP_ACTIVE);
-      activeTrip = {
+      const currentUser = getCurrentUser();
+      const ownerMember = currentUser
+        ? {
+            user_id: currentUser.user_id || currentUser.id || 'usr_01JTRIPWISE001',
+            full_name: currentUser.full_name || currentUser.name || 'Linh Nguyễn',
+            avatar_url: currentUser.avatar_url || '../../images/avatars/avatar.png',
+            role: 'OWNER'
+          }
+        : null;
+      const baseMembers = Array.isArray(current.members) && current.members.length > 0
+        ? current.members
+        : ownerMember
+          ? [ownerMember]
+          : [];
+      activeTrip = normalizeTripData({
         ...current,
         trip_id: tripId || current.trip_id,
         status: 'ACTIVE',
+        members: baseMembers,
         applied_at: new Date().toISOString()
-      };
+      });
     } else {
-      activeTrip = await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/apply`, {
+      const remoteApplied = await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/apply`, {
         method: 'POST',
         body: {}
       });
+      activeTrip = normalizeTripData(remoteApplied);
     }
 
-    this.saveActiveTrip(activeTrip);
-    const history = this.getTripsHistory().filter((t) => t.trip_id !== activeTrip.trip_id);
-    history.unshift({
-      trip_id: activeTrip.trip_id,
-      status: activeTrip.status,
-      title: activeTrip.title,
-      destination: activeTrip.destination,
-      cover_image_url: activeTrip.cover_image_url,
-      start_date: activeTrip.start_date,
-      end_date: activeTrip.end_date,
-      num_people: activeTrip.num_people,
-      match_score: activeTrip.match_score,
-      total_budget: activeTrip.budget_summary?.total_budget || 0,
-      total_estimated: activeTrip.budget_summary?.total_estimated || 0,
-      days_count: activeTrip.days?.length || 1,
-      applied_at: activeTrip.applied_at
-    });
-    this.saveTripsHistory(history);
+    activeTrip = this.saveActiveTrip(activeTrip);
+    this.syncTripIntoHistory(activeTrip);
     return activeTrip;
   },
 
@@ -433,7 +702,7 @@ export const tripsService = {
     }
 
     if (!isMockApiEnabled() && tripId) {
-      const remoteTrip = await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}`, { method: 'GET' });
+      const remoteTrip = normalizeTripData(await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}`, { method: 'GET' }));
       if (remoteTrip?.status === 'DRAFT') {
         this.saveDraftTrip(remoteTrip);
       }
@@ -455,17 +724,46 @@ export const tripsService = {
    * Ưu tiên: getActiveTrip() khớp tripId -> GET /api/v1/trips/{trip_id} (nếu Real API) -> getActiveTrip() -> fallback MOCK_APPLIED_TRIP_ACTIVE
    */
   async getActiveTripOrById(tripId = '') {
+    const isExplicitlyEmpty = (() => {
+      try {
+        if (typeof localStorage === 'undefined') return false;
+        const flag = localStorage.getItem('tripwise_trips_empty');
+        const rawActive = localStorage.getItem(TRIP_STORAGE_KEYS.ACTIVE_TRIP);
+        return flag === 'true' || rawActive === 'null' || rawActive === '{}';
+      } catch {
+        return false;
+      }
+    })();
+
     const active = this.getActiveTrip();
-    if (active && (!tripId || active.trip_id === tripId)) {
+    if (active && Object.keys(active).length > 0 && (!tripId || active.trip_id === tripId)) {
       return { trip: active, isDemoFallback: false };
     }
 
-    if (!isMockApiEnabled() && tripId) {
-      const remoteTrip = await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}`, { method: 'GET' });
-      if (remoteTrip?.status === 'ACTIVE') {
-        this.saveActiveTrip(remoteTrip);
+    if (!isMockApiEnabled()) {
+      if (tripId) {
+        const remoteTrip = normalizeTripData(await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}`, { method: 'GET' }));
+        if (remoteTrip?.status === 'ACTIVE') {
+          this.saveActiveTrip(remoteTrip);
+        }
+        return { trip: remoteTrip, isDemoFallback: false };
       }
-      return { trip: remoteTrip, isDemoFallback: false };
+      const listRes = await apiRequest('/api/v1/trips', { method: 'GET' });
+      const items = Array.isArray(listRes?.items) ? listRes.items : Array.isArray(listRes) ? listRes : [];
+      if (items.length === 0) {
+        return { trip: null, isDemoFallback: false };
+      }
+      const firstTripId = items[0]?.trip_id || items[0]?.id;
+      if (firstTripId) {
+        const detail = normalizeTripData(await apiRequest(`/api/v1/trips/${encodeURIComponent(firstTripId)}`, { method: 'GET' }));
+        this.saveActiveTrip(detail);
+        return { trip: detail, isDemoFallback: false };
+      }
+      return { trip: null, isDemoFallback: false };
+    }
+
+    if (isExplicitlyEmpty && !tripId) {
+      return { trip: null, isDemoFallback: false };
     }
 
     const draft = this.getCurrentDraftTrip();
@@ -494,7 +792,7 @@ export const tripsService = {
       }
     }
 
-    if (active) {
+    if (active && Object.keys(active).length > 0) {
       return { trip: active, isDemoFallback: false };
     }
 
@@ -590,15 +888,23 @@ export const tripsService = {
       if (res?.checked_in) {
         const store = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS) || {};
         const user = getCurrentUser();
-        const userKey = user?.user_id || user?.email || 'usr_01JTRIPWISE001';
+        const userKey = user?.user_id || user?.id || user?.email || 'usr_01JTRIPWISE001';
+        const finalCount = res.checked_in_count || currentState.checked_in_count + 1;
+        const finalTotal = res.total_members || totalMembers;
         store[`${tripId}::${itemId}::${userKey}`] = {
           user_checked_in: true,
-          checked_in_count: res.checked_in_count || currentState.checked_in_count + 1,
-          total_members: res.total_members || totalMembers,
+          checked_in_count: finalCount,
+          total_members: finalTotal,
           checked_in_at: res.checked_in_at || new Date().toISOString(),
           distance_meters: res.distance_meters
         };
         safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS, store);
+        this.syncItemCheckinOnActiveTrip(tripId, itemId, {
+          user_checked_in: true,
+          checked_in_count: finalCount,
+          total_members: finalTotal,
+          checked_in_at: res.checked_in_at || new Date().toISOString()
+        });
       }
       return res;
     }
@@ -656,7 +962,7 @@ export const tripsService = {
 
     const store = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS) || {};
     const user = getCurrentUser();
-    const userKey = user?.user_id || user?.email || 'usr_01JTRIPWISE001';
+    const userKey = user?.user_id || user?.id || user?.email || 'usr_01JTRIPWISE001';
     store[`${tripId}::${itemId}::${userKey}`] = {
       user_checked_in: true,
       checked_in_count: newCount,
@@ -665,6 +971,12 @@ export const tripsService = {
       distance_meters: distanceMeters
     };
     safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS, store);
+    this.syncItemCheckinOnActiveTrip(tripId, itemId, {
+      user_checked_in: true,
+      checked_in_count: newCount,
+      total_members: totalMembers,
+      checked_in_at: checkedInAt
+    });
 
     return {
       trip_id: tripId,
@@ -679,6 +991,29 @@ export const tripsService = {
       schedule_adjusted: false,
       updated_items: []
     };
+  },
+
+  syncItemCheckinOnActiveTrip(tripId, itemId, state = {}) {
+    const active = this.getActiveTrip();
+    if (!active || (tripId && active.trip_id !== tripId)) return;
+    let mutated = false;
+    for (const day of active.days || []) {
+      for (const item of day.items || []) {
+        if (item.item_id === itemId || item.place_id === itemId) {
+          item.user_checked_in = Boolean(state.user_checked_in);
+          if (Number.isFinite(Number(state.checked_in_count))) item.checked_in_count = Number(state.checked_in_count);
+          if (Number.isFinite(Number(state.total_members))) item.total_members = Number(state.total_members);
+          if (state.checked_in_at) item.checked_in_at = state.checked_in_at;
+          item.status = 'IN_PROGRESS';
+          mutated = true;
+          break;
+        }
+      }
+      if (mutated) break;
+    }
+    if (mutated) {
+      this.saveActiveTrip(active);
+    }
   },
 
   /**
@@ -699,22 +1034,26 @@ export const tripsService = {
     if (!isMockApiEnabled()) {
       const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/manual-edit`, {
         method: 'PUT',
-        body: { days: updatedDays }
+        body: { days: sanitizeManualEditDays(updatedDays) }
       });
       if (res?.updated_trip) {
-        if (res.updated_trip.status === 'DRAFT') {
-          this.saveDraftTrip(res.updated_trip);
+        const normalized = normalizeTripData(res.updated_trip);
+        res.updated_trip = normalized;
+        if (normalized.status === 'DRAFT') {
+          this.saveDraftTrip(normalized);
         } else {
-          this.saveActiveTrip(res.updated_trip);
+          this.saveActiveTrip(normalized);
+          this.syncTripIntoHistory(normalized);
         }
       }
       return res;
     }
 
-    const updatedTrip = deepClone(active);
+    let updatedTrip = deepClone(active);
     updatedTrip.trip_id = resolvedTripId;
     updatedTrip.days = deepClone(updatedDays);
     updatedTrip.updated_at = new Date().toISOString();
+    updatedTrip = recalculateTripBudget(updatedTrip, active);
 
     // Kiểm tra cảnh báo khả thi đơn giản trên khung giờ vừa chỉnh
     const warnings = [];
@@ -740,10 +1079,11 @@ export const tripsService = {
     }
 
     if (updatedTrip.status === 'DRAFT') {
-      this.saveDraftTrip(updatedTrip);
+      updatedTrip = this.saveDraftTrip(updatedTrip);
     } else {
       updatedTrip.status = 'ACTIVE';
-      this.saveActiveTrip(updatedTrip);
+      updatedTrip = this.saveActiveTrip(updatedTrip);
+      this.syncTripIntoHistory(updatedTrip);
     }
 
     return {
@@ -810,10 +1150,43 @@ export const tripsService = {
       throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Không tìm thấy ngày tương ứng trong lịch trình.' });
     }
 
+    targetDay.items = Array.isArray(targetDay.items) ? targetDay.items : [];
+
+    // Tính khung giờ nối tiếp hợp lệ (không chồng lấn theo DraftDay validator của FastAPI)
+    const parseMins = (hhmm) => {
+      const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const fmtMins = (total) => {
+      const clamped = Math.max(0, Math.min(23 * 60 + 55, total));
+      const h = String(Math.floor(clamped / 60)).padStart(2, '0');
+      const m = String(clamped % 60).padStart(2, '0');
+      return `${h}:${m}`;
+    };
+
+    let nextStart = '16:30';
+    let nextEnd = '18:00';
+    if (!replaceItemId && targetDay.items.length > 0) {
+      const lastItem = targetDay.items[targetDay.items.length - 1];
+      const lastEndMins = parseMins(lastItem?.end_time);
+      if (lastEndMins !== null && lastEndMins >= 16 * 60 + 15) {
+        const startMins = Math.min(22 * 60 + 30, lastEndMins + 15);
+        const endMins = Math.min(23 * 60 + 45, startMins + 90);
+        if (endMins > startMins) {
+          nextStart = fmtMins(startMins);
+          nextEnd = fmtMins(endMins);
+        }
+      }
+    }
+
     const newItemData = {
-      item_id: replaceItemId || `item_d${targetDay.day_number}_${Date.now().toString().slice(-4)}`,
-      start_time: '16:30',
-      end_time: '18:00',
+      ...(replaceItemId
+        ? { item_id: replaceItemId }
+        : isMockApiEnabled()
+          ? { item_id: `item_d${targetDay.day_number}_${Date.now().toString().slice(-4)}` }
+          : {}),
+      start_time: nextStart,
+      end_time: nextEnd,
       place_id: place.place_id || `plc_${Date.now()}`,
       place_name: place.place_name || 'Địa điểm mới',
       category: place.category || 'culture',
@@ -826,8 +1199,6 @@ export const tripsService = {
       latitude: Number(place.latitude) || 11.9404,
       longitude: Number(place.longitude) || 108.4583
     };
-
-    targetDay.items = Array.isArray(targetDay.items) ? targetDay.items : [];
 
     if (replaceItemId) {
       const idx = targetDay.items.findIndex((it) => it.item_id === replaceItemId);

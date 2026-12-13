@@ -1,9 +1,14 @@
 /**
  * // Đường dẫn: frontend/src/js/features/trips/home.js
- * TripWise - Home Screen Active Trip Sync & Suggested Destination Routing (src/screens/trip/home.html)
+ * TripWise - Home Screen Active Trip Sync, Empty State, Search/Filter & Destination Routing
  */
 
 import { tripsService } from '../../services/trips.service.js';
+import {
+  renderEmptyState,
+  showToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 function parseIsoDate(isoStr) {
   if (!isoStr) return null;
@@ -26,12 +31,23 @@ function formatRangeShort(startStr, endStr) {
   return `${sd}/${sm} - ${ed}/${em}/${e.getFullYear()}`;
 }
 
+function normalizeQuery(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+}
+
 function initHomeTrips() {
-  // 1. Đồng bộ thẻ Chuyến đi sắp tới / Đang áp dụng (ACTIVE)
+  initGlobalNetworkAndKeyboardGuard();
+
+  // 1. Đồng bộ thẻ Chuyến đi sắp tới / Đang áp dụng (ACTIVE) hoặc hiển thị Empty State khi chưa có chuyến đi
   const activeTrip = tripsService.getActiveTrip();
   const upcomingCard = document.querySelector('.upcoming-trip-card');
 
-  if (activeTrip && upcomingCard) {
+  if (activeTrip && activeTrip.trip_id && upcomingCard) {
     const tid = encodeURIComponent(activeTrip.trip_id || '');
     const itineraryUrl = `./itinerary.html${tid ? `?trip_id=${tid}` : ''}`;
     upcomingCard.href = itineraryUrl;
@@ -79,10 +95,30 @@ function initHomeTrips() {
         link.href = itineraryUrl;
       }
     });
+  } else if (upcomingCard && !activeTrip) {
+    // Hiển thị Empty State gọn đẹp kèm nút điều hướng tạo chuyến đi mới
+    const emptySlot = document.createElement('section');
+    emptySlot.id = 'homeUpcomingEmptyState';
+    emptySlot.setAttribute('aria-label', 'Chưa có chuyến đi sắp tới');
+    upcomingCard.replaceWith(emptySlot);
+
+    renderEmptyState(emptySlot, {
+      title: 'Chưa có chuyến đi sắp tới',
+      description: 'Hãy để TripWise AI thiết kế lịch trình cá nhân hóa cho hành trình tiếp theo của bạn.',
+      icon: 'compass',
+      actionLabel: 'Tạo chuyến đi mới',
+      onAction: () => {
+        window.location.href = './plan.html';
+      },
+      compact: true
+    });
   }
 
   // 2. Gắn điều hướng các thẻ điểm đến gợi ý -> ./plan.html?destination=...
-  document.querySelectorAll('.destination-article-card').forEach((card) => {
+  const destTrack = document.querySelector('.destinations-scroll-track');
+  const destCards = Array.from(document.querySelectorAll('.destination-article-card'));
+
+  destCards.forEach((card) => {
     const destTitle = card.querySelector('.dest-card-h3')?.textContent?.trim();
     if (!destTitle) return;
     const planUrl = `./plan.html?destination=${encodeURIComponent(destTitle)}`;
@@ -99,6 +135,82 @@ function initHomeTrips() {
       window.location.href = planUrl;
     });
   });
+
+  // 3. Kích hoạt thanh tìm kiếm & nút bộ lọc trên Trang chủ (loại bỏ nút chết)
+  const searchInput = document.querySelector('.search-pill-input input');
+  const filterBtn = document.querySelector('.btn-search-filter');
+  let searchEmptySlot = null;
+
+  const filterHomeDestinations = (rawQuery) => {
+    const q = normalizeQuery(rawQuery);
+    let visibleCount = 0;
+
+    destCards.forEach((card) => {
+      const text = normalizeQuery(card.textContent);
+      const matched = !q || text.includes(q);
+      card.style.display = matched ? '' : 'none';
+      if (matched) visibleCount += 1;
+    });
+
+    if (destTrack) {
+      if (visibleCount === 0 && q) {
+        if (!searchEmptySlot) {
+          searchEmptySlot = document.createElement('div');
+          searchEmptySlot.id = 'homeSearchEmptyState';
+          searchEmptySlot.style.width = '100%';
+          destTrack.parentNode?.insertBefore(searchEmptySlot, destTrack.nextSibling);
+        }
+        destTrack.style.display = 'none';
+        searchEmptySlot.style.display = 'block';
+        renderEmptyState(searchEmptySlot, {
+          title: `Không tìm thấy "${rawQuery.trim()}"`,
+          description: 'Bạn có thể để TripWise AI lập kế hoạch trực tiếp cho điểm đến này.',
+          icon: 'search',
+          actionLabel: `Lập kế hoạch tới ${rawQuery.trim()}`,
+          onAction: () => {
+            window.location.href = `./plan.html?destination=${encodeURIComponent(rawQuery.trim())}`;
+          },
+          secondaryLabel: 'Xóa tìm kiếm',
+          onSecondaryAction: () => {
+            if (searchInput) {
+              searchInput.value = '';
+              filterHomeDestinations('');
+              searchInput.focus();
+            }
+          },
+          compact: true
+        });
+      } else {
+        destTrack.style.display = '';
+        if (searchEmptySlot) searchEmptySlot.style.display = 'none';
+      }
+    }
+  };
+
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      filterHomeDestinations(searchInput.value);
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const val = searchInput.value.trim();
+        if (val) {
+          window.location.href = `./plan.html?destination=${encodeURIComponent(val)}`;
+        } else {
+          showToast('Nhập tên tỉnh/thành phố bạn muốn khám phá nhé!', 'info', 2200);
+        }
+      }
+    });
+  }
+
+  if (filterBtn) {
+    filterBtn.addEventListener('click', () => {
+      const q = searchInput?.value?.trim() || '';
+      const qs = q ? `?query=${encodeURIComponent(q)}` : '';
+      window.location.href = `./suggestion.html${qs}`;
+    });
+  }
 }
 
 if (document.readyState === 'loading') {

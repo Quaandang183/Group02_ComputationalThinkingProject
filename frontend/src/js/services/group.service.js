@@ -44,6 +44,17 @@ function buildWebJoinUrl(inviteCode) {
   return `https://tripwise.app/join/${code}`;
 }
 
+function buildOwnerMemberFromUser(user) {
+  if (!user || typeof user !== 'object') return null;
+  return {
+    user_id: user.user_id || user.id || 'usr_01JTRIPWISE001',
+    full_name: user.full_name || user.name || 'Linh Nguyễn',
+    avatar_url: user.avatar_url || '../../images/avatars/avatar.png',
+    role: 'OWNER',
+    joined_at: user.created_at || new Date().toISOString()
+  };
+}
+
 function ensureMockGroupRecord(tripId) {
   const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
   const resolvedTripId = tripId || activeTrip.trip_id || MOCK_GROUP_INVITE.trip_id;
@@ -54,6 +65,14 @@ function ensureMockGroupRecord(tripId) {
     seeded.trip_id = resolvedTripId;
     seeded.invite_link = buildWebJoinUrl(seeded.invite_code);
     seeded.deep_link = `tripwise://join/${seeded.invite_code}`;
+
+    // Đồng bộ chủ nhóm (OWNER) với người dùng đang đăng nhập nếu có
+    const currentUser = getCurrentUser();
+    const ownerMember = buildOwnerMemberFromUser(currentUser);
+    if (ownerMember && Array.isArray(seeded.members) && seeded.members.length > 0) {
+      seeded.members[0] = { ...seeded.members[0], ...ownerMember, role: 'OWNER' };
+    }
+
     store[resolvedTripId] = seeded;
     writeGroupStore(store);
   } else {
@@ -65,6 +84,40 @@ function ensureMockGroupRecord(tripId) {
 }
 
 export const groupService = {
+  /**
+   * Đồng bộ vai trò trưởng nhóm (OWNER) theo phiên người dùng vừa đăng ký / đăng nhập mới
+   */
+  syncOwnerFromUser(user) {
+    const ownerMember = buildOwnerMemberFromUser(user);
+    if (!ownerMember) return;
+
+    const store = readGroupStore();
+    const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+    const activeTripId = activeTrip?.trip_id || MOCK_GROUP_INVITE.trip_id;
+
+    // Đảm bảo trip đang active có record và cập nhật OWNER nếu là chủ mặc định (demo seed)
+    if (!store[activeTripId]) {
+      ensureMockGroupRecord(activeTripId);
+    }
+    const freshStore = readGroupStore();
+    Object.keys(freshStore).forEach((tid) => {
+      const rec = freshStore[tid];
+      if (!rec || !Array.isArray(rec.members) || rec.members.length === 0) return;
+      const ownerIdx = rec.members.findIndex((m) => m.role === 'OWNER');
+      if (ownerIdx >= 0) {
+        rec.members[ownerIdx] = { ...rec.members[ownerIdx], ...ownerMember, role: 'OWNER' };
+      } else {
+        rec.members.unshift(ownerMember);
+      }
+    });
+    writeGroupStore(freshStore);
+
+    if (activeTrip && freshStore[activeTripId]) {
+      const updatedActive = deepClone(activeTrip);
+      updatedActive.members = deepClone(freshStore[activeTripId].members);
+      tripsService.saveActiveTrip(updatedActive);
+    }
+  },
   /**
    * Tạo hoặc lấy thông tin lời mời nhóm (POST /api/v1/trips/{trip_id}/invite)
    */
@@ -175,7 +228,9 @@ export const groupService = {
       syncedTrip.trip_id = targetTripId;
       syncedTrip.status = 'ACTIVE';
       syncedTrip.num_people = Math.max(syncedTrip.num_people || 1, record.members.length);
+      syncedTrip.members = deepClone(record.members);
       tripsService.saveActiveTrip(syncedTrip);
+      tripsService.syncTripIntoHistory(syncedTrip);
 
       return {
         trip_id: targetTripId,
@@ -212,6 +267,18 @@ export const groupService = {
         members: res.members
       };
       writeGroupStore(store);
+
+      try {
+        const { trip } = await tripsService.getActiveTripOrById(res.trip_id);
+        if (trip) {
+          trip.members = deepClone(res.members);
+          trip.num_people = Math.max(trip.num_people || 1, res.members.length);
+          tripsService.saveActiveTrip(trip);
+          tripsService.syncTripIntoHistory(trip);
+        }
+      } catch {
+        // Ignore follow-up hydration error
+      }
     }
 
     return res;

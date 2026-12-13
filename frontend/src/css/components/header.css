@@ -10,7 +10,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 48px 16px 12px 16px;
+  padding: calc(15px + var(--safe-top)) 16px 15px 16px;
+  background: #ffffff;
+  border-bottom: 1.5px solid #e5e7eb;
 }
 
 .traveler-left {
@@ -38,6 +40,7 @@
 .greeting-block {
   display: flex;
   flex-direction: column;
+  justify-content: center;
 }
 
 .welcome-msg {
@@ -163,17 +166,17 @@
 
 .notification-dropdown-panel {
   position: absolute;
-  top: calc(96px + var(--safe-top));
+  top: calc(78px + var(--safe-top));
   right: 16px;
   left: auto;
   width: 320px;
   height: 320px;
   max-width: calc(100% - 32px);
   max-height: 320px;
-  background: rgba(249, 246, 240, 0.96);
+  background: #ffffff;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  border: 1px solid #e2eae0;
   border-radius: 24px;
   box-shadow: 0 18px 48px rgba(52, 64, 34, 0.16);
   z-index: 150;
@@ -420,16 +423,18 @@
 
 
 
-/* Traveler Header (khi có header trên trang Lịch trình & Trang chủ) */
+/* Traveler Header (khi có header trên trang Lịch trình, Chi phí & Trang chủ) */
 .traveler-header {
   position: relative !important;
   z-index: 50 !important;
   display: flex !important;
   justify-content: space-between !important;
   align-items: center !important;
-  padding: calc(48px + var(--safe-top)) 16px 6px 16px !important;
+  padding: calc(15px + var(--safe-top)) 16px 15px 16px !important;
   width: 100% !important;
   box-sizing: border-box !important;
+  background: #ffffff !important;
+  border-bottom: 1.5px solid #e5e7eb !important;
 }
 
 
@@ -439,7 +444,7 @@
   display: flex !important;
   justify-content: flex-end !important;
   align-items: center !important;
-  padding: calc(48px + var(--safe-top)) 16px 12px 16px !important;
+  padding: calc(16px + var(--safe-top)) 16px 12px 16px !important;
   width: 100% !important;
   box-sizing: border-box !important;
 }
@@ -465,10 +470,11 @@
   z-index: 900 !important;
   padding: 14px 12px !important;
   overflow-y: auto !important;
-  background: rgba(250, 248, 242, 0.97) !important;
-  backdrop-filter: blur(18px) !important;
-  -webkit-backdrop-filter: blur(18px) !important;
-  border: 1px solid rgba(209, 223, 208, 0.9) !important;
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid #e2eae0 !important;
 }
 
 .sn-header {
@@ -602,10 +608,10 @@
 }
 
 .sn-card.is-read {
-  background: #f1f0e9;
-  border: 1px solid #e2e3da;
-  border-left: 4px solid #c3c8be;
-  opacity: 0.86;
+  background: #f4f6f5;
+  border: 1px solid #e5e7eb;
+  border-left: 4px solid #cbd5e1;
+  opacity: 0.88;
 }
 
 .sn-card-head {

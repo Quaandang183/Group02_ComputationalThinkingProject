@@ -28,8 +28,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: calc(48px + var(--safe-top)) 16px 20px 16px;
-  /* 48px from top edge + Android safe-area */
+  padding: calc(16px + var(--safe-top)) 16px 20px 16px;
   box-sizing: border-box;
   overflow-y: auto;
   scrollbar-width: none;
@@ -49,19 +48,25 @@
 }
 
 .btn-edit-back {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: #FFFFFF;
   border: 1px solid #DFE6DB;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   color: #1E3F20;
   cursor: pointer;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
   transition: all 0.2s ease;
   text-decoration: none;
+}
+
+.btn-edit-back svg {
+  width: 20px;
+  height: 20px;
 }
 
 .btn-edit-back:hover {
@@ -617,7 +622,7 @@
 
 /* Header */
 .suggestion-header {
-  padding: calc(48px + var(--safe-top)) 20px 14px 20px;
+  padding: calc(16px + var(--safe-top)) 20px 14px 20px;
   display: flex;
   flex-direction: column;
   gap: 13px;
@@ -633,17 +638,23 @@
 .suggestion-btn-back {
   width: 40px;
   height: 40px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid #FFFFFF;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #DFE6DB;
   display: inline-flex;
   justify-content: center;
   align-items: center;
+  flex-shrink: 0;
   color: #1E3F20;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
   transition: all 0.2s ease;
   text-decoration: none;
+}
+
+.suggestion-btn-back svg {
+  width: 20px;
+  height: 20px;
 }
 
 .suggestion-btn-back:hover {

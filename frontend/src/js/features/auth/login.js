@@ -4,6 +4,11 @@
  */
 
 import { authService } from '../../services/auth.service.js';
+import {
+  setButtonLoading,
+  showToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 function createFeedbackBanner(form, beforeEl) {
   let banner = document.getElementById('authFeedbackBanner');
@@ -56,22 +61,30 @@ function hideBanner(banner) {
 }
 
 function setSubmitLoading(btn, isLoading, defaultLabel = 'Đăng nhập') {
-  if (!btn) return;
-  const labelSpan = btn.querySelector('span') || btn;
-  btn.disabled = isLoading;
-  btn.style.opacity = isLoading ? '0.72' : '';
-  btn.style.pointerEvents = isLoading ? 'none' : '';
-  labelSpan.textContent = isLoading ? 'Đang đăng nhập...' : defaultLabel;
+  setButtonLoading(btn, isLoading, isLoading ? 'Đang đăng nhập...' : defaultLabel);
 }
 
 function initLoginPage() {
+  initGlobalNetworkAndKeyboardGuard();
   const form = document.getElementById('loginForm');
   const identityInput = document.getElementById('login-identity');
   const pwdInput = document.getElementById('login-pwd');
   const toggleBtn = document.getElementById('btnToggleLoginPwd');
+  const forgotBtn = document.getElementById('btnForgotPassword');
   const submitBtn = document.getElementById('btnSubmitLogin');
 
   if (!form || !identityInput || !pwdInput || !submitBtn) return;
+
+  forgotBtn?.addEventListener('click', () => {
+    const emailVal = identityInput.value.trim();
+    showToast(
+      emailVal
+        ? `Hướng dẫn đặt lại mật khẩu sẽ được gửi tới "${emailVal}" nếu tài khoản tồn tại.`
+        : 'Vui lòng nhập email của bạn để nhận hướng dẫn đặt lại mật khẩu.',
+      'info',
+      3400
+    );
+  });
 
   const banner = createFeedbackBanner(form, submitBtn);
 

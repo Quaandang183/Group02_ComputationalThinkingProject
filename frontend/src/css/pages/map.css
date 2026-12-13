@@ -14,6 +14,7 @@
   max-width: 393px;
   height: 852px;
   max-height: 852px;
+  padding-top: calc(16px + var(--safe-top));
   position: relative;
   display: flex;
   flex-direction: column;

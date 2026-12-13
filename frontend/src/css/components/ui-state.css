@@ -1,0 +1,525 @@
+/* ==========================================================================
+   TIER 2: SHARED UI STATES COMPONENT (src/css/components/ui-state.css)
+   TripWise Glassmorphism Loading, Skeleton, Empty, Error/Retry, Toast,
+   Offline Banner & Mobile Keyboard Overlap Guard
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. LOADING / SKELETON STATES
+   -------------------------------------------------------------------------- */
+@keyframes twUiShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes twUiSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes twUiFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tw-ui-loading {
+  width: 100%;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 0;
+  box-sizing: border-box;
+  animation: twUiFadeUp 0.2s ease-out;
+}
+
+.tw-ui-loading-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--c-text-sub, #66745f);
+  padding: 4px 8px;
+  text-align: center;
+}
+
+.tw-ui-spinner-card {
+  width: 100%;
+  max-width: 100%;
+  background: var(--glass-white-88, rgba(255, 255, 255, 0.88));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(30, 63, 32, 0.08);
+  border-radius: 18px;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  box-shadow: var(--shadow-card, 0 4px 20px rgba(0, 0, 0, 0.04));
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.tw-spinner-ring {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid rgba(11, 132, 87, 0.16);
+  border-top-color: var(--c-emerald, #0b8457);
+  animation: twUiSpin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.tw-spinner-ring.is-sm {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+
+.tw-skeleton-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tw-skeleton-card {
+  width: 100%;
+  background: var(--glass-white-88, rgba(255, 255, 255, 0.88));
+  border: 1px solid rgba(30, 63, 32, 0.08);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: var(--shadow-card, 0 4px 20px rgba(0, 0, 0, 0.04));
+  box-sizing: border-box;
+}
+
+.tw-skeleton-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, #edf2e8 25%, #f7faf4 50%, #edf2e8 75%);
+  background-size: 200% 100%;
+  animation: twUiShimmer 1.35s ease-in-out infinite;
+}
+
+.tw-skeleton-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tw-skeleton-line {
+  height: 11px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #edf2e8 25%, #f7faf4 50%, #edf2e8 75%);
+  background-size: 200% 100%;
+  animation: twUiShimmer 1.35s ease-in-out infinite;
+}
+
+.tw-skeleton-line.w-40 { width: 40%; }
+.tw-skeleton-line.w-65 { width: 65%; }
+.tw-skeleton-line.w-85 { width: 85%; }
+.tw-skeleton-line.h-lg { height: 14px; }
+
+/* --------------------------------------------------------------------------
+   2. EMPTY STATE CARD
+   -------------------------------------------------------------------------- */
+.tw-ui-empty {
+  width: 100%;
+  max-width: 100%;
+  background: var(--glass-white-92, rgba(255, 255, 255, 0.92));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(30, 63, 32, 0.1);
+  border-radius: 20px;
+  padding: 24px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  box-shadow: var(--shadow-card, 0 4px 20px rgba(0, 0, 0, 0.04));
+  box-sizing: border-box;
+  animation: twUiFadeUp 0.22s ease-out;
+}
+
+.tw-ui-empty.is-compact {
+  padding: 18px 14px;
+  border-radius: 16px;
+  gap: 8px;
+}
+
+.tw-ui-state-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: #edf5ef;
+  color: var(--c-emerald, #0b8457);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tw-ui-empty.is-compact .tw-ui-state-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.tw-ui-state-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--c-forest-deep, #1e3f20);
+}
+
+.tw-ui-state-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--c-text-sub, #66745f);
+  max-width: 300px;
+}
+
+.tw-ui-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  width: 100%;
+}
+
+.tw-ui-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: none;
+  background: var(--c-emerald, #0b8457);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgba(11, 132, 87, 0.22);
+  cursor: pointer;
+}
+
+.tw-ui-btn-primary:hover {
+  background: var(--c-emerald-hover, #09724a);
+}
+
+.tw-ui-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--c-border-light, #dfe3d7);
+  background: #ffffff;
+  color: var(--c-forest-deep, #1e3f20);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+   3. ERROR & RETRY STATE CARD
+   -------------------------------------------------------------------------- */
+.tw-ui-error {
+  width: 100%;
+  max-width: 100%;
+  background: rgba(254, 245, 244, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(205, 121, 88, 0.38);
+  border-radius: 18px;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 9px;
+  box-shadow: 0 6px 18px rgba(180, 109, 77, 0.08);
+  box-sizing: border-box;
+  animation: twUiFadeUp 0.2s ease-out;
+}
+
+.tw-ui-error.is-compact {
+  padding: 14px;
+  border-radius: 14px;
+}
+
+.tw-ui-error-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: #fee2e2;
+  color: #b91c1c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tw-ui-error-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #991b1b;
+  line-height: 1.35;
+}
+
+.tw-ui-error-msg {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #7f1d1d;
+  max-width: 310px;
+  word-break: break-word;
+}
+
+.tw-ui-btn-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(185, 28, 28, 0.22);
+  background: #ffffff;
+  color: #991b1b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 2px;
+  box-shadow: 0 2px 8px rgba(185, 28, 28, 0.08);
+}
+
+.tw-ui-btn-retry:hover {
+  background: #fef2f2;
+}
+
+/* --------------------------------------------------------------------------
+   4. BUTTON LOADING STATE (Anti Double-Submit)
+   -------------------------------------------------------------------------- */
+.tw-btn-is-loading,
+button[aria-busy="true"],
+a[aria-busy="true"] {
+  opacity: 0.78 !important;
+  pointer-events: none !important;
+  cursor: wait !important;
+}
+
+.tw-btn-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  vertical-align: middle;
+  animation: twUiSpin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   5. GLOBAL OFFLINE BANNER (Compact & Non-Blocking)
+   -------------------------------------------------------------------------- */
+.tw-offline-banner {
+  position: fixed;
+  top: calc(10px + var(--safe-top, 0px));
+  left: 50%;
+  transform: translate(-50%, -18px);
+  width: min(368px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: rgba(30, 63, 32, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: 0 10px 26px rgba(16, 36, 18, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
+  box-sizing: border-box;
+}
+
+.tw-offline-banner.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.tw-offline-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28);
+  flex-shrink: 0;
+}
+
+.tw-offline-text {
+  flex: 1;
+  min-width: 0;
+  color: #ffffff;
+}
+
+/* --------------------------------------------------------------------------
+   6. GLOBAL TOAST NOTIFICATION STACK
+   -------------------------------------------------------------------------- */
+.tw-toast-container {
+  position: fixed;
+  left: 50%;
+  bottom: calc(88px + var(--safe-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.tw-toast {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: 0 10px 26px rgba(15, 34, 19, 0.18);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.tw-toast.is-show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.tw-toast.is-info {
+  background: rgba(30, 63, 32, 0.94);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.tw-toast.is-success {
+  background: rgba(11, 132, 87, 0.96);
+  color: #ffffff;
+  border: 1px solid rgba(167, 243, 208, 0.28);
+}
+
+.tw-toast.is-warning {
+  background: rgba(146, 64, 14, 0.95);
+  color: #fffbeb;
+  border: 1px solid rgba(253, 230, 138, 0.3);
+}
+
+.tw-toast.is-error {
+  background: rgba(153, 27, 27, 0.96);
+  color: #fef2f2;
+  border: 1px solid rgba(254, 202, 202, 0.3);
+}
+
+.tw-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tw-toast-msg {
+  flex: 1;
+  min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
+   7. MOBILE KEYBOARD OVERLAP PROTECTION
+   -------------------------------------------------------------------------- */
+body.tw-keyboard-open .plan-form-body,
+body.tw-keyboard-open .edit-plan-scroll-content,
+body.tw-keyboard-open .spending-scroll-content,
+body.tw-keyboard-open .auth-form-container,
+body.tw-keyboard-open .delete-main-content,
+body.tw-keyboard-open .home-scroll-content {
+  padding-bottom: 160px !important;
+}
+
+body.tw-keyboard-open .modal-dialog-box,
+body.tw-keyboard-open .tw-group-sheet {
+  margin-bottom: 120px;
+}
+
+/* Responsive tight screens (360px) */
+@media (max-width: 375px) {
+  .tw-ui-empty {
+    padding: 20px 14px;
+  }
+  .tw-ui-error {
+    padding: 15px 12px;
+  }
+  .tw-ui-btn-primary,
+  .tw-ui-btn-secondary,
+  .tw-ui-btn-retry {
+    font-size: 12.5px;
+    padding: 8px 14px;
+  }
+}

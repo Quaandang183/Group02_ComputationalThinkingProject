@@ -4,10 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as mockData from '../src/js/services/mock-data.js';
-import * as platformMod from '../src/js/native/platform.js';
-import * as geoMod from '../src/js/native/geolocation.js';
-import * as shareMod from '../src/js/native/share.js';
+import * as mockData from '../../src/js/services/mock-data.js';
+import * as platformMod from '../../src/js/native/platform.js';
+import * as geoMod from '../../src/js/native/geolocation.js';
+import * as shareMod from '../../src/js/native/share.js';
 
 const FRONTEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 

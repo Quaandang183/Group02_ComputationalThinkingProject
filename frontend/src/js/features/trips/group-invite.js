@@ -9,6 +9,7 @@ import { groupService } from '../../services/group.service.js';
 import { tripsService } from '../../services/trips.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
 import { shareContent } from '../../native/share.js';
+import { setButtonLoading } from '../../components/ui-state.js';
 
 const FALLBACK_AVATAR = '../../images/avatars/avatar.png';
 const QR_PLACEHOLDER_SRC =
@@ -369,7 +370,7 @@ function initGroupInviteFeature() {
       return;
     }
 
-    btnSubmitJoin.disabled = true;
+    setButtonLoading(btnSubmitJoin, true, 'Đang tham gia...');
     setFeedback(joinFeedbackEl, '');
 
     try {
@@ -389,14 +390,22 @@ function initGroupInviteFeature() {
     } catch (err) {
       setFeedback(joinFeedbackEl, err?.message || 'Không thể tham gia nhóm với mã này.', 'error');
     } finally {
-      btnSubmitJoin.disabled = false;
+      setButtonLoading(btnSubmitJoin, false);
     }
   });
 
-  // Initial render of inline member avatars on itinerary.html
+  // Initial render of inline member avatars on itinerary.html / budget.html
   const { tripId } = getActiveTripContext();
   const initialMembers = groupService.getTripMembers(tripId);
   renderMemberAvatarsBar(initialMembers);
+
+  // Sync member avatars immediately when user switches trips ("Chọn chuyến đi:")
+  document.addEventListener('tripwise:trip-updated', (e) => {
+    const nextTripId = e.detail?.trip?.trip_id || getActiveTripContext().tripId;
+    if (!nextTripId) return;
+    const nextMembers = groupService.getTripMembers(nextTripId);
+    renderMemberAvatarsBar(nextMembers);
+  });
 
   // Auto-detect ?join_code=... deep link on home.html / itinerary.html
   const params = new URLSearchParams(window.location.search);

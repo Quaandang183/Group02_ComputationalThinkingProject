@@ -6,6 +6,7 @@
 import { authService } from '../../services/auth.service.js';
 import { getCurrentUser, updateStoredUser } from '../../core/auth-storage.js';
 import '../../core/config.js';
+import { initGlobalNetworkAndKeyboardGuard, showToast } from '../../components/ui-state.js';
 
 function applyUserToDom(user) {
   if (!user || typeof user !== 'object') return;
@@ -58,7 +59,8 @@ function bindProfileActions() {
   // Đồng bộ lưu thay đổi hồ sơ cục bộ vào localStorage
   const editProfileForm = document.querySelector('#modalChangeProfile .profile-form-body');
   if (editProfileForm) {
-    editProfileForm.addEventListener('submit', () => {
+    editProfileForm.addEventListener('submit', (e) => {
+      e.preventDefault();
       const emailField = editProfileForm.querySelector('input[type="email"]');
       const nameField = editProfileForm.querySelector('input[type="text"]');
       const bioField = editProfileForm.querySelector('textarea');
@@ -68,6 +70,8 @@ function bindProfileActions() {
         bio: bioField?.value?.trim() || undefined
       });
       applyUserToDom(updated);
+      document.getElementById('modalChangeProfile')?.classList.remove('active');
+      showToast('Đã lưu thay đổi hồ sơ cá nhân.', 'success', 2200);
     });
   }
 
@@ -84,6 +88,7 @@ function bindProfileActions() {
 }
 
 async function initSessionSync() {
+  initGlobalNetworkAndKeyboardGuard();
   // Render ngay từ cache localStorage để tránh giật chữ
   const cachedUser = getCurrentUser();
   if (cachedUser) {

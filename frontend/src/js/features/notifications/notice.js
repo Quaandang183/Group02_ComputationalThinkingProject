@@ -7,6 +7,14 @@
 
 import { notificationsService } from '../../services/notifications.service.js';
 import { tripsService } from '../../services/trips.service.js';
+import {
+  renderLoadingState,
+  renderEmptyState,
+  renderErrorState,
+  setButtonLoading,
+  showToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -59,6 +67,7 @@ function getTypeMeta(type) {
 let isInitialized = false;
 
 export function initSmartNotice() {
+  initGlobalNetworkAndKeyboardGuard();
   const rawBellBtn = document.getElementById('btnOpenNotification');
   const panel = document.getElementById('notificationDropdownPanel');
   if (!rawBellBtn || !panel) return;
@@ -75,6 +84,8 @@ export function initSmartNotice() {
   let unreadCount = 0;
   let activeFilter = 'all'; // 'all' | 'unread'
   let statusNoticeText = '';
+  let isLoadingNotifs = false;
+  let loadErrorMsg = '';
 
   function updateHeaderBadge(count) {
     unreadCount = Math.max(0, Number(count) || 0);
@@ -118,8 +129,8 @@ export function initSmartNotice() {
 
       <div class="sn-list" id="snNotificationsList">
         ${
-          filtered.length === 0
-            ? '<div class="sn-empty">Không có thông báo nào trong mục này.</div>'
+          isLoadingNotifs || loadErrorMsg || filtered.length === 0
+            ? ''
             : filtered
                 .map((n) => {
                   const meta = getTypeMeta(n.type);
@@ -176,6 +187,38 @@ export function initSmartNotice() {
       </div>
     `;
 
+    const listEl = panel.querySelector('#snNotificationsList');
+    if (listEl) {
+      if (isLoadingNotifs) {
+        renderLoadingState(listEl, { message: 'Đang tải thông báo...', variant: 'skeleton', count: 2 });
+      } else if (loadErrorMsg) {
+        renderErrorState(listEl, {
+          title: 'Không thể tải thông báo',
+          message: loadErrorMsg,
+          onRetry: () => refreshNotifications(true),
+          compact: true
+        });
+      } else if (filtered.length === 0) {
+        renderEmptyState(listEl, {
+          title: activeFilter === 'unread' ? 'Không có thông báo chưa đọc' : 'Chưa có thông báo nào',
+          description:
+            activeFilter === 'unread'
+              ? 'Bạn đã xem hết tất cả cảnh báo thời tiết và lịch trình mới nhất.'
+              : 'TripWise sẽ thông báo ngay khi có cập nhật thời tiết, giao thông hoặc hoạt động nhóm.',
+          icon: 'bell',
+          actionLabel: activeFilter === 'unread' ? 'Xem tất cả thông báo' : '',
+          onAction:
+            activeFilter === 'unread'
+              ? () => {
+                  activeFilter = 'all';
+                  renderPanel();
+                }
+              : null,
+          compact: true
+        });
+      }
+    }
+
     // Bind filter tabs
     panel.querySelectorAll('.sn-filter-pill').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -195,11 +238,18 @@ export function initSmartNotice() {
     // Bind mark all read
     panel.querySelector('#btnSmartNoticeMarkAll')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      const res = await notificationsService.markAllAsRead();
-      notifications = res.notifications || notifications;
-      statusNoticeText = 'Đã đánh dấu đọc toàn bộ thông báo.';
-      updateHeaderBadge(res.unread_count);
-      renderPanel();
+      const markBtn = e.currentTarget;
+      setButtonLoading(markBtn, true, 'Đang lưu...');
+      try {
+        const res = await notificationsService.markAllAsRead();
+        notifications = res.notifications || notifications;
+        statusNoticeText = 'Đã đánh dấu đọc toàn bộ thông báo.';
+        updateHeaderBadge(res.unread_count);
+        renderPanel();
+      } catch (err) {
+        setButtonLoading(markBtn, false);
+        showToast(err?.message || 'Không thể đánh dấu đã đọc lúc này.', 'error');
+      }
     });
 
     // Bind card click -> mark as read immediately (Chưa đọc -> Đã đọc)
@@ -228,8 +278,7 @@ export function initSmartNotice() {
         const notifId = btn.dataset.resolveNotif;
         const itemId = btn.dataset.resolveItem;
 
-        btn.disabled = true;
-        btn.textContent = 'Đang cập nhật lịch trình...';
+        setButtonLoading(btn, true, 'Đang cập nhật lịch trình...');
 
         try {
           const activeTrip = tripsService.getActiveTrip();
@@ -244,6 +293,7 @@ export function initSmartNotice() {
           statusNoticeText = res.summary || 'Đã cập nhật địa điểm thay thế vào lịch trình!';
           updateHeaderBadge(res.unread_count);
           renderPanel();
+          showToast(statusNoticeText, 'success');
 
           // Phát sự kiện để itinerary.html & map.html cập nhật UI tức thì
           if (res.updated_trip) {
@@ -254,24 +304,33 @@ export function initSmartNotice() {
             );
           }
         } catch (err) {
-          btn.disabled = false;
-          btn.textContent = 'Chấp nhận đổi điểm đến';
+          setButtonLoading(btn, false);
           statusNoticeText = err?.message || 'Không thể đổi điểm đến lúc này.';
+          showToast(statusNoticeText, 'error');
           renderPanel();
         }
       });
     });
   }
 
-  async function refreshNotifications() {
+  async function refreshNotifications(showSkeleton = false) {
+    loadErrorMsg = '';
+    if (showSkeleton) {
+      isLoadingNotifs = true;
+      renderPanel();
+    }
     try {
       const activeTrip = tripsService.getActiveTrip();
       const data = await notificationsService.fetchNotifications(activeTrip?.trip_id || '');
       notifications = data.notifications || [];
+      isLoadingNotifs = false;
       updateHeaderBadge(data.unread_count);
       renderPanel();
     } catch (err) {
-      console.warn('[notice.js] Lỗi tải thông báo:', err?.message || err);
+      isLoadingNotifs = false;
+      loadErrorMsg = err?.message || 'Không thể tải danh sách thông báo. Vui lòng thử lại.';
+      console.warn('[notice.js] Lỗi tải thông báo:', loadErrorMsg);
+      renderPanel();
     }
   }
 
@@ -282,7 +341,7 @@ export function initSmartNotice() {
     bellBtn.classList.toggle('active', isOpen);
     if (isOpen) {
       statusNoticeText = '';
-      refreshNotifications();
+      refreshNotifications(notifications.length === 0);
     }
   });
 

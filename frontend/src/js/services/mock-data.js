@@ -910,3 +910,58 @@ export const MOCK_EXPLORE_PLACES = {
     }
   ]
 };
+
+// ==============================================================================
+// WEEK 4 MOCK DATASETS (Group Expenses & Debt Simplification)
+// Đồng bộ thành viên với MOCK_GROUP_INVITE (Linh Nguyễn, Minh Quân, Thảo Vy)
+// ==============================================================================
+export const MOCK_EXPENSES = [
+  {
+    expense_id: 'exp_dl_01',
+    trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+    payer_id: MOCK_USER.user_id,
+    title: 'Lẩu gà lá é Tao Ngộ (Bữa trưa cả nhóm)',
+    amount: 450000,
+    category: 'food',
+    split_type: 'EQUAL',
+    participant_ids: [MOCK_USER.user_id, 'usr_minh_002', 'usr_thao_003'],
+    created_at: '2026-10-24T12:30:00+07:00',
+    splits: [
+      { user_id: MOCK_USER.user_id, owed_amount: 150000, is_settled: false },
+      { user_id: 'usr_minh_002', owed_amount: 150000, is_settled: false },
+      { user_id: 'usr_thao_003', owed_amount: 150000, is_settled: false }
+    ]
+  },
+  {
+    expense_id: 'exp_dl_02',
+    trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+    payer_id: 'usr_minh_002',
+    title: 'Thuê xe máy & xăng di chuyển 2 ngày',
+    amount: 360000,
+    category: 'transport',
+    split_type: 'EQUAL',
+    participant_ids: [MOCK_USER.user_id, 'usr_minh_002', 'usr_thao_003'],
+    created_at: '2026-10-24T15:10:00+07:00',
+    splits: [
+      { user_id: MOCK_USER.user_id, owed_amount: 120000, is_settled: false },
+      { user_id: 'usr_minh_002', owed_amount: 120000, is_settled: false },
+      { user_id: 'usr_thao_003', owed_amount: 120000, is_settled: false }
+    ]
+  },
+  {
+    expense_id: 'exp_dl_03',
+    trip_id: MOCK_APPLIED_TRIP_ACTIVE.trip_id,
+    payer_id: MOCK_USER.user_id,
+    title: 'Cà phê ngắm hoàng hôn Túi Mơ To',
+    amount: 240000,
+    category: 'shopping_cafe',
+    split_type: 'EQUAL',
+    participant_ids: [MOCK_USER.user_id, 'usr_minh_002', 'usr_thao_003'],
+    created_at: '2026-10-24T17:20:00+07:00',
+    splits: [
+      { user_id: MOCK_USER.user_id, owed_amount: 80000, is_settled: false },
+      { user_id: 'usr_minh_002', owed_amount: 80000, is_settled: false },
+      { user_id: 'usr_thao_003', owed_amount: 80000, is_settled: false }
+    ]
+  }
+];

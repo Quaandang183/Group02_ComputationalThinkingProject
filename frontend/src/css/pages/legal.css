@@ -25,7 +25,7 @@ html {
   overflow-y: auto;
   overflow-x: hidden;
   scroll-behavior: smooth;
-  padding: calc(36px + var(--safe-top)) 20px calc(28px + var(--safe-bottom));
+  padding: calc(16px + var(--safe-top)) 20px calc(28px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -51,7 +51,7 @@ html {
 
   .legal-scroll-body {
     overflow-y: visible;
-    padding: calc(20px + var(--safe-top)) 20px calc(28px + var(--safe-bottom));
+    padding: calc(16px + var(--safe-top)) 20px calc(28px + var(--safe-bottom));
   }
 }
 
@@ -66,9 +66,9 @@ html {
 .legal-topbar .btn-auth-back,
 .legal-topbar .btn-auth-back:link,
 .legal-topbar .btn-auth-back:visited {
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid var(--c-border-light, #dfe3d7);
   color: var(--c-forest-deep, #1e3f20);

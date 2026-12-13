@@ -648,14 +648,15 @@
 }
 
 .share-btn-back {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: #ffffff;
   border: 1px solid #DFE7DC;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
   color: #1E3F20;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
@@ -1451,4 +1452,88 @@
 .itin-checkin-toast.is-info {
   background: #1e3f20;
   color: #ffffff;
+}
+
+/* ==========================================================================
+   WEEK 4 [P2]: EXPORT PDF BUTTON ON ITINERARY HEADER (360px / 393px SAFE)
+   ========================================================================== */
+.btn-heading-pdf {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(11, 132, 87, 0.28);
+  background: rgba(255, 255, 255, 0.92);
+  color: #1E3F20;
+  font-family: var(--font-main);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(30, 63, 32, 0.06);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease, color 0.2s ease;
+}
+
+.btn-heading-pdf:hover:not(:disabled) {
+  background: #E8F4EC;
+  border-color: #0B8457;
+  color: #0B8457;
+}
+
+.btn-heading-pdf:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.btn-heading-pdf:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+@media (max-width: 370px) {
+  .btn-heading-pdf {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 12px;
+    gap: 5px;
+  }
+}
+
+/* ==========================================================================
+   TRIP SWITCHER ("Chọn chuyến đi:") - SYNCED WITH budget.html
+   ========================================================================== */
+.itin-trip-switcher-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  margin-top: 2px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.itin-switcher-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5D705F;
+  flex-shrink: 0;
+}
+
+.itin-switcher-select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid #D9E4D5;
+  background: #FFFFFF;
+  font-family: var(--font-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1E3F20;
+  outline: none;
+  cursor: pointer;
 }

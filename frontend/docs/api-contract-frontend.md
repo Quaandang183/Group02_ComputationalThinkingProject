@@ -828,3 +828,104 @@ Mọi lỗi từ API Backend hoặc tầng `api-client` trên Frontend đều ch
 ```
 
 - **Error Responses:** `400 BAD_REQUEST`, `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED`.
+
+---
+
+## 6. API Chi Tiêu Nhóm & Tối Giản Công Nợ (Tuần 4)
+
+### 6.1 Lấy danh sách khoản chi & tổng kết công nợ (`GET /api/v1/trips/{trip_id}/expenses`)
+
+- **Màn hình sử dụng:** `src/screens/finance/spending.html`, `src/screens/finance/budget.html`
+- **Auth Header:** `Authorization: Bearer <access_token>`
+
+#### Response JSON (`200 OK`)
+```json
+{
+  "trip_id": "trip_dalat_20261024_01",
+  "currency": "VND",
+  "total_expenses": 1050000,
+  "total_budget": 6000000,
+  "remaining_budget": 4950000,
+  "expenses": [
+    {
+      "expense_id": "exp_01",
+      "trip_id": "trip_dalat_20261024_01",
+      "payer_id": "usr_01JTRIPWISE001",
+      "title": "Lẩu gà lá é Tao Ngộ (Bữa trưa cả nhóm)",
+      "amount": 450000,
+      "category": "food",
+      "itinerary_id": null,
+      "split_type": "EQUAL",
+      "created_at": "2026-10-24T12:30:00+07:00",
+      "splits": [
+        { "user_id": "usr_01JTRIPWISE001", "owed_amount": 150000, "is_settled": false },
+        { "user_id": "usr_minh_002", "owed_amount": 150000, "is_settled": false },
+        { "user_id": "usr_thao_003", "owed_amount": 150000, "is_settled": false }
+      ]
+    }
+  ],
+  "by_category": {
+    "food": 450000,
+    "shopping_cafe": 240000,
+    "transport": 360000
+  },
+  "balances": [
+    { "user_id": "usr_01JTRIPWISE001", "net_amount": 100000 },
+    { "user_id": "usr_minh_002", "net_amount": 10000 },
+    { "user_id": "usr_thao_003", "net_amount": -110000 }
+  ],
+  "transfers": [
+    {
+      "settlement_id": "stl_usr_thao_003__usr_01JTRIPWISE001",
+      "from_user_id": "usr_thao_003",
+      "to_user_id": "usr_01JTRIPWISE001",
+      "amount": 100000,
+      "is_settled": false
+    },
+    {
+      "settlement_id": "stl_usr_thao_003__usr_minh_002",
+      "from_user_id": "usr_thao_003",
+      "to_user_id": "usr_minh_002",
+      "amount": 10000,
+      "is_settled": false
+    }
+  ],
+  "members": []
+}
+```
+
+- **Error Responses:** `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+
+---
+
+### 6.2 Thêm khoản chi mới & Tự động chia tiền (`POST /api/v1/trips/{trip_id}/expenses`)
+
+- **Màn hình sử dụng:** `src/screens/finance/spending.html`
+- **Auth Header:** `Authorization: Bearer <access_token>`
+
+#### Request JSON
+```json
+{
+  "title": "Cà phê Túi Mơ To",
+  "amount": 100000,
+  "payer_id": "usr_01JTRIPWISE001",
+  "category": "shopping_cafe",
+  "split_type": "EQUAL",
+  "participant_ids": [
+    "usr_01JTRIPWISE001",
+    "usr_minh_002",
+    "usr_thao_003"
+  ]
+}
+```
+
+- **Quy tắc chia tiền lẻ (`EQUAL`):** Dùng thuật toán chia nguyên + phân bổ phần dư (`base = floor(amount / n)`, `remainder = amount % n`, phân `+1 đ` cho `remainder` thành viên đầu theo thứ tự `user_id` tăng dần) — đảm bảo `sum(owed_amount) === amount` (ví dụ `100.000 ₫ / 3` = `33.334 ₫ + 33.333 ₫ + 33.333 ₫`).
+- **Response JSON (`201 Created`):** Trả về `{ "expense": { ... }, ...expenses_summary }` giống mục `6.1`.
+- **Error Responses:** `401 UNAUTHORIZED`, `403 FORBIDDEN`, `409 CONFLICT`, `422 VALIDATION_ERROR`.
+
+---
+
+### 6.3 Đánh dấu đã thanh toán (`Settle`) & Xóa khoản chi (Client + Optional Backend)
+
+- **Đánh dấu đã thanh toán:** Lưu trạng thái `is_settled: true` theo `settlement_id` (`stl_<from_user_id>__<to_user_id>`) bền vững trong `localStorage` (và sẵn sàng gọi `PATCH /api/v1/trips/{trip_id}/settlements/{settlement_id}` khi Backend mở route).
+- **Xóa khoản chi:** Gọi `DELETE /api/v1/trips/{trip_id}/expenses/{expense_id}` (ở Mock Mode xóa trực tiếp khỏi `localStorage` và tính lại bảng tối giản công nợ ngay lập tức).

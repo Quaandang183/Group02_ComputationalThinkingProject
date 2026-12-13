@@ -2,13 +2,13 @@
 tripwise/
 ├── frontend/                           # Giao diện Mobile-first (HTML5/CSS3/JS ES Modules + Vite 8 MPA + Capacitor 8 Android)
 │   ├── src/
-│   │   ├── screens/                    # 14 màn hình HTML chia theo 4 cụm (auth, trip, finance, account)
+│   │   ├── screens/                    # 16 màn hình HTML chia theo 4 cụm (auth, trip, finance, account)
 │   │   ├── css/                        # Kiến trúc CSS 3 tầng (base.css, components/, pages/)
 │   │   ├── js/                         # Kiến trúc JS 5 lớp (core/, services/, features/, components/, native/)
 │   │   └── images/                     # Kho ảnh tập trung (avatars, backgrounds, destinations, icons)
 │   ├── android/                        # Dự án Capacitor Android (đã cấu hình INTERNET & cleartext HTTP cho LAN)
 │   ├── docs/                           # Tài liệu UI Inventory & API Contract Frontend (api-contract-frontend.md)
-│   ├── tests/                          # Bộ kiểm thử E2E tự động & báo cáo Smoke Test (Tuần 1 & Tuần 2)
+│   ├── tests/                          # Bộ kiểm thử E2E tự động & báo cáo Smoke Test (Tuần 1 → Tuần 4)
 │   └── README.md                       # Hướng dẫn chi tiết cài đặt, Mock/Real API & build Android
 │
 ├── backend/                            # Hệ thống xử lý ngầm, CSDL & AI (FastAPI)
@@ -80,6 +80,9 @@ tripwise/
 │   └── main.py                         # Điểm khởi chạy Server FastAPI, gắn Middleware CORS, Rate Limiter & nạp Routers
 │
 └── docs/                               # 📄 TÀI LIỆU & BÁO CÁO ĐỒ ÁN
+    ├── frontend-test-cases.md          # Tổng hợp Test Cases kiểm thử Tuần 1 → Tuần 4
+    ├── frontend-bug-log.md             # Nhật ký lỗi đã phát hiện & khắc phục
+    ├── demo-script.md                  # Kịch bản trình diễn bảo vệ đồ án (5–7 phút)
     └── presentation/                   # Slide thuyết trình, kịch bản bảo vệ & video demo dự phòng
 ```
 
