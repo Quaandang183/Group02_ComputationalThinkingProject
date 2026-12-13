@@ -16,7 +16,7 @@ export const STORAGE_KEYS = {
   USER: 'tripwise_user'
 };
 
-const AI_ENDPOINT_PATTERNS = ['/generate', '/replan-feedback', '/replan', '/suggest'];
+const AI_ENDPOINT_PATTERNS = ['/generate', '/replan-feedback', '/replan', '/suggest', '/resolve-conflict'];
 
 function readEnv(key) {
   try {

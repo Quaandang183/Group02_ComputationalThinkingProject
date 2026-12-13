@@ -131,7 +131,7 @@
 .change-profile-dialog {
   width: 100%;
   max-width: 360px;
-  background: #FAF8F2;
+  background: #ffffff;
   border-radius: 24px;
   padding: 22px 20px 20px 20px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
@@ -369,8 +369,8 @@
 
 
 .change-profile-dialog {
-  background: #FAF8F2 !important;
-  background-color: #FAF8F2 !important;
+  background: #ffffff !important;
+  background-color: #ffffff !important;
 }
 
 .btn-modal-close,

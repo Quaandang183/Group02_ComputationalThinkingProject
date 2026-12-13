@@ -11,6 +11,54 @@ function getCapacitorSharePlugin() {
   return window.Capacitor?.Plugins?.Share || null;
 }
 
+function getCapacitorFilesystemPlugin() {
+  if (typeof window === 'undefined') return null;
+  return window.Capacitor?.Plugins?.Filesystem || null;
+}
+
+function sanitizePdfFilename(filename) {
+  const raw = String(filename || 'TripWise_Lich_Trinh.pdf').trim();
+  const cleaned = raw.replace(/[<>:"/\\|?*\x00-\x1F]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+  const base = cleaned || 'TripWise_Lich_Trinh';
+  return base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const idx = result.indexOf(',');
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Không thể đọc dữ liệu tệp PDF.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function triggerWebBlobDownload(blob, filename) {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') {
+    return false;
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  anchor.rel = 'noopener noreferrer';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => {
+    try {
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      // Ignore cleanup error
+    }
+  }, 60000);
+  return true;
+}
+
 async function copyTextToClipboard(text) {
   const value = String(text || '');
   if (!value) return false;
@@ -122,4 +170,127 @@ export function openExternalMapDirections(lat, lng, placeName = '') {
   }
 
   return mapsUrl;
+}
+
+/**
+ * Tải xuống hoặc chia sẻ tệp PDF lịch trình mượt mà trên cả Web và Capacitor Android.
+ * - Trên Capacitor Android: ưu tiên lưu tệp qua Filesystem plugin và mở hộp thoại chia sẻ native (`Share.share`),
+ *   hoặc dùng Web Share API (File), cuối cùng fallback sang tải blob / mở preview sạch.
+ * - Trên trình duyệt Web: kích hoạt tải file trực tiếp `TripWise_<TenChuyenDi>.pdf`.
+ *
+ * @param {Blob} blob - Dữ liệu tệp PDF hợp lệ (`application/pdf`, size > 0)
+ * @param {string} filename - Tên tệp xuất ra (ví dụ `TripWise_Da_Lat.pdf`)
+ * @param {{ title?: string, text?: string }} [options]
+ * @returns {Promise<{ method: string, success: boolean, filename: string, size: number, uri?: string }>}
+ */
+export async function shareOrDownloadPdf(blob, filename = 'TripWise_Lich_Trinh.pdf', options = {}) {
+  if (!(blob instanceof Blob) || blob.size === 0) {
+    throw new Error('Tệp PDF không hợp lệ hoặc bị rỗng.');
+  }
+
+  const safeFilename = sanitizePdfFilename(filename);
+  const shareTitle = String(options.title || 'Lịch trình chuyến đi TripWise').trim();
+  const shareText = String(options.text || `Chia sẻ lịch trình PDF: ${safeFilename}`).trim();
+  const nativeAndroid = isNativeAndroid();
+
+  // 1. Trên Capacitor Android Native: lưu file tạm bằng Filesystem + mở Share Sheet native
+  if (nativeAndroid) {
+    const capFs = getCapacitorFilesystemPlugin();
+    const capShare = getCapacitorSharePlugin();
+
+    if (capFs && typeof capFs.writeFile === 'function') {
+      try {
+        const base64Data = await blobToBase64(blob);
+        const directory = capShare && typeof capShare.share === 'function' ? 'CACHE' : 'DOCUMENTS';
+        const writeRes = await capFs.writeFile({
+          path: safeFilename,
+          data: base64Data,
+          directory
+        });
+
+        let fileUri = writeRes?.uri || '';
+        if (!fileUri && typeof capFs.getUri === 'function') {
+          const uriRes = await capFs.getUri({ path: safeFilename, directory });
+          fileUri = uriRes?.uri || '';
+        }
+
+        if (capShare && typeof capShare.share === 'function' && fileUri) {
+          try {
+            await capShare.share({
+              title: shareTitle,
+              text: shareText,
+              url: fileUri,
+              files: [fileUri],
+              dialogTitle: shareTitle
+            });
+            return {
+              method: 'capacitor-share',
+              success: true,
+              filename: safeFilename,
+              size: blob.size,
+              uri: fileUri
+            };
+          } catch (shareErr) {
+            if (/cancel|abort/i.test(String(shareErr?.message || ''))) {
+              return {
+                method: 'capacitor-share',
+                success: false,
+                filename: safeFilename,
+                size: blob.size,
+                uri: fileUri
+              };
+            }
+          }
+        }
+
+        return {
+          method: 'capacitor-filesystem',
+          success: true,
+          filename: safeFilename,
+          size: blob.size,
+          uri: fileUri
+        };
+      } catch (fsErr) {
+        console.warn('[share.js] Capacitor Filesystem fallback:', fsErr?.message || fsErr);
+      }
+    }
+
+    // 1b. Web Share API với File (hỗ trợ trên Android WebView / Chrome Mobile hiện đại)
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+      try {
+        const pdfFile = new File([blob], safeFilename, { type: 'application/pdf' });
+        if (!navigator.canShare || navigator.canShare({ files: [pdfFile] })) {
+          await navigator.share({
+            title: shareTitle,
+            text: shareText,
+            files: [pdfFile]
+          });
+          return {
+            method: 'web-share-file',
+            success: true,
+            filename: safeFilename,
+            size: blob.size
+          };
+        }
+      } catch (webShareErr) {
+        if (webShareErr?.name === 'AbortError') {
+          return {
+            method: 'web-share-file',
+            success: false,
+            filename: safeFilename,
+            size: blob.size
+          };
+        }
+      }
+    }
+  }
+
+  // 2. Trình duyệt Web (và fallback an toàn cho Android WebView không có native plugin)
+  const downloaded = triggerWebBlobDownload(blob, safeFilename);
+  return {
+    method: downloaded ? 'download' : 'blob',
+    success: downloaded,
+    filename: safeFilename,
+    size: blob.size
+  };
 }

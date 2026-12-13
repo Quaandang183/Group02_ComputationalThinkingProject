@@ -14,6 +14,28 @@ import {
   isAuthenticated
 } from '../core/auth-storage.js';
 import { MOCK_USER, MOCK_AUTH_RESPONSE } from './mock-data.js';
+import { groupService } from './group.service.js';
+
+function normalizeUserProfile(rawUser = {}) {
+  const userId = rawUser.user_id || rawUser.id || MOCK_USER.user_id;
+  return {
+    ...MOCK_USER,
+    ...rawUser,
+    user_id: userId,
+    id: userId,
+    full_name: rawUser.full_name || rawUser.name || MOCK_USER.full_name,
+    email: rawUser.email || MOCK_USER.email,
+    avatar_url: rawUser.avatar_url || MOCK_USER.avatar_url,
+    preferences: {
+      ...(MOCK_USER.preferences || {}),
+      ...(rawUser.preferences || {})
+    },
+    stats: {
+      ...(MOCK_USER.stats || {}),
+      ...(rawUser.stats || {})
+    }
+  };
+}
 
 function simulateDelay(ms = 320) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,6 +88,7 @@ export const authService = {
       };
 
       setAuthSession(session);
+      groupService.syncOwnerFromUser(user);
       return session;
     }
 
@@ -75,6 +98,10 @@ export const authService = {
       auth: false
     });
 
+    if (response?.user) {
+      response.user = normalizeUserProfile(response.user);
+      groupService.syncOwnerFromUser(response.user);
+    }
     setAuthSession(response);
     return response;
   },
@@ -115,6 +142,7 @@ export const authService = {
       };
 
       setAuthSession(session);
+      groupService.syncOwnerFromUser(user);
       return session;
     }
 
@@ -128,8 +156,12 @@ export const authService = {
       auth: false
     });
 
-    if (cleanBio && response?.user) {
-      response.user.bio = cleanBio;
+    if (response?.user) {
+      response.user = normalizeUserProfile({
+        ...response.user,
+        ...(cleanBio ? { bio: cleanBio } : {})
+      });
+      groupService.syncOwnerFromUser(response.user);
     }
 
     setAuthSession(response);
@@ -163,9 +195,113 @@ export const authService = {
     });
 
     if (user && typeof user === 'object') {
-      updateStoredUser(user);
+      const normalized = normalizeUserProfile(user);
+      updateStoredUser(normalized);
+      return normalized;
     }
     return user;
+  },
+
+  /**
+   * Cập nhật thông tin hồ sơ & sở thích du lịch (PUT /api/v1/auth/me)
+   * Hỗ trợ cả Real API (với fallback cục bộ nếu Backend chưa mở route PUT /me) lẫn Mock Mode.
+   */
+  async updateProfile(payload = {}) {
+    const patch = {};
+    if (typeof payload.full_name === 'string' && payload.full_name.trim()) {
+      patch.full_name = payload.full_name.trim();
+    }
+    if (typeof payload.email === 'string' && payload.email.trim()) {
+      patch.email = payload.email.trim();
+    }
+    if (typeof payload.bio === 'string') {
+      patch.bio = payload.bio.trim();
+    }
+    if (typeof payload.avatar_url === 'string' && payload.avatar_url.trim()) {
+      patch.avatar_url = payload.avatar_url.trim();
+    }
+    if (payload.preferences && typeof payload.preferences === 'object') {
+      patch.preferences = payload.preferences;
+    }
+
+    if (patch.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patch.email)) {
+      throw new ApiError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Địa chỉ email chưa đúng định dạng.'
+      });
+    }
+
+    if (!isMockApiEnabled() && getToken()) {
+      try {
+        const remote = await apiRequest('/api/v1/auth/me', {
+          method: 'PUT',
+          body: patch,
+          auth: true
+        });
+        const merged = normalizeUserProfile({ ...(remote || {}), ...patch });
+        updateStoredUser(merged);
+        groupService.syncOwnerFromUser(merged);
+        return merged;
+      } catch (err) {
+        // Fallback cục bộ nếu Backend chưa triển khai PUT /api/v1/auth/me (404/405)
+        if (err?.status !== 404 && err?.status !== 405) {
+          throw err;
+        }
+      }
+    } else {
+      await simulateDelay(240);
+    }
+
+    const updated = normalizeUserProfile(updateStoredUser(patch));
+    updateStoredUser(updated);
+    groupService.syncOwnerFromUser(updated);
+    return updated;
+  },
+
+  /**
+   * Xóa tài khoản & toàn bộ dữ liệu chuyến đi cục bộ (DELETE /api/v1/auth/me)
+   */
+  async deleteAccount(payload = {}) {
+    if (!isMockApiEnabled() && getToken()) {
+      try {
+        await apiRequest('/api/v1/auth/me', {
+          method: 'DELETE',
+          body: {
+            reason: payload?.reason || 'user_requested',
+            password: payload?.password || ''
+          },
+          auth: true
+        });
+      } catch (err) {
+        if (err?.status !== 404 && err?.status !== 405) {
+          throw err;
+        }
+      }
+    } else {
+      await simulateDelay(320);
+    }
+
+    clearAuthSession();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('tripwise_')) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach((k) => localStorage.removeItem(k));
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.clear();
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    return { deleted: true };
   },
 
   /**
@@ -187,6 +323,12 @@ export class AuthService {
   }
   static fetchMe() {
     return authService.fetchMe();
+  }
+  static updateProfile(payload) {
+    return authService.updateProfile(payload);
+  }
+  static deleteAccount(payload) {
+    return authService.deleteAccount(payload);
   }
   static logout() {
     return authService.logout();

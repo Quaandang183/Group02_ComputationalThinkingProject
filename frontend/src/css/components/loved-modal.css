@@ -28,7 +28,7 @@
   max-width: min(361px, calc(100vw - 24px));
   max-height: 85vh;
   max-height: 85dvh;
-  background: #FAF8F2;
+  background: #ffffff;
   border-radius: 24px;
   padding: 18px 16px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
@@ -368,8 +368,8 @@
 
 
 .loved-places-dialog {
-  background: #FAF8F2 !important;
-  background-color: #FAF8F2 !important;
+  background: #ffffff !important;
+  background-color: #ffffff !important;
 }
 
 .btn-loved-filter,

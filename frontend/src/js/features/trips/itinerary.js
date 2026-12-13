@@ -7,6 +7,14 @@
 
 import { tripsService } from '../../services/trips.service.js';
 import '../auth/session-sync.js';
+import {
+  renderLoadingState,
+  clearLoadingState,
+  renderEmptyState,
+  renderErrorState,
+  showToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 const FALLBACK_IMAGE = '../../images/destinations/dest_dalat.png';
 
@@ -49,7 +57,10 @@ function formatDateVN(isoStr) {
 }
 
 function initItineraryPage() {
+  initGlobalNetworkAndKeyboardGuard();
   const tripNameEl = document.querySelector('.trip-name-txt');
+  const tripSwitcherWrap = document.getElementById('itineraryTripSwitcherWrap');
+  const tripSwitcherSelect = document.getElementById('itineraryTripSwitcher');
   const tripMetaBarEl = document.getElementById('itineraryMetaSummary');
   const shareSubtitleEl = document.querySelector('.share-subtitle');
   const monthTextEl = document.querySelector('.current-month-txt');
@@ -96,6 +107,42 @@ function initItineraryPage() {
         window.location.href = `edit_plan.html${suffix ? `${suffix}&tab=manual` : '?tab=manual'}`;
       };
     }
+  }
+
+  function renderTripSwitcher(trip) {
+    if (!tripSwitcherWrap || !tripSwitcherSelect) return;
+    const history = tripsService.getTripsHistory();
+    const seen = new Set();
+    const options = [];
+
+    if (trip?.trip_id) {
+      seen.add(trip.trip_id);
+      options.push({
+        trip_id: trip.trip_id,
+        title: trip.title || trip.destination || 'Chuyến đi hiện tại'
+      });
+    }
+    history.forEach((h) => {
+      if (!h?.trip_id || seen.has(h.trip_id)) return;
+      seen.add(h.trip_id);
+      options.push({
+        trip_id: h.trip_id,
+        title: h.title || h.destination || 'Chuyến đi'
+      });
+    });
+
+    if (options.length <= 1) {
+      tripSwitcherWrap.style.display = 'none';
+      return;
+    }
+
+    tripSwitcherWrap.style.display = 'flex';
+    tripSwitcherSelect.innerHTML = options
+      .map(
+        (opt) =>
+          `<option value="${escapeHtml(opt.trip_id)}" ${opt.trip_id === trip?.trip_id ? 'selected' : ''}>${escapeHtml(opt.title)}</option>`
+      )
+      .join('');
   }
 
   function renderTripHeader(trip) {
@@ -193,6 +240,25 @@ function initItineraryPage() {
       const items = Array.isArray(dayObj.items) ? dayObj.items : [];
       const tid = encodeURIComponent(trip.trip_id || '');
 
+      if (items.length === 0) {
+        renderEmptyState(timelineContainer, {
+          title: `Ngày ${dayObj.day_number} chưa có điểm dừng`,
+          description: 'Bạn có thể thêm địa điểm văn hóa, ẩm thực từ mục Khám phá hoặc chỉnh sửa thủ công.',
+          icon: 'mapPin',
+          actionLabel: 'Khám phá & Thêm điểm',
+          onAction: () => {
+            window.location.href = `suggestion.html?trip_id=${tid}&day=${dayObj.day_number}&mode=add&return_to=itinerary`;
+          },
+          compact: true
+        });
+        document.dispatchEvent(
+          new CustomEvent('tripwise:itinerary-rendered', {
+            detail: { trip, dayIndex: dayIdx, dayObj }
+          })
+        );
+        return;
+      }
+
       let html = '<div class="timeline-axis-line" aria-hidden="true"></div>';
 
       items.forEach((item, idx) => {
@@ -242,6 +308,7 @@ function initItineraryPage() {
       });
 
       timelineContainer.innerHTML = html;
+      clearLoadingState(timelineContainer);
       document.dispatchEvent(
         new CustomEvent('tripwise:itinerary-rendered', {
           detail: { trip, dayIndex: dayIdx, dayObj }
@@ -321,27 +388,97 @@ function initItineraryPage() {
     activeTrip = updated;
     wireNavigationLinks(activeTrip);
     renderTripHeader(activeTrip);
+    renderTripSwitcher(activeTrip);
     renderDayTrack(activeTrip);
     renderActiveDayTimeline(activeTrip, activeDayIndex);
     renderChecklist(activeTrip);
   });
 
-  (async () => {
+  tripSwitcherSelect?.addEventListener('change', async () => {
+    const selectedId = tripSwitcherSelect.value;
+    if (!selectedId || selectedId === activeTrip?.trip_id) return;
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('trip_id', selectedId);
+      window.history.replaceState({}, '', nextUrl.toString());
+    } catch {
+      // Ignore history errors
+    }
+    await loadItinerary(selectedId);
+    if (activeTrip) {
+      document.dispatchEvent(new CustomEvent('tripwise:trip-updated', { detail: { trip: activeTrip } }));
+      showToast(`Đang xem lịch trình: ${activeTrip.title || 'Chuyến đi'}`, 'info', 2200);
+    }
+  });
+
+  function renderNoTripEmptyState() {
+    if (tripNameEl) tripNameEl.textContent = 'Chưa có chuyến đi';
+    if (tripSwitcherWrap) tripSwitcherWrap.style.display = 'none';
+    if (tripMetaBarEl) {
+      tripMetaBarEl.innerHTML = '';
+      tripMetaBarEl.style.display = 'none';
+    }
+    if (weekDatesTrack) weekDatesTrack.innerHTML = '';
+    if (dayHeadingEl) dayHeadingEl.textContent = 'Bắt đầu hành trình mới';
+    if (checklistSection) checklistSection.style.display = 'none';
+    if (aiBox) aiBox.style.display = 'none';
+
+    renderEmptyState(timelineContainer, {
+      title: 'Chưa có lịch trình nào',
+      description: 'Bạn chưa có chuyến đi nào được lưu. Hãy để TripWise AI lập kế hoạch cá nhân hóa ngay nhé!',
+      icon: 'compass',
+      actionLabel: 'Tạo chuyến đi mới',
+      onAction: () => {
+        window.location.href = './plan.html';
+      }
+    });
+  }
+
+  async function loadItinerary(explicitTripId = '') {
+    if (timelineContainer) {
+      renderLoadingState(timelineContainer, { message: 'Đang tải lịch trình chuyến đi...', variant: 'skeleton', count: 3 });
+    }
     try {
       const params = new URLSearchParams(window.location.search);
-      const tripId = params.get('trip_id') || '';
+      const tripId = explicitTripId || params.get('trip_id') || '';
+      const forceEmpty = params.get('empty') === '1';
+
+      if (forceEmpty) {
+        activeTrip = null;
+        renderNoTripEmptyState();
+        return;
+      }
+
       const { trip } = await tripsService.getActiveTripOrById(tripId);
+      if (!trip || !Array.isArray(trip.days) || trip.days.length === 0) {
+        activeTrip = null;
+        renderNoTripEmptyState();
+        return;
+      }
+
       activeTrip = trip;
       activeDayIndex = 0;
+      if (tripMetaBarEl) tripMetaBarEl.style.display = '';
+      if (aiBox) aiBox.style.display = '';
       wireNavigationLinks(trip);
       renderTripHeader(trip);
+      renderTripSwitcher(trip);
       renderDayTrack(trip);
       renderActiveDayTimeline(trip, activeDayIndex);
       renderChecklist(trip);
     } catch (err) {
-      console.warn('[itinerary.js] Lỗi tải lịch trình:', err?.message || err);
+      const msg = err?.message || 'Không thể tải lịch trình lúc này. Vui lòng kiểm tra kết nối và thử lại.';
+      console.warn('[itinerary.js] Lỗi tải lịch trình:', msg);
+      showToast(msg, 'error');
+      renderErrorState(timelineContainer, {
+        title: 'Không thể tải lịch trình',
+        message: msg,
+        onRetry: () => loadItinerary(explicitTripId)
+      });
     }
-  })();
+  }
+
+  loadItinerary();
 }
 
 if (document.readyState === 'loading') {

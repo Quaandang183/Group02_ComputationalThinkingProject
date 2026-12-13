@@ -125,7 +125,7 @@
   margin-bottom: 0;
   width: 100%;
   max-width: 100%;
-  background: #faf8f2;
+  background: #ffffff;
   padding: 12px 24px calc(28px + var(--safe-bottom)) 24px;
   display: flex;
   flex-direction: column;
@@ -814,7 +814,7 @@
   width: 100%;
   max-width: 365px;
   max-height: 85vh;
-  background: #FAF8F2;
+  background: #ffffff;
   border-radius: 24px;
   padding: 18px 16px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
@@ -966,7 +966,7 @@
 .profile-top-bar {
   display: flex !important;
   justify-content: flex-end !important;
-  padding: calc(48px + var(--safe-top)) 16px 4px 16px !important;
+  padding: calc(16px + var(--safe-top)) 16px 4px 16px !important;
   width: 100% !important;
   box-sizing: border-box !important;
   position: relative !important;
@@ -1130,12 +1130,12 @@
 
 /* Dropdown vị trí chuẩn dưới nút chuông trang Profile */
 .profile-subpage-container .notification-dropdown-panel {
-  top: calc(96px + var(--safe-top)) !important;
+  top: calc(63px + var(--safe-top)) !important;
   right: 16px !important;
 }
 
 /* ==========================================================================
-   ĐỒNG BỘ MÀU NỀN PROFILE VÀ CÁC POPUP VỚI MÀU NỀN LỊCH SỬ CHUYẾN ĐI (#FAF8F2)
+   ĐỒNG BỘ MÀU NỀN TRẮNG (#FFFFFF) CHO PROFILE VÀ TẤT CẢ CÁC POPUP CON
    ========================================================================== */
 .profile-subpage-container {
   background-color: #ffffff !important;
@@ -1143,8 +1143,15 @@
 
 
 .history-dialog-box,
+.change-profile-dialog,
+.loved-places-dialog,
+.logout-sheet-dialog,
+#modalChangeProfile .change-profile-dialog,
+#modalHistory .history-dialog-box,
+#modalLovedPlaces .loved-places-dialog,
 #modalPreferences .modal-dialog-box,
-#modalLanguage .modal-dialog-box {
+#modalLanguage .modal-dialog-box,
+#modalLogoutSheet .logout-sheet-dialog {
   background: #ffffff !important;
   background-color: #ffffff !important;
 }
@@ -1234,4 +1241,80 @@
 
 .history-trip-card:hover {
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.06) !important;
+}
+
+/* ==========================================================================
+   WEEK 4 [P2]: PROFILE EMAIL, HISTORY STATUS BADGES & DELETE CONFIRMATION GATE
+   ========================================================================== */
+.profile-email-text {
+  margin: 2px 0 4px 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #6B7B6D;
+}
+
+.history-trip-card {
+  width: 100%;
+  text-align: left;
+  font-family: var(--font-main);
+}
+
+.history-trip-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.history-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+.history-status-badge.is-active {
+  background: #E6F6EE;
+  color: #0B8457;
+}
+
+.history-status-badge.is-draft {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+.history-status-badge.is-completed {
+  background: #EEF3EC;
+  color: #556657;
+}
+
+.history-trip-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-delete-confirm-action.is-locked,
+.btn-delete-confirm-action:disabled {
+  opacity: 0.48 !important;
+  cursor: not-allowed !important;
+  filter: grayscale(0.25);
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.delete-account-error {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
 }

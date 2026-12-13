@@ -4,6 +4,10 @@
  */
 
 import { authService } from '../../services/auth.service.js';
+import {
+  setButtonLoading,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 const REGISTER_DRAFT_KEY = 'tripwise_register_draft_v1';
 
@@ -94,15 +98,11 @@ function hideBanner(banner) {
 }
 
 function setSubmitLoading(btn, isLoading, defaultLabel = 'Đăng ký tài khoản') {
-  if (!btn) return;
-  const labelSpan = btn.querySelector('span') || btn;
-  btn.disabled = isLoading;
-  btn.style.opacity = isLoading ? '0.72' : '';
-  btn.style.pointerEvents = isLoading ? 'none' : '';
-  labelSpan.textContent = isLoading ? 'Đang tạo tài khoản...' : defaultLabel;
+  setButtonLoading(btn, isLoading, isLoading ? 'Đang tạo tài khoản...' : defaultLabel);
 }
 
 function initRegisterPage() {
+  initGlobalNetworkAndKeyboardGuard();
   const form = document.getElementById('registerForm');
   const nameInput = document.getElementById('reg-name');
   const emailInput = document.getElementById('reg-email');

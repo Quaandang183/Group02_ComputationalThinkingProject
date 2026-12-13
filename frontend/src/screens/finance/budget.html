@@ -189,9 +189,14 @@
             </div>
           </div>
 
-          <!-- Tên chuyến đi đồng bộ trực tiếp bên dưới chữ "Chi phí" -->
+          <!-- Tên chuyến đi đồng bộ trực tiếp bên dưới chữ "Chi phí" + Bộ chuyển nhanh chuyến đi -->
           <div class="trip-title-subbar">
-            <span class="trip-name-txt" id="budgetTripName">Trốn phố về rừng Đà Lạt</span>
+            <span class="trip-name-txt" id="budgetTripName">Đang tải chuyến đi...</span>
+          </div>
+
+          <div class="budget-trip-switcher-wrap" id="budgetTripSwitcherWrap" style="display: none;">
+            <label for="budgetTripSwitcher" class="budget-switcher-label">Chọn chuyến đi:</label>
+            <select id="budgetTripSwitcher" class="budget-switcher-select" aria-label="Chọn chuyến đi xem ngân sách"></select>
           </div>
 
           <!-- Toggle Tabs: Lịch trình | Chi phí (Node 1376:4103) -->
@@ -201,25 +206,30 @@
           </div>
         </div>
 
+        <!-- State Slot (Loading Skeleton / Empty State / Error + Retry) -->
+        <div class="budget-state-slot" id="budgetStateSlot" style="display: none;"></div>
+
+        <!-- Dynamic Budget Content Wrapper -->
+        <div id="budgetDynamicContent">
         <!-- Thanh trạng thái ACTIVE & Thanh thành viên nhóm (đồng bộ 100% với itinerary.html) -->
         <div class="itin-status-group-stack">
           <div class="itin-meta-summary" id="budgetMetaSummary">
             <div class="itin-meta-row">
               <span class="itin-status-badge" id="budgetStatusBadge">ACTIVE</span>
-              <span class="itin-meta-dest" id="budgetTripDest">Đà Lạt, Lâm Đồng</span>
+              <span class="itin-meta-dest" id="budgetTripDest">—</span>
               <span class="itin-meta-sep">•</span>
-              <span id="budgetParticipantsText">2 người</span>
+              <span id="budgetParticipantsText">—</span>
             </div>
             <div class="itin-meta-subrow">
-              <span id="budgetTripDates">24/10/2026 – 26/10/2026</span>
-              <span>Ngân sách: <strong id="budgetTotalText">6.000.000 đ</strong></span>
+              <span id="budgetTripDates">—</span>
+              <span>Ngân sách: <strong id="budgetTotalText">0 ₫</strong></span>
             </div>
           </div>
 
           <div class="itin-group-bar" id="itineraryGroupBar">
             <div class="itin-group-left">
               <div class="itin-group-avatars" id="itineraryGroupAvatars"></div>
-              <span class="itin-group-count" id="itineraryGroupCountLabel">3 thành viên</span>
+              <span class="itin-group-count" id="itineraryGroupCountLabel">0 thành viên</span>
             </div>
             <button type="button" class="btn-itin-invite-group" id="btnOpenGroupInvite" aria-label="Chia sẻ & mời bạn đồng hành">
               <span>+ Mời</span>
@@ -227,82 +237,76 @@
           </div>
         </div>
 
-        <!-- Primary Forest Green Card (Node 1376:4117 - Đã bỏ nút chỉnh sửa thứ 2 'Sửa') -->
+        <!-- Primary Forest Green Card (Tổng quan ngân sách + Thanh tiến trình tổng + Thực chi) -->
         <div class="budget-main-card">
           <div class="budget-main-top">
             <span class="budget-main-label">Ngân sách mỗi người</span>
+            <span class="budget-over-alert-pill" id="budgetOverAlertPill" style="display: none;">Vượt ngân sách</span>
           </div>
-          <div class="budget-main-amount" id="budgetPerPersonAmount">3.000.000đ</div>
+          <div class="budget-main-amount" id="budgetPerPersonAmount">0 ₫</div>
+
+          <div class="budget-overall-progress-block">
+            <div class="budget-overall-progress-head">
+              <span id="budgetOverallPctLabel">Dự kiến 0% ngân sách</span>
+              <span>Thực chi: <strong id="budgetActualSpentVal">0 ₫</strong></span>
+            </div>
+            <div class="budget-overall-progress-track" aria-hidden="true">
+              <div class="budget-overall-progress-fill" id="budgetOverallProgressFill" style="width: 0%;"></div>
+            </div>
+          </div>
         </div>
 
-        <!-- Donut Breakdown Card (Node 1376:4124) -->
+        <!-- Donut Breakdown Card (100% Dynamic SVG + 6-Category Legend) -->
         <div class="breakdown-card">
           <div class="donut-chart-row">
             <div class="donut-container">
-              <svg class="donut-svg" width="130" height="130" viewBox="0 0 130 130">
-                <circle class="donut-segment seg-stay" cx="65" cy="65" r="48" stroke="#2D4D32"
-                  stroke-dasharray="105.6 301.6" stroke-dashoffset="0"></circle>
-                <circle class="donut-segment seg-food" cx="65" cy="65" r="48" stroke="#DDA83B"
-                  stroke-dasharray="75.4 301.6" stroke-dashoffset="-105.6"></circle>
-                <circle class="donut-segment seg-tour" cx="65" cy="65" r="48" stroke="#6799AD"
-                  stroke-dasharray="60.3 301.6" stroke-dashoffset="-181"></circle>
-                <circle class="donut-segment seg-move" cx="65" cy="65" r="48" stroke="#CD7958"
-                  stroke-dasharray="45.2 301.6" stroke-dashoffset="-241.3"></circle>
-                <circle class="donut-segment seg-etc" cx="65" cy="65" r="48" stroke="#B2A294"
-                  stroke-dasharray="15.1 301.6" stroke-dashoffset="-286.5"></circle>
+              <svg class="donut-svg" id="budgetDonutSvg" width="130" height="130" viewBox="0 0 130 130" role="img" aria-label="Biểu đồ phân bổ ngân sách 6 nhóm chi">
+                <circle class="donut-track-ring" cx="65" cy="65" r="48" fill="none" stroke="#E8EFE4" stroke-width="19"></circle>
               </svg>
               <div class="donut-center-info">
                 <div class="donut-center-amount">
-                  <span class="donut-num-main" id="budgetDonutNum">2,85</span>
-                  <span class="donut-unit-main" id="budgetDonutUnit">triệu</span>
+                  <span class="donut-num-main" id="budgetDonutNum">0</span>
+                  <span class="donut-unit-main" id="budgetDonutUnit">₫</span>
                 </div>
               </div>
             </div>
 
-            <!-- Legend breakdown list -->
-            <div class="donut-legend-col">
-              <div class="legend-item">
-                <span class="legend-dot" style="background: #2D4D32;"></span>
-                <span class="legend-name">Lưu trú</span>
-                <span class="legend-pct">35%</span>
-              </div>
-              <div class="legend-item">
-                <span class="legend-dot" style="background: #DDA83B;"></span>
-                <span class="legend-name">Ăn uống</span>
-                <span class="legend-pct">25%</span>
-              </div>
-              <div class="legend-item">
-                <span class="legend-dot" style="background: #6799AD;"></span>
-                <span class="legend-name">Tham quan</span>
-                <span class="legend-pct">20%</span>
-              </div>
-              <div class="legend-item">
-                <span class="legend-dot" style="background: #CD7958;"></span>
-                <span class="legend-name">Di chuyển</span>
-                <span class="legend-pct">15%</span>
-              </div>
-              <div class="legend-item">
-                <span class="legend-dot" style="background: #B2A294;"></span>
-                <span class="legend-name">Khác</span>
-                <span class="legend-pct">5%</span>
-              </div>
-            </div>
+            <!-- Dynamic 6-Category Legend -->
+            <div class="donut-legend-col" id="budgetDonutLegend"></div>
           </div>
 
           <div class="breakdown-footer-text">
-            <span>Chi tiêu dự kiến: <strong id="budgetEstPerPersonText">2.850.000đ/người</strong></span>
-            <span id="budgetRemainWrap">Còn lại: <strong id="budgetRemainPerPersonText">150.000đ/người</strong></span>
+            <span>Chi tiêu dự kiến: <strong id="budgetEstPerPersonText">0 ₫/người</strong></span>
+            <span id="budgetRemainWrap">Còn lại: <strong id="budgetRemainPerPersonText">0 ₫/người</strong></span>
           </div>
         </div>
 
-        <!-- Summary Estimated Card (Node 1376:4165) -->
+        <!-- Detailed 6-Category Allocation & Usage Card -->
+        <section class="budget-categories-card" id="budgetCategoriesCard" aria-label="Chi tiết 6 nhóm chi phí">
+          <div class="budget-categories-head">
+            <h2 class="budget-categories-title">Phân bổ 6 nhóm chi</h2>
+            <span class="budget-categories-badge">6 hạng mục</span>
+          </div>
+          <div class="budget-categories-list" id="budgetCategoriesList"></div>
+        </section>
+
+        <!-- Summary Estimated & Actual Card -->
         <div class="summary-card">
-          <span class="summary-label">Tổng chi dự kiến</span>
-          <div class="summary-total-val" id="budgetSummaryTotalVal">5.700.000đ</div>
+          <div class="summary-top-row">
+            <div>
+              <span class="summary-label">Tổng chi dự kiến</span>
+              <div class="summary-total-val" id="budgetSummaryTotalVal">0 ₫</div>
+            </div>
+            <span class="summary-remain-pill" id="budgetSummaryRemainPill">Còn lại: 0 ₫</span>
+          </div>
+          <div class="summary-actual-row">
+            <span>Tổng thực tế đã chi (từ Thống kê chi tiêu):</span>
+            <strong id="budgetSummaryActualVal">0 ₫</strong>
+          </div>
         </div>
 
-        <!-- Action Button: Tính tổng chi tiêu (Kiểu thiết kế & màu sắc giống nút Lập kế hoạch chuyến đi, icon cũ, đã xóa mũi tên) -->
-        <a href="spending.html" class="btn-actual-calc" title="Mở trang thống kê chi tiêu"
+        <!-- Action Button: Tính tổng chi tiêu -->
+        <a href="spending.html" class="btn-actual-calc" id="btnOpenSpendingLink" title="Mở trang thống kê chi tiêu"
           aria-label="Tính tổng chi tiêu" style="text-decoration: none !important;">
           <svg class="btn-bill-icon" width="20" height="20" viewBox="0 0 28 28" fill="none"
             xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -333,6 +337,7 @@
           </svg>
           <span class="btn-label-text" style="text-decoration: none !important;">Tính tổng chi tiêu</span>
         </a>
+        </div>
 
       </div>
 
@@ -602,7 +607,7 @@
   <script type="module" src="../../js/features/auth/session-sync.js"></script>
   <script type="module" src="../../js/features/notifications/notice.js"></script>
   <script type="module" src="../../js/features/trips/group-invite.js"></script>
-  <script type="module" src="../../js/features/budget.js"></script>
+  <script type="module" src="../../js/features/finance/budget.js"></script>
 </body>
 
 </html>

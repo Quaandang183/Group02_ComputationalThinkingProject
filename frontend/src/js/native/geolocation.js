@@ -104,15 +104,23 @@ function getCapacitorGeolocationPlugin() {
 function mapGeolocationError(err) {
   const code = err?.code;
   if (code === 1 || /denied|permission/i.test(String(err?.message || ''))) {
-    return new Error('Ứng dụng chưa được cấp quyền truy cập vị trí GPS. Vui lòng bật quyền vị trí trong cài đặt.');
+    const mapped = new Error('Ứng dụng chưa được cấp quyền truy cập vị trí GPS. Vui lòng bật quyền vị trí trong cài đặt.');
+    mapped.code = 'GPS_PERMISSION_DENIED';
+    return mapped;
   }
   if (code === 2) {
-    return new Error('Không thể xác định tín hiệu GPS lúc này. Vui lòng kiểm tra kết nối định vị của thiết bị.');
+    const mapped = new Error('Không thể xác định tín hiệu GPS lúc này. Vui lòng kiểm tra kết nối định vị của thiết bị.');
+    mapped.code = 'GPS_UNAVAILABLE';
+    return mapped;
   }
   if (code === 3 || /timeout/i.test(String(err?.message || ''))) {
-    return new Error('Quá thời gian lấy tọa độ GPS. Vui lòng thử lại ở khu vực thoáng hơn.');
+    const mapped = new Error('Quá thời gian lấy tọa độ GPS. Vui lòng thử lại ở khu vực thoáng hơn.');
+    mapped.code = 'GPS_TIMEOUT';
+    return mapped;
   }
-  return new Error(err?.message || 'Không thể lấy vị trí hiện tại. Vui lòng thử lại.');
+  const mapped = new Error(err?.message || 'Không thể lấy vị trí hiện tại. Vui lòng thử lại.');
+  mapped.code = 'GPS_UNKNOWN';
+  return mapped;
 }
 
 /**

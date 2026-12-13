@@ -7,6 +7,15 @@
 
 import { tripsService } from '../../services/trips.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
+import {
+  renderLoadingState,
+  clearLoadingState,
+  renderEmptyState,
+  renderErrorState,
+  setButtonLoading,
+  showToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -22,6 +31,7 @@ function formatVnd(amount) {
 }
 
 function initEditPlanPage() {
+  initGlobalNetworkAndKeyboardGuard();
   const tabSmartBtn = document.getElementById('tabSmartBtn');
   const tabManualBtn = document.getElementById('tabManualBtn');
   const smartPanel = document.getElementById('smartPanel');
@@ -102,13 +112,22 @@ function initEditPlanPage() {
     const items = Array.isArray(dayObj?.items) ? dayObj.items : [];
 
     if (items.length === 0) {
-      manualStopsListEl.innerHTML = `
-        <div class="manual-empty-state">
-          Ngày ${activeDayNumber} chưa có hoạt động nào. Bấm <strong>"+ Thêm / Thay thế từ Explore"</strong> bên dưới để thêm địa điểm mới.
-        </div>
-      `;
+      renderEmptyState(manualStopsListEl, {
+        title: `Ngày ${activeDayNumber} chưa có hoạt động`,
+        description: 'Thêm địa điểm văn hóa, ẩm thực hoặc cà phê chill từ Khám phá để hoàn thiện ngày này.',
+        icon: 'mapPin',
+        actionLabel: '+ Thêm từ Explore',
+        onAction: async () => {
+          await saveWorkingDraftQuietly();
+          const tid = encodeURIComponent(currentTrip?.trip_id || '');
+          window.location.href = `suggestion.html?trip_id=${tid}&day=${activeDayNumber}&mode=add&return_to=edit_plan`;
+        },
+        compact: true
+      });
       return;
     }
+
+    clearLoadingState(manualStopsListEl);
 
     manualStopsListEl.innerHTML = items
       .map((item, idx) => {
@@ -228,9 +247,7 @@ function initEditPlanPage() {
   btnManualSubmit?.addEventListener('click', async () => {
     if (isSaving || !currentTrip) return;
     isSaving = true;
-    btnManualSubmit.disabled = true;
-    const labelSpan = btnManualSubmit.querySelector('span');
-    if (labelSpan) labelSpan.textContent = 'Đang lưu lịch trình...';
+    setButtonLoading(btnManualSubmit, true, 'Đang lưu lịch trình...');
     showFeedback('');
 
     try {
@@ -239,9 +256,10 @@ function initEditPlanPage() {
       window.location.href = `itinerary.html?trip_id=${tid}&edited=1`;
     } catch (err) {
       isSaving = false;
-      btnManualSubmit.disabled = false;
-      if (labelSpan) labelSpan.textContent = 'Lưu thay đổi';
-      showFeedback(err?.message || 'Không thể lưu thay đổi lúc này. Vui lòng thử lại.', 'error');
+      setButtonLoading(btnManualSubmit, false);
+      const msg = err?.message || 'Không thể lưu thay đổi lúc này. Vui lòng thử lại.';
+      showFeedback(msg, 'error');
+      showToast(msg, 'error');
     }
   });
 
@@ -254,9 +272,7 @@ function initEditPlanPage() {
     const customFeedback = document.getElementById('customFeedbackInput')?.value?.trim() || '';
 
     isSaving = true;
-    btnSmartSubmit.disabled = true;
-    const labelSpan = btnSmartSubmit.querySelector('span');
-    if (labelSpan) labelSpan.textContent = 'AI đang tạo lại kế hoạch...';
+    setButtonLoading(btnSmartSubmit, true, 'AI đang tạo lại kế hoạch...');
     showFeedback('');
 
     try {
@@ -267,14 +283,18 @@ function initEditPlanPage() {
       window.location.href = `proposal.html?trip_id=${encodeURIComponent(updated.trip_id)}`;
     } catch (err) {
       isSaving = false;
-      btnSmartSubmit.disabled = false;
-      if (labelSpan) labelSpan.textContent = 'Tạo lại kế hoạch mới';
-      showFeedback(err?.message || 'Không thể tạo lại kế hoạch lúc này.', 'error');
+      setButtonLoading(btnSmartSubmit, false);
+      const msg = err?.message || 'Không thể tạo lại kế hoạch lúc này.';
+      showFeedback(msg, 'error');
+      showToast(msg, 'error');
     }
   });
 
-  // Bootstrap trip data
-  (async () => {
+  // Bootstrap trip data (Skeleton + Error/Retry)
+  async function loadEditPlanTrip() {
+    if (manualStopsListEl) {
+      renderLoadingState(manualStopsListEl, { message: 'Đang tải danh sách điểm dừng...', variant: 'skeleton', count: 3 });
+    }
     try {
       const { trip } = await tripsService.getActiveTripOrById(urlTripId);
       currentTrip = trip || MOCK_APPLIED_TRIP_ACTIVE;
@@ -295,9 +315,17 @@ function initEditPlanPage() {
         showFeedback('✓ Đã cập nhật địa điểm mới từ Explore vào lịch trình! Bạn có thể sắp xếp lại hoặc bấm "Lưu thay đổi".', 'success');
       }
     } catch (err) {
-      showFeedback(err?.message || 'Không thể tải dữ liệu chuyến đi.', 'error');
+      const msg = err?.message || 'Không thể tải dữ liệu chuyến đi. Vui lòng thử lại.';
+      showFeedback(msg, 'error');
+      renderErrorState(manualStopsListEl, {
+        title: 'Không thể tải lịch trình',
+        message: msg,
+        onRetry: loadEditPlanTrip
+      });
     }
-  })();
+  }
+
+  loadEditPlanTrip();
 }
 
 if (document.readyState === 'loading') {

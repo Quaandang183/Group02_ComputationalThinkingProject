@@ -492,7 +492,7 @@
 
 .intro-brand-header {
   position: absolute;
-  top: calc(40px + var(--safe-top));
+  top: calc(16px + var(--safe-top));
   left: 20px;
   z-index: 10;
 }

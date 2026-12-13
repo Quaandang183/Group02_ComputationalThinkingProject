@@ -183,7 +183,7 @@ async function main() {
 
     // 2. Click "Điều khoản sử dụng" -> terms.html
     await cdp.eval(`document.getElementById('linkTermsOfUse').click();`);
-    await cdp.waitForExpr(`window.location.pathname.endsWith('/terms.html') && document.querySelectorAll('.legal-card').length === 7`, 10000);
+    await cdp.waitForExpr(`window.location.pathname.endsWith('/terms.html') && document.readyState === 'complete' && document.querySelectorAll('.legal-card').length === 7 && Array.from(document.querySelectorAll('img')).every(i => i.complete && i.naturalWidth > 0)`, 12000);
     const termsCheck = await cdp.eval(`({
       title: document.querySelector('.legal-page-title')?.textContent.trim(),
       sections: document.querySelectorAll('.legal-card').length,

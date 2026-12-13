@@ -61,7 +61,7 @@
       </section>
 
       <!-- Deletion Form (Node 1376:2819) -->
-      <form class="delete-form-body" id="deleteAccountForm" onsubmit="event.preventDefault(); confirmAccountDeletion();">
+      <form class="delete-form-body" id="deleteAccountForm" novalidate>
         
         <!-- Reason selection card (Node 1376:2820) -->
         <div class="delete-reasons-card">
@@ -110,16 +110,26 @@
           </div>
         </div>
 
+        <!-- Confirmation Keyword Gate -->
+        <div class="delete-password-box">
+          <label class="delete-field-title" for="delConfirmWord">Nhập chữ <strong>XÓA</strong> để mở khóa nút xác nhận</label>
+          <div class="delete-input-container">
+            <input type="text" id="delConfirmWord" class="delete-input-field" placeholder="Nhập XÓA để xác nhận" autocomplete="off" required>
+          </div>
+        </div>
+
         <!-- Acknowledgment Checkbox (Node 1376:2846) -->
         <label class="delete-consent-row">
           <input type="checkbox" id="delConsent" required checked>
           <span class="consent-text">Tôi đã hiểu rằng toàn bộ dữ liệu hành trình sẽ bị xóa vĩnh viễn.</span>
         </label>
 
+        <div class="delete-account-error" id="deleteAccountError" role="alert" style="display: none;"></div>
+
         <!-- Actions: Xóa tài khoản & Hủy (Node 1376:2851) -->
         <div class="delete-actions-group">
-          <button type="submit" class="btn-delete-confirm-action" id="btnExecuteDelete" aria-label="Xác nhận xóa tài khoản">
-            XÓA TÀI KHOÁN
+          <button type="submit" class="btn-delete-confirm-action is-locked" id="btnExecuteDelete" disabled aria-disabled="true" aria-label="Xác nhận xóa tài khoản">
+            XÁC NHẬN XÓA TÀI KHOẢN
           </button>
           <a href="profile.html" class="btn-delete-cancel-action" aria-label="Hủy xóa tài khoản">
             HỦY
@@ -132,25 +142,7 @@
 
   </div>
 
-  <script>
-    // Toggle password eye
-    const btnEye = document.getElementById('btnToggleDelPwd');
-    const pwdInput = document.getElementById('delPassword');
-    if (btnEye && pwdInput) {
-      btnEye.addEventListener('click', () => {
-        pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
-      });
-    }
-
-    // Function handle deletion
-    function confirmAccountDeletion() {
-      if (confirm('CẢNH BÁO: Bạn có chắc chắn muốn xóa tài khoản TripWise này không? Tất cả dữ liệu hành trình sẽ bị xóa sau 30 ngày.')) {
-        alert('Tài khoản đã được đưa vào trạng thái bảo lưu xóa trong 30 ngày. Đang đăng xuất...');
-        sessionStorage.clear();
-        window.location.href = '../auth/login.html';
-      }
-    }
-  </script>
+  <script type="module" src="../../js/features/account/delete-account.js"></script>
 </body>
 </html>
 

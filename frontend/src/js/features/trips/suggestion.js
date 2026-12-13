@@ -7,6 +7,15 @@
 
 import { tripsService } from '../../services/trips.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
+import {
+  renderLoadingState,
+  clearLoadingState,
+  renderEmptyState,
+  renderErrorState,
+  setButtonLoading,
+  showToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 const FALLBACK_IMAGE = '../../images/destinations/dest_dalat.png';
 
@@ -40,6 +49,7 @@ function formatVnd(amount) {
 }
 
 function initSuggestionPage() {
+  initGlobalNetworkAndKeyboardGuard();
   const backBtn = document.getElementById('btnSuggestionBack');
   const titleEl = document.getElementById('suggestionPageTitle');
   const contextTitleEl = document.getElementById('suggestionContextTitle');
@@ -62,7 +72,10 @@ function initSuggestionPage() {
   const isReplaceMode = Boolean(replaceItemId);
 
   let selectedCategory = 'ALL';
-  let searchQuery = '';
+  let searchQuery = params.get('query') || '';
+  if (searchInput && searchQuery) {
+    searchInput.value = searchQuery;
+  }
   let places = [];
   let selectedPlaceId = '';
   let isSubmitting = false;
@@ -143,11 +156,14 @@ function initSuggestionPage() {
     }
   }
 
-  async function commitSelectedPlace(placeObj) {
+  async function commitSelectedPlace(placeObj, triggerBtn = null) {
     if (isSubmitting || !placeObj) return;
     isSubmitting = true;
     showFeedback('');
-    if (btnApplyFooter) btnApplyFooter.disabled = true;
+    setButtonLoading(btnApplyFooter, true, isReplaceMode ? 'Đang thay thế...' : 'Đang thêm...');
+    if (triggerBtn && triggerBtn !== btnApplyFooter) {
+      setButtonLoading(triggerBtn, true, 'Đang lưu...');
+    }
 
     try {
       await tripsService.applyPlaceToTripDay(tripId, targetDay, placeObj, replaceItemId);
@@ -158,8 +174,13 @@ function initSuggestionPage() {
       }
     } catch (err) {
       isSubmitting = false;
-      if (btnApplyFooter) btnApplyFooter.disabled = false;
-      showFeedback(err?.message || 'Không thể cập nhật địa điểm vào lịch trình lúc này.', 'error');
+      setButtonLoading(btnApplyFooter, false);
+      if (triggerBtn && triggerBtn !== btnApplyFooter) {
+        setButtonLoading(triggerBtn, false);
+      }
+      const msg = err?.message || 'Không thể cập nhật địa điểm vào lịch trình lúc này.';
+      showFeedback(msg, 'error');
+      showToast(msg, 'error');
     }
   }
 
@@ -167,14 +188,25 @@ function initSuggestionPage() {
     if (!listWrapEl) return;
 
     if (places.length === 0) {
-      listWrapEl.innerHTML = `
-        <div class="explore-empty-card">
-          Không tìm thấy địa điểm phù hợp với từ khóa hoặc danh mục đang chọn.
-        </div>
-      `;
+      renderEmptyState(listWrapEl, {
+        title: 'Không tìm thấy địa điểm phù hợp',
+        description: 'Hãy thử từ khóa khác hoặc chuyển về danh mục "Tất cả" để xem đầy đủ gợi ý bản địa.',
+        icon: 'search',
+        actionLabel: 'Xem tất cả địa điểm',
+        onAction: () => {
+          selectedCategory = 'ALL';
+          searchQuery = '';
+          if (searchInput) searchInput.value = '';
+          renderCategoryPills();
+          loadPlaces();
+        },
+        compact: true
+      });
       updateFooterSelection();
       return;
     }
+
+    clearLoadingState(listWrapEl);
 
     if (!places.some((p) => p.place_id === selectedPlaceId)) {
       selectedPlaceId = places[0].place_id;
@@ -247,7 +279,7 @@ function initSuggestionPage() {
         e.stopPropagation();
         const pid = btn.dataset.quickPlaceId;
         const chosen = places.find((p) => p.place_id === pid);
-        if (chosen) commitSelectedPlace(chosen);
+        if (chosen) commitSelectedPlace(chosen, btn);
       });
     });
 
@@ -256,6 +288,9 @@ function initSuggestionPage() {
 
   async function loadPlaces() {
     showFeedback('');
+    if (listWrapEl) {
+      renderLoadingState(listWrapEl, { message: 'Đang tải địa điểm khám phá...', variant: 'skeleton', count: 3 });
+    }
     try {
       const res = await tripsService.fetchExplorePlaces({
         destination: active?.destination || 'Đà Lạt',
@@ -266,8 +301,14 @@ function initSuggestionPage() {
       renderPlacesList();
     } catch (err) {
       places = [];
-      renderPlacesList();
-      showFeedback(err?.message || 'Không thể tải danh sách địa điểm khám phá.', 'error');
+      const msg = err?.message || 'Không thể tải danh sách địa điểm khám phá. Vui lòng thử lại.';
+      showFeedback('');
+      renderErrorState(listWrapEl, {
+        title: 'Không thể tải danh sách khám phá',
+        message: msg,
+        onRetry: loadPlaces
+      });
+      updateFooterSelection();
     }
   }
 

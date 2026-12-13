@@ -41,11 +41,19 @@ function ensureMockNotifications(tripId) {
   let list = readStoredNotifications();
   if (!list || list.length === 0) {
     list = deepClone(MOCK_NOTIFICATIONS.notifications || []);
-    if (tripId) {
-      list.forEach((n) => {
+  }
+  if (tripId) {
+    let changed = false;
+    list.forEach((n) => {
+      if (n.trip_id !== tripId) {
         n.trip_id = tripId;
-      });
+        changed = true;
+      }
+    });
+    if (changed || !readStoredNotifications()) {
+      writeStoredNotifications(list);
     }
+  } else if (!readStoredNotifications()) {
     writeStoredNotifications(list);
   }
   return list;
@@ -214,29 +222,35 @@ export const notificationsService = {
     const resolvedTripId = trip_id || active?.trip_id || MOCK_APPLIED_TRIP_ACTIVE.trip_id;
 
     if (!isMockApiEnabled()) {
+      const parsedNotifId = Number(notification_id);
+      const requestBody = {
+        notification_id: Number.isInteger(parsedNotifId) && parsedNotifId > 0 ? parsedNotifId : notification_id,
+        accept_alternative: Boolean(accept_alternative)
+      };
+      if (item_id && String(item_id).trim()) {
+        requestBody.item_id = String(item_id).trim();
+      }
+
       const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/resolve-conflict`, {
         method: 'POST',
-        body: {
-          notification_id,
-          item_id,
-          accept_alternative
-        }
+        body: requestBody
       });
 
       if (res?.updated_trip) {
-        tripsService.saveActiveTrip(res.updated_trip);
+        res.updated_trip = tripsService.saveActiveTrip(res.updated_trip);
+        tripsService.syncTripIntoHistory(res.updated_trip);
       }
       const list = readStoredNotifications() || [];
-      const target = list.find((n) => n.notification_id === notification_id);
+      const target = list.find((n) => String(n.notification_id) === String(notification_id));
       if (target) {
         target.is_read = true;
         target.action_required = false;
-        target.resolved = true;
+        target.resolved = Boolean(res?.resolved ?? accept_alternative);
         writeStoredNotifications(list);
       }
       return {
         ...res,
-        unread_count: computeUnreadCount(list),
+        unread_count: typeof res?.unread_count === 'number' ? res.unread_count : computeUnreadCount(list),
         notifications: deepClone(list)
       };
     }
@@ -261,8 +275,10 @@ export const notificationsService = {
     }
 
     const targetItemId = item_id || notif.conflict_payload?.item_id;
-    const { updatedTrip, replacedItemId } = replaceStopInTrip(active, targetItemId, suggestedPlace);
-    tripsService.saveActiveTrip(updatedTrip);
+    const { updatedTrip: replacedTrip, replacedItemId } = replaceStopInTrip(active, targetItemId, suggestedPlace);
+    const recalculatedTrip = tripsService.recalculateTripBudget(replacedTrip, active);
+    const updatedTrip = tripsService.saveActiveTrip(recalculatedTrip);
+    tripsService.syncTripIntoHistory(updatedTrip);
 
     notif.is_read = true;
     notif.action_required = false;

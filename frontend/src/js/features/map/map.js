@@ -13,6 +13,14 @@ import { groupService } from '../../services/group.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
 import { getCurrentPosition, calculateHaversineMeters } from '../../native/geolocation.js';
 import { openExternalMapDirections } from '../../native/share.js';
+import {
+  renderLoadingState,
+  clearLoadingState,
+  renderEmptyState,
+  renderErrorState,
+  showToast as showGlobalToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 const FALLBACK_IMAGE = '../../images/destinations/dest_dalat.png';
 const DEFAULT_DALAT_CENTER = [11.9404, 108.4583];
@@ -99,6 +107,7 @@ function createUserLocationIcon() {
 }
 
 function initMapPage() {
+  initGlobalNetworkAndKeyboardGuard();
   const mapEl = document.getElementById('tripwiseLeafletMap');
   if (!mapEl) return;
 
@@ -303,10 +312,22 @@ function initMapPage() {
 
     if (visibleStops.length === 0) {
       if (stopsTrackEl) {
-        stopsTrackEl.innerHTML = '<div class="map-empty-state">Chưa có tọa độ điểm đến cho ngày này.</div>';
+        const tid = encodeURIComponent(currentTrip?.trip_id || '');
+        renderEmptyState(stopsTrackEl, {
+          title: 'Chưa có tọa độ điểm đến',
+          description: 'Ngày này chưa có điểm dừng nào có vị trí GPS trên bản đồ.',
+          icon: 'mapPin',
+          actionLabel: 'Thêm điểm dừng',
+          onAction: () => {
+            window.location.href = `suggestion.html?trip_id=${tid}&day=${selectedDayFilter === 'ALL' ? 1 : selectedDayFilter}&mode=add&return_to=itinerary`;
+          },
+          compact: true
+        });
       }
       return;
     }
+
+    clearLoadingState(stopsTrackEl);
 
     // Determine initial selected stop
     let initialTarget = visibleStops.find((s) => s.key === selectedStopKey);
@@ -609,49 +630,74 @@ function initMapPage() {
         showToast('🎯 Đã xác định vị trí hiện tại của bạn');
       }
     } catch (err) {
-      showToast(`⚠️ ${err?.message || 'Không thể lấy vị trí GPS lúc này.'}`);
+      const isDenied = err?.code === 'GPS_PERMISSION_DENIED';
+      const msg = err?.message || 'Không thể lấy vị trí GPS lúc này.';
+      showToast(`⚠️ ${msg}`);
+      showGlobalToast(msg, isDenied ? 'warning' : 'error', 3800);
+      if (placeCardDistance && !userLocation) {
+        placeCardDistance.textContent = isDenied
+          ? 'Chưa cấp quyền GPS — bật vị trí để đo khoảng cách'
+          : 'Không xác định được GPS — chạm Định vị để thử lại';
+      }
     } finally {
       btnLocate.classList.remove('is-locating');
       btnLocate.disabled = false;
+      btnLocate.removeAttribute('aria-busy');
     }
   });
 
   // ---------------------------------------------------------------------------
-  // 9. Bootstrap Trip & Safe Map Resize Handling
+  // 9. Bootstrap Trip & Safe Map Resize Handling (Skeleton + Error/Retry)
   // ---------------------------------------------------------------------------
-  (async () => {
-    const params = new URLSearchParams(window.location.search);
-    const tripIdParam = params.get('trip_id') || '';
-    const placeIdParam = params.get('place_id') || '';
-
-    const active = tripsService.getActiveTrip();
-    const draft = tripsService.getCurrentDraftTrip();
-
-    if (tripIdParam) {
-      const { trip } = await tripsService.getActiveTripOrById(tripIdParam);
-      currentTrip = trip || active || draft || MOCK_APPLIED_TRIP_ACTIVE;
-    } else {
-      currentTrip = active || draft || MOCK_APPLIED_TRIP_ACTIVE;
+  async function loadMapTrip() {
+    if (stopsTrackEl) {
+      renderLoadingState(stopsTrackEl, { message: 'Đang tải điểm dừng trên bản đồ...', variant: 'skeleton', count: 2 });
     }
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tripIdParam = params.get('trip_id') || '';
+      const placeIdParam = params.get('place_id') || '';
 
-    // Nếu mở từ link "Chỉ đường" kèm place_id -> tự động chọn đúng ngày chứa địa điểm đó
-    if (placeIdParam && Array.isArray(currentTrip.days)) {
-      const matchingDay = currentTrip.days.find((d) =>
-        (d.items || []).some((it) => it.place_id === placeIdParam || it.item_id === placeIdParam)
-      );
-      selectedDayFilter = matchingDay ? Number(matchingDay.day_number) : 1;
-    } else {
-      selectedDayFilter = 1;
+      const active = tripsService.getActiveTrip();
+      const draft = tripsService.getCurrentDraftTrip();
+
+      if (tripIdParam) {
+        const { trip } = await tripsService.getActiveTripOrById(tripIdParam);
+        currentTrip = trip || active || draft || MOCK_APPLIED_TRIP_ACTIVE;
+      } else {
+        currentTrip = active || draft || MOCK_APPLIED_TRIP_ACTIVE;
+      }
+
+      // Nếu mở từ link "Chỉ đường" kèm place_id -> tự động chọn đúng ngày chứa địa điểm đó
+      if (placeIdParam && Array.isArray(currentTrip.days)) {
+        const matchingDay = currentTrip.days.find((d) =>
+          (d.items || []).some((it) => it.place_id === placeIdParam || it.item_id === placeIdParam)
+        );
+        selectedDayFilter = matchingDay ? Number(matchingDay.day_number) : 1;
+      } else {
+        selectedDayFilter = 1;
+      }
+
+      renderTripSelector(currentTrip);
+      renderDayFilterBar(currentTrip);
+      renderMapAndStops(placeIdParam);
+
+      // Đảm bảo Leaflet tính đúng kích thước sau khi font/layout mobile hoàn tất
+      setTimeout(() => map.invalidateSize(), 120);
+      setTimeout(() => map.invalidateSize(), 450);
+    } catch (err) {
+      const msg = err?.message || 'Không thể tải lộ trình bản đồ lúc này. Vui lòng thử lại.';
+      showGlobalToast(msg, 'error');
+      renderErrorState(stopsTrackEl, {
+        title: 'Không thể tải lộ trình bản đồ',
+        message: msg,
+        onRetry: loadMapTrip,
+        compact: true
+      });
     }
+  }
 
-    renderTripSelector(currentTrip);
-    renderDayFilterBar(currentTrip);
-    renderMapAndStops(placeIdParam);
-
-    // Đảm bảo Leaflet tính đúng kích thước sau khi font/layout mobile hoàn tất
-    setTimeout(() => map.invalidateSize(), 120);
-    setTimeout(() => map.invalidateSize(), 450);
-  })();
+  loadMapTrip();
 
   window.addEventListener('resize', () => {
     map.invalidateSize();

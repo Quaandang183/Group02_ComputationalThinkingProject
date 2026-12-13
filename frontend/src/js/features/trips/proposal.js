@@ -6,6 +6,15 @@
 
 import { tripsService } from '../../services/trips.service.js';
 import '../../core/config.js';
+import {
+  renderLoadingState,
+  clearLoadingState,
+  renderEmptyState,
+  renderErrorState,
+  setButtonLoading,
+  showToast as showGlobalToast,
+  initGlobalNetworkAndKeyboardGuard
+} from '../../components/ui-state.js';
 
 const CATEGORY_META = {
   accommodation: { label: 'Lưu trú', colorClass: 'prop-seg-stay' },
@@ -60,6 +69,7 @@ function getShortDestination(dest) {
 }
 
 function initProposalPage() {
+  initGlobalNetworkAndKeyboardGuard();
   const matchBadgeText = document.getElementById('proposalMatchText');
   const statusPillEl = document.getElementById('proposalStatusPill');
   const pageTitleEl = document.getElementById('proposalPageTitle');
@@ -128,8 +138,15 @@ function initProposalPage() {
       loadingOverlay.classList.toggle('active', loading);
       loadingOverlay.setAttribute('aria-hidden', loading ? 'false' : 'true');
     }
-    if (btnSubmitReplan) btnSubmitReplan.disabled = loading;
-    if (btnApplyProposal) btnApplyProposal.classList.toggle('disabled', loading);
+    setButtonLoading(btnSubmitReplan, loading, 'Đang tạo phương án...');
+    if (btnApplyProposal) {
+      btnApplyProposal.classList.toggle('disabled', loading);
+      if (loading) {
+        btnApplyProposal.setAttribute('aria-busy', 'true');
+      } else {
+        btnApplyProposal.removeAttribute('aria-busy');
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -238,8 +255,15 @@ function initProposalPage() {
   function renderDayTimeline(trip, dayNumber) {
     if (!timelineWrap) return;
     const dayObj = (trip.days || []).find((d) => d.day_number === dayNumber) || trip.days?.[0];
-    if (!dayObj) {
-      timelineWrap.innerHTML = '<div style="padding:16px;text-align:center;color:#66745F;font-size:13px;">Chưa có hoạt động cho ngày này.</div>';
+    if (!dayObj || !Array.isArray(dayObj.items) || dayObj.items.length === 0) {
+      renderEmptyState(timelineWrap, {
+        title: 'Chưa có hoạt động cho ngày này',
+        description: 'Bạn có thể tạo lại phương án với AI hoặc quay lại điều chỉnh thông tin chuyến đi.',
+        icon: 'compass',
+        actionLabel: 'Tạo lại với AI',
+        onAction: openReplanModal,
+        compact: true
+      });
       return;
     }
 
@@ -316,6 +340,7 @@ function initProposalPage() {
     });
 
     timelineWrap.innerHTML = html;
+    clearLoadingState(timelineWrap);
   }
 
   // ---------------------------------------------------------------------------
@@ -550,21 +575,45 @@ function initProposalPage() {
   });
 
   // ---------------------------------------------------------------------------
-  // 8. Bootstrap Data Load
+  // 8. Bootstrap Data Load (Skeleton + Error/Retry State)
   // ---------------------------------------------------------------------------
-  (async () => {
+  async function loadProposal() {
+    if (timelineWrap) {
+      renderLoadingState(timelineWrap, { message: 'Đang tải đề xuất lịch trình AI...', variant: 'skeleton', count: 3 });
+    }
     try {
       const params = new URLSearchParams(window.location.search);
       const tripId = params.get('trip_id') || '';
       const { trip, isDemoFallback } = await tripsService.getTripDetail(tripId);
+      if (!trip) {
+        renderEmptyState(timelineWrap, {
+          title: 'Chưa có bản đề xuất nào',
+          description: 'Hãy nhập thông tin chuyến đi để AI xây dựng lịch trình tối ưu cho bạn.',
+          icon: 'compass',
+          actionLabel: 'Tạo chuyến đi mới',
+          onAction: () => {
+            window.location.href = './plan.html';
+          }
+        });
+        return;
+      }
       renderFullProposal(trip);
       if (isDemoFallback) {
         showToast('Đang hiển thị bản đề xuất mẫu Đà Lạt 3N2Đ (Chế độ xem trước Demo).', 'info');
       }
     } catch (err) {
-      showToast(err?.message || 'Không thể tải dữ liệu đề xuất lịch trình.', 'error');
+      const msg = err?.message || 'Không thể tải dữ liệu đề xuất lịch trình. Vui lòng thử lại.';
+      showToast(msg, 'error');
+      showGlobalToast(msg, 'error');
+      renderErrorState(timelineWrap, {
+        title: 'Không thể tải bản đề xuất',
+        message: msg,
+        onRetry: loadProposal
+      });
     }
-  })();
+  }
+
+  loadProposal();
 }
 
 if (document.readyState === 'loading') {
