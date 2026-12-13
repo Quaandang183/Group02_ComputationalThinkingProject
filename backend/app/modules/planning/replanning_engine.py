@@ -1,10 +1,13 @@
 """Replan a rejected stop and propose verifiable responses to disruptions."""
+import asyncio
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from math import isfinite
 from typing import Any, Literal
 
+import httpx
+from fastapi import HTTPException
 from pydantic import ValidationError
 from app.modules.recommendation.reranker import field, normalized, rank_places
 from app.modules.planning.prompts import NoticeTrigger, PlanDraft, format_replan_notice
@@ -112,7 +115,8 @@ class AsyncReplanResult:
 
 async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: int, affected_place: Any,
         candidates: Iterable[Any], check_feasible: Callable[[PlanDraft], Awaitable[Any]],
-        trigger: str="feedback", radius_km: float | None=None, max_attempts: int=8) -> AsyncReplanResult:
+        trigger: str="feedback", radius_km: float | None=None, max_attempts: int=8,
+        verification_timeout_seconds: float=8.0) -> AsyncReplanResult:
     """Async Backend adapter: choose unused catalog ID, check each candidate without mutation.
 
     For weather, only indoor alternatives are accepted. Distance is an initial
@@ -123,6 +127,8 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
     day=plan.days[day_number-1]; affected_id=field(affected_place,"id")
     if not 0<=stop_index<len(day.stops) or day.stops[stop_index].place_id!=affected_id: raise ValueError("Stale stop")
     if not 1<=max_attempts<=20: raise ValueError("Invalid attempt limit")
+    if not isfinite(verification_timeout_seconds) or verification_timeout_seconds <= 0:
+        raise ValueError("Verification timeout must be positive and finite")
     used={stop.place_id for d in plan.days for stop in d.stops}; ranked=[]
     for place in candidates:
         pid=field(place,"id")
@@ -134,11 +140,24 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
         if radius_km is not None and dist>radius_km: continue
         score=float(field(place,"rating_score",0) or 0)
         ranked.append((dist,-score,str(pid),place))
-    for _,_,_,candidate in sorted(ranked,key=lambda x:x[:3])[:max_attempts]:
-        data=plan.model_dump()
-        data["days"][day_number-1]["stops"][stop_index].update(place_id=field(candidate,"id"),ai_reason="Địa điểm thay thế theo phản hồi hoặc cảnh báo của TripWise.")
-        try: changed=PlanDraft.model_validate(data)
-        except ValidationError: continue
-        report=await check_feasible(changed)
-        if report.feasible: return AsyncReplanResult(changed,candidate,report)
-    return AsyncReplanResult(None,None,None)
+    try:
+        async with asyncio.timeout(verification_timeout_seconds):
+            for _, _, _, candidate in sorted(ranked, key=lambda item: item[:3])[:max_attempts]:
+                data = plan.model_dump()
+                data["days"][day_number - 1]["stops"][stop_index].update(
+                    place_id=field(candidate, "id"),
+                    ai_reason="Điểm thay thế phù hợp với lịch trình hiện tại.",
+                )
+                try:
+                    changed = PlanDraft.model_validate(data)
+                except ValidationError:
+                    continue
+                report = await check_feasible(changed)
+                if report.feasible and report.verified:
+                    return AsyncReplanResult(changed, candidate, report)
+    except (TimeoutError, httpx.RequestError):
+        pass
+    except HTTPException as exc:
+        if exc.status_code not in {408, 429, 502, 503, 504}:
+            raise
+    return AsyncReplanResult(None, None, None)
