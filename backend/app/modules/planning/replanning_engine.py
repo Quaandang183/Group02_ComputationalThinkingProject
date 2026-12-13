@@ -1,14 +1,14 @@
-"""Replace one rejected stop only when Backend confirms feasibility."""
+"""Replan a rejected stop and propose verifiable responses to disruptions."""
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from math import isfinite
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import ValidationError
-
-from ..recommendation.reranker import field, normalized, rank_places
-from .prompts import NoticeTrigger, PlanDraft, format_replan_notice
+from app.modules.recommendation.reranker import field, normalized, rank_places
+from app.modules.planning.prompts import NoticeTrigger, PlanDraft, format_replan_notice
+from app.modules.tool_usage.maps_service import haversine_km
 
 OptimizeRoute = Callable[[PlanDraft], PlanDraft | None]
 CheckFeasible = Callable[[PlanDraft], bool | None]
@@ -27,10 +27,8 @@ def _place_counts(plan: PlanDraft) -> dict[int, Counter[str]]:
 
 
 def _locked_slots(plan: PlanDraft, locked: set[str]) -> dict[tuple[int, int], tuple[str, str, str]]:
-    return {
-        (day.day_number, index): (stop.place_id, stop.start_time, stop.end_time)
-        for day in plan.days for index, stop in enumerate(day.stops) if stop.place_id in locked
-    }
+    return {(day.day_number,index):(stop.place_id,stop.start_time,stop.end_time)
+        for day in plan.days for index,stop in enumerate(day.stops) if stop.place_id in locked}
 
 
 def replan_stop(plan: PlanDraft, *, day_number: int, stop_index: int, rejected_place_id: str,
@@ -38,119 +36,109 @@ def replan_stop(plan: PlanDraft, *, day_number: int, stop_index: int, rejected_p
                 check_feasible: CheckFeasible, profile: object = None,
                 excluded_place_ids: Iterable[str] = (), locked_place_ids: Iterable[str] = (),
                 max_attempts: int = 5) -> ReplanResult:
-    """Use backend-filtered candidates. Index is zero-based; None means unavailable."""
-    if not 1 <= day_number <= len(plan.days):
-        raise ValueError("Unknown itinerary day")
-    day = plan.days[day_number - 1]
-    if not 0 <= stop_index < len(day.stops) or day.stops[stop_index].place_id != rejected_place_id:
-        raise ValueError("Feedback does not refer to the current stop")
-    if not 1 <= len(" ".join(feedback_reason.split())) <= 500 or not 1 <= max_attempts <= 20:
-        raise ValueError("Invalid feedback or attempt count")
-    locked = set(locked_place_ids)
-    if rejected_place_id in locked:
-        raise ValueError("A required stop cannot be replaced")
-    locked_slots = _locked_slots(plan, locked)
-
-    used = {s.place_id for d in plan.days for s in d.stops}
-    ranked = rank_places(candidates, profile, exclude_ids=used | set(excluded_place_ids))
-    if not ranked:
-        return ReplanResult("no_replacement")
-    if any(word in normalized(feedback_reason) for word in ("mưa", "ngoài trời", "rain", "outdoor")):
-        ranked.sort(key=lambda item: field(item.place, "is_indoor") is not True)
-
+    """Original AI interface: preserve locked stops, verify each optimized proposal."""
+    if not 1<=day_number<=len(plan.days): raise ValueError("Unknown itinerary day")
+    day=plan.days[day_number-1]
+    if not 0<=stop_index<len(day.stops) or day.stops[stop_index].place_id!=rejected_place_id: raise ValueError("Feedback does not refer to the current stop")
+    if not 1<=len(" ".join(feedback_reason.split()))<=500 or not 1<=max_attempts<=20: raise ValueError("Invalid feedback or attempt count")
+    locked=set(locked_place_ids)
+    if rejected_place_id in locked: raise ValueError("A required stop cannot be replaced")
+    slots=_locked_slots(plan,locked)
+    used={s.place_id for d in plan.days for s in d.stops}
+    ranked=rank_places(candidates,profile,exclude_ids=used|set(excluded_place_ids))
+    if not ranked: return ReplanResult("no_replacement")
+    if any(word in normalized(feedback_reason) for word in ("mưa","ngoài trời","rain","outdoor")):
+        ranked.sort(key=lambda item:field(item.place,"is_indoor") is not True)
     for item in ranked[:max_attempts]:
-        data = plan.model_dump()
-        data["days"][day_number - 1]["stops"][stop_index].update(
-            place_id=item.place_id, ai_reason="Địa điểm thay thế theo phản hồi của bạn.",
-        )
+        data=plan.model_dump(); data["days"][day_number-1]["stops"][stop_index].update(place_id=item.place_id,ai_reason="Địa điểm thay thế theo phản hồi của bạn.")
         try:
-            draft = PlanDraft.model_validate(data)
-            expected = _place_counts(draft)
-            optimized = optimize_route(draft)
-            if optimized is None:
-                continue
-            checked = PlanDraft.model_validate(optimized.model_dump())
-        except ValidationError:
-            continue
-        if (
-            _place_counts(checked) == expected
-            and _locked_slots(checked, locked) == locked_slots
-            and check_feasible(checked.model_copy(deep=True)) is True
-        ):
-            return ReplanResult("proposed", checked, item.place_id)
+            draft=PlanDraft.model_validate(data); expected=_place_counts(draft)
+            optimized=optimize_route(draft)
+            if optimized is None: continue
+            checked=PlanDraft.model_validate(optimized.model_dump())
+        except ValidationError: continue
+        if _place_counts(checked)==expected and _locked_slots(checked,locked)==slots and check_feasible(checked.model_copy(deep=True)) is True:
+            return ReplanResult("proposed",checked,item.place_id)
     return ReplanResult("not_verified")
 
 
-_NOTICE_TYPES = {"rain": "WEATHER", "traffic": "TRAFFIC", "closure": "CLOSED"}
-_INCIDENT_REASONS = {"rain": "Dự báo mưa", "traffic": "Ùn tắc giao thông", "closure": "Điểm đến đóng cửa"}
+_NOTICE_TYPES={"rain":"WEATHER","traffic":"TRAFFIC","closure":"CLOSED"}
+_INCIDENT_REASONS={"rain":"Dự báo mưa","traffic":"Ùn tắc giao thông","closure":"Điểm đến đóng cửa"}
 
 
 @dataclass(frozen=True)
 class IncidentReplan:
-    """Carry an optional verified proposal and fields for Backend to persist."""
-
     result: ReplanResult
-    notification: dict[str, object]
+    notification: dict[str,object]
 
 
-def suggest_nearby_replan(
-    plan: PlanDraft, *, day_number: int, stop_index: int, affected_place: object,
-    trigger: NoticeTrigger, candidates: Iterable[object], road_distance_km: RoadDistanceKm,
-    optimize_route: OptimizeRoute, check_feasible: CheckFeasible, profile: object = None,
-    locked_place_ids: Iterable[str] = (), excluded_place_ids: Iterable[str] = (),
-    radius_km: float = 5.0,
-) -> IncidentReplan:
-    """Suggest a nearby change after Backend reports a disruption; never apply it."""
-    if trigger not in _NOTICE_TYPES:
-        raise ValueError("Unsupported disruption")
-    if isinstance(radius_km, bool) or not isfinite(radius_km) or radius_km <= 0:
-        raise ValueError("Search radius must be positive and finite")
-    affected_id = field(affected_place, "id")
-    if not 1 <= day_number <= len(plan.days):
-        raise ValueError("Unknown itinerary day")
-    day = plan.days[day_number - 1]
-    if not 0 <= stop_index < len(day.stops) or day.stops[stop_index].place_id != affected_id:
-        raise ValueError("Incident does not refer to the current stop")
-
-    locked = set(locked_place_ids)
-    excluded = set(excluded_place_ids) | {s.place_id for d in plan.days for s in d.stops}
-    nearby: dict[str, object] = {}
-    result = ReplanResult("no_replacement")
+def suggest_nearby_replan(plan: PlanDraft, *, day_number: int, stop_index: int, affected_place: object,
+        trigger: NoticeTrigger,candidates: Iterable[object],road_distance_km: RoadDistanceKm,
+        optimize_route: OptimizeRoute,check_feasible: CheckFeasible,profile: object=None,
+        locked_place_ids: Iterable[str]=(),excluded_place_ids: Iterable[str]=(),radius_km: float=5.0) -> IncidentReplan:
+    """Original synchronous AI interface, retained for other modules."""
+    if trigger not in _NOTICE_TYPES: raise ValueError("Unsupported disruption")
+    if isinstance(radius_km,bool) or not isfinite(radius_km) or radius_km<=0: raise ValueError("Search radius must be positive and finite")
+    affected_id=field(affected_place,"id")
+    if not 1<=day_number<=len(plan.days): raise ValueError("Unknown itinerary day")
+    day=plan.days[day_number-1]
+    if not 0<=stop_index<len(day.stops) or day.stops[stop_index].place_id!=affected_id: raise ValueError("Incident does not refer to the current stop")
+    locked=set(locked_place_ids); excluded=set(excluded_place_ids)|{s.place_id for d in plan.days for s in d.stops}
+    nearby={}; result=ReplanResult("no_replacement")
     if affected_id not in locked:
         for place in candidates:
-            pid = field(place, "id")
-            if not isinstance(pid, str) or not pid.strip() or pid in excluded or pid in nearby:
-                continue
-            if trigger == "rain" and field(place, "is_indoor") is not True:
-                continue
-            distance = road_distance_km(affected_id, pid)
-            if isinstance(distance, (int, float)) and not isinstance(distance, bool) and 0 <= distance <= radius_km:
-                nearby[pid] = place
+            pid=field(place,"id")
+            if not isinstance(pid,str) or not pid.strip() or pid in excluded or pid in nearby: continue
+            if trigger=="rain" and field(place,"is_indoor") is not True: continue
+            distance=road_distance_km(affected_id,pid)
+            if isinstance(distance,(int,float)) and not isinstance(distance,bool) and 0<=distance<=radius_km: nearby[pid]=place
+        result=replan_stop(plan,day_number=day_number,stop_index=stop_index,rejected_place_id=affected_id,
+            feedback_reason=_INCIDENT_REASONS[trigger],candidates=nearby.values(),optimize_route=optimize_route,
+            check_feasible=check_feasible,profile=profile,excluded_place_ids=excluded,locked_place_ids=locked)
+    suggested_id=result.replacement_place_id; action={}; new_name=None
+    if result.status=="proposed" and suggested_id is not None:
+        new_name=str(field(nearby[suggested_id],"name") or "địa điểm được đề xuất")
+        action={"day_number":day_number,"stop_index":stop_index,"affected_place_id":affected_id,"suggested_place_id":suggested_id}
+    title,message=format_replan_notice(trigger,str(field(affected_place,"name") or "điểm hẹn"),new_name)
+    return IncidentReplan(result,{"type":_NOTICE_TYPES[trigger],"title":title,"message":message,"action_payload":action})
 
-        result = replan_stop(
-            plan, day_number=day_number, stop_index=stop_index, rejected_place_id=affected_id,
-            feedback_reason=_INCIDENT_REASONS[trigger], candidates=nearby.values(),
-            optimize_route=optimize_route, check_feasible=check_feasible, profile=profile,
-            excluded_place_ids=excluded, locked_place_ids=locked,
-        )
 
-    suggested_id = result.replacement_place_id
-    new_name = None
-    action: dict[str, str | int] = {}
-    if result.status == "proposed" and suggested_id is not None:
-        new_name = str(field(nearby[suggested_id], "name") or "địa điểm được đề xuất")
-        action = {
-            "day_number": day_number,
-            "stop_index": stop_index,
-            "affected_place_id": affected_id,
-            "suggested_place_id": suggested_id,
-        }
-    title, message = format_replan_notice(
-        trigger, str(field(affected_place, "name") or "điểm hẹn"), new_name,
-    )
-    return IncidentReplan(result, {
-        "type": _NOTICE_TYPES[trigger],
-        "title": title,
-        "message": message,
-        "action_payload": action,
-    })
+@dataclass(frozen=True)
+class AsyncReplanResult:
+    plan: PlanDraft | None
+    candidate: Any | None
+    report: Any | None
+
+
+async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: int, affected_place: Any,
+        candidates: Iterable[Any], check_feasible: Callable[[PlanDraft], Awaitable[Any]],
+        trigger: str="feedback", radius_km: float | None=None, max_attempts: int=8) -> AsyncReplanResult:
+    """Async Backend adapter: choose unused catalog ID, check each candidate without mutation.
+
+    For weather, only indoor alternatives are accepted. Distance is an initial
+    straight-line filter, not evidence of a drivable route. The async callback
+    checks feasibility and reports whether the necessary evidence is complete.
+    """
+    if not 1<=day_number<=len(plan.days): raise ValueError("Unknown day")
+    day=plan.days[day_number-1]; affected_id=field(affected_place,"id")
+    if not 0<=stop_index<len(day.stops) or day.stops[stop_index].place_id!=affected_id: raise ValueError("Stale stop")
+    if not 1<=max_attempts<=20: raise ValueError("Invalid attempt limit")
+    used={stop.place_id for d in plan.days for stop in d.stops}; ranked=[]
+    for place in candidates:
+        pid=field(place,"id")
+        if not pid or pid in used or field(place,"verification_status","verified")!="verified": continue
+        if trigger=="rain" and field(place,"is_indoor") is not True: continue
+        dist=float("inf")
+        try: dist=haversine_km((float(field(affected_place,"latitude")),float(field(affected_place,"longitude"))), (float(field(place,"latitude")),float(field(place,"longitude"))))
+        except (TypeError,ValueError): pass
+        if radius_km is not None and dist>radius_km: continue
+        score=float(field(place,"rating_score",0) or 0)
+        ranked.append((dist,-score,str(pid),place))
+    for _,_,_,candidate in sorted(ranked,key=lambda x:x[:3])[:max_attempts]:
+        data=plan.model_dump()
+        data["days"][day_number-1]["stops"][stop_index].update(place_id=field(candidate,"id"),ai_reason="Địa điểm thay thế theo phản hồi hoặc cảnh báo của TripWise.")
+        try: changed=PlanDraft.model_validate(data)
+        except ValidationError: continue
+        report=await check_feasible(changed)
+        if report.feasible: return AsyncReplanResult(changed,candidate,report)
+    return AsyncReplanResult(None,None,None)

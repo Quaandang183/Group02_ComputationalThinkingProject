@@ -117,6 +117,8 @@ class Place(Base):
 
     __table_args__ = (
         Index("idx_places_coordinates", "latitude", "longitude"),
+        Index("idx_places_city_category", "city", "category"),
+        Index("idx_places_status_city_category", "verification_status", "city", "category"),
         Index("idx_places_category_rating", "category", "rating_score"),
     )
 
@@ -221,13 +223,13 @@ class Notification(Base):
     __tablename__ = "notifications"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    trip_id = Column(String(36), ForeignKey("trips.id", ondelete="SET NULL"), nullable=True)
+    trip_id = Column(String(36), ForeignKey("trips.id", ondelete="SET NULL"), nullable=True, index=True)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     type = Column(String(50), nullable=False)  # WEATHER/TRAFFIC/CLOSED/CHECKIN/GROUP
     title = Column(String(200), nullable=False)
     message = Column(Text, nullable=False)
     action_payload = Column(get_json_type(), default=dict)  # lưu suggested_place_id
-    is_read = Column(Boolean, default=False, nullable=False)
+    is_read = Column(Boolean, default=False, nullable=False, index=True)
     created_at = Column(DateTime, default=utcnow)
 
     # Relationships

@@ -1,105 +1,95 @@
+"""TripWise API entry point, with legacy /api and Frontend /api/v1 routes."""
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator, Dict, Any
-from fastapi import FastAPI, Request
+import os
+from fastapi import FastAPI,Request,APIRouter,Depends,HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from slowapi import Limiter
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
+from fastapi.encoders import jsonable_encoder
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from slowapi.middleware import SlowAPIMiddleware
+from slowapi.errors import RateLimitExceeded
+from sqlalchemy.orm import Session
 
-from app.database.connection import Base, engine, check_db_connection
-
-# Khởi tạo bộ giới hạn tần suất gọi API (Rate Limiter)
-try:
-    from app.core.security import limiter
-except (ImportError, AttributeError):
-    limiter = Limiter(
-        key_func=get_remote_address,
-        default_limits=["60/minute"],
-        config_filename=None,  # Tránh lỗi UnicodeDecodeError trên Windows khi .env có tiếng Việt
-    )
-
+from app.core.config import settings
+from app.core.security import limiter,create_access_token
+from app.database.connection import Base,engine,check_db_connection,get_db
+from app.database import models
+from app.api.auth_routes import router as auth_router,RegisterRequest,LoginRequest,register,login,UserPublic
+from app.api.dependencies import get_current_user
+from app.api.trip_routes import router as trip_router
+from app.api.culture_routes import router as culture_router
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Khởi tạo các bảng Database (nếu chưa có) ngay khi Server bắt đầu chạy."""
-    try:
-        # Import models để SQLAlchemy nhận diện các bảng trước khi gọi create_all
-        import app.database.models  # noqa: F401
-    except ImportError:
-        pass
+async def lifespan(app:FastAPI):
     Base.metadata.create_all(bind=engine)
     yield
 
-
-app = FastAPI(
-    title="TripWise AI TravelAgent API",
-    description="Hệ thống Backend lập kế hoạch du lịch thông minh & đồng bộ nhóm cho ứng dụng TripWise.",
-    version="1.0.0",
-    lifespan=lifespan,
-)
-
-# 1. Gắn Rate Limiter và trình xử lý lỗi vượt quá giới hạn (HTTP 429)
-app.state.limiter = limiter
+app=FastAPI(title="TripWise AI TravelAgent API",description="Lập lịch, cộng tác nhóm và quản lý chi phí chuyến đi.",version="1.1.0",lifespan=lifespan)
+app.state.limiter=limiter
 app.add_middleware(SlowAPIMiddleware)
 
-
 @app.exception_handler(RateLimitExceeded)
-async def custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
-    """Trả về thông báo lỗi tiếng Việt chuẩn khi người dùng spam gọi AI quá nhanh."""
-    return JSONResponse(
-        status_code=429,
-        content={"detail": "Bạn đang thao tác quá nhanh. Vui lòng đợi ít phút trước khi thử lại."},
-    )
+async def custom_rate_limit_handler(request:Request,exc:RateLimitExceeded):
+    return JSONResponse(status_code=429,content={"detail":"Bạn đang thao tác quá nhanh. Vui lòng thử lại sau."})
 
+@app.exception_handler(StarletteHTTPException)
+async def structured_http_error(request: Request, exc: StarletteHTTPException):
+    # Keep FastAPI detail for legacy clients and add the Frontend error envelope.
+    detail = exc.detail
+    if isinstance(detail, dict):
+        message = str(detail.get("message", "Yêu cầu không thành công"))
+        code = str(detail.get("code", f"HTTP_{exc.status_code}"))
+        details = [{"field": key, "actual": val} for key, val in detail.items() if key not in {"message", "code"}]
+        if "distance_meters" in detail:
+            details = [{"field": "distance_meters", "actual": detail["distance_meters"], "max_allowed": detail.get("max_allowed", 300)}]
+    else:
+        message, code, details = str(detail), f"HTTP_{exc.status_code}", []
+    return JSONResponse(status_code=exc.status_code, content=jsonable_encoder({"detail":detail,"error":{"code":code,"message":message,"details":details}}), headers=exc.headers)
 
-# 2. Cấu hình CORS Middleware cho phép Mobile App kết nối
-import os
+raw_origins=os.getenv("ALLOWED_ORIGINS",settings.ALLOWED_ORIGINS)
+allowed_origins=[x.strip() for x in raw_origins.split(",") if x.strip()]
+if settings.APP_ENV=="development":
+    allowed_origins=list(dict.fromkeys(allowed_origins+["http://localhost:5173","http://127.0.0.1:5173","http://localhost","https://localhost","capacitor://localhost"]))
+app.add_middleware(CORSMiddleware,allow_origins=allowed_origins,allow_credentials="*" not in allowed_origins,allow_methods=["*"],allow_headers=["*"])
 
-# Đọc danh sách nguồn hợp lệ từ .env của Security & DB (nếu có)
-raw_origins = os.getenv("ALLOWED_ORIGINS", "*")
-allowed_origins = [origin.strip() for origin in raw_origins.split(",")] if raw_origins != "*" else ["*"]
+# Existing API remains available. Fail on a missing import rather than silently dropping a router.
+app.include_router(auth_router,prefix="/api/auth",tags=["Authentication"])
+app.include_router(trip_router,prefix="/api/trips",tags=["Trips & AI Planning"],include_in_schema=False)
+app.include_router(culture_router,prefix="/api",tags=["Culture & Smart Notice"],include_in_schema=False)
+app.include_router(trip_router,prefix="/api/v1/trips",tags=["Trips & AI Planning"])
+app.include_router(culture_router,prefix="/api/v1",tags=["Culture & Smart Notice"])
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Adapter: the frontend contract expects a token on register, and user_id rather than id.
+# Reuse the existing Security & DB authentication functions instead of duplicating password logic.
+auth_v1=APIRouter()
 
-# 3. Tự động nạp các Router từ thư mục app/api/ (An toàn ngay cả khi các file route đang trống)
-try:
-    from app.api.auth_routes import router as auth_router
-    app.include_router(auth_router, prefix="/api/auth", tags=["Authentication"])
-except (ImportError, AttributeError):
-    pass
+def _user_json(user:UserPublic):
+    return {**user.model_dump(mode="json"),"user_id":user.id}
 
-try:
-    from app.api.trip_routes import router as trip_router
-    app.include_router(trip_router, prefix="/api/trips", tags=["Trips & AI Planning"])
-except (ImportError, AttributeError):
-    pass
+def _auth_json(token:str,user:UserPublic):
+    return {"access_token":token,"token_type":"bearer","expires_in":settings.ACCESS_TOKEN_EXPIRE_MINUTES*60,"user":_user_json(user)}
 
-try:
-    from app.api.culture_routes import router as culture_router
-    app.include_router(culture_router, prefix="/api", tags=["Culture & Smart Notice"])
-except (ImportError, AttributeError):
-    pass
+@auth_v1.post("/register",status_code=201)
+def register_v1(payload:RegisterRequest,db:Session=Depends(get_db)):
+    user=register(payload,db)
+    return _auth_json(create_access_token({"sub":user.id}),user)
 
+@auth_v1.post("/login")
+def login_v1(payload:LoginRequest,db:Session=Depends(get_db)):
+    result=login(payload,db)
+    return _auth_json(result.access_token,result.user)
 
-@app.get("/", tags=["Health Check"])
-def root() -> Dict[str, str]:
-    """Endpoint mặc định kiểm tra Server FastAPI đã trực tuyến."""
-    return {"message": "Chào mừng đến với TripWise AI Backend!"}
+@auth_v1.get("/me")
+def me_v1(user:models.User=Depends(get_current_user)):
+    return _user_json(UserPublic.from_user(user))
 
+app.include_router(auth_v1,prefix="/api/v1/auth",tags=["Authentication v1"])
 
-@app.get("/health", tags=["Health Check"])
-def health_check() -> Dict[str, Any]:
-    """Kiểm tra trạng thái hoạt động của Server và kết nối Database thực tế."""
-    db_ok = check_db_connection()
-    return {
-        "status": "healthy" if db_ok else "error",
-        "database_connected": db_ok,
-    }
+@app.get("/",tags=["Health Check"])
+def root():
+    return {"message":"Chào mừng đến với TripWise AI Backend!"}
+
+@app.get("/health",tags=["Health Check"])
+def health_check():
+    ok=check_db_connection()
+    return {"status":"healthy" if ok else "error","database_connected":ok}
