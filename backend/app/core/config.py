@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     # AI & External Tool Services
     GEMINI_API_KEY: str = Field(default="", description="Google Gemini AI Vision & Planning API Key")
     GOOGLE_MAPS_API_KEY: str = Field(default="", description="Google Maps Platform API Key")
+    TOMTOM_API_KEY: str = Field(default="", description="TomTom Routing & Traffic API Key")
     OPENWEATHER_API_KEY: str = Field(default="", description="OpenWeatherMap API Key")
 
     # Security & Auth Settings (JWT)
@@ -85,7 +86,9 @@ class Settings(BaseSettings):
             "default_rate_limit": self.DEFAULT_RATE_LIMIT,
             "ai_rate_limit": self.AI_RATE_LIMIT,
             "has_gemini_key": bool(self.GEMINI_API_KEY),
-            "has_maps_key": bool(self.GOOGLE_MAPS_API_KEY),
+            "has_maps_key": bool(self.GOOGLE_MAPS_API_KEY or self.TOMTOM_API_KEY),
+            "has_google_maps_key": bool(self.GOOGLE_MAPS_API_KEY),
+            "has_tomtom_key": bool(self.TOMTOM_API_KEY),
             "has_weather_key": bool(self.OPENWEATHER_API_KEY),
             "using_default_jwt_secret": self.JWT_SECRET_KEY == DEFAULT_DEV_JWT_SECRET,
         }

@@ -54,8 +54,13 @@ def _editable(trip:Trip):
     if trip.status=="COMPLETED": _error(409,"Chuyến đi đã kết thúc")
 
 
+def _as_date(value: date | datetime) -> date:
+    """Normalize PostgreSQL DATE and SQLite datetime values to a calendar date."""
+    return date(value.year, value.month, value.day)
+
+
 def _days_count(trip:Trip)->int:
-    count=(trip.end_date.date()-trip.start_date.date()).days+1
+    count=(_as_date(trip.end_date)-_as_date(trip.start_date)).days+1
     if not 1<=count<=30: _error(422,"Chuyến đi phải từ 1 đến 30 ngày")
     return count
 
@@ -141,8 +146,8 @@ async def _check_plan(db:Session,trip:Trip,plan:PlanDraft,party_size:int,*,forec
     if len(plan.days)!=_days_count(trip):_error(422,"Số ngày lịch trình không khớp chuyến đi")
     ids={s.place_id for d in plan.days for s in d.stops}
     places=_get_verified_places(db,ids,trip.destination_city or "")
-    if forecasts is None:forecasts=await _get_forecasts(trip.start_date.date(),trip.end_date.date(),list(places.values()))
-    report=await check_plan_feasibility(_plan_days(plan),places,start_date=trip.start_date.date(),total_budget=float(trip.total_budget or 0),party_size=party_size,forecasts=forecasts,hard_constraints={"weather_conflicts_are_warnings":incident})
+    if forecasts is None:forecasts=await _get_forecasts(_as_date(trip.start_date),_as_date(trip.end_date),list(places.values()))
+    report=await check_plan_feasibility(_plan_days(plan),places,start_date=_as_date(trip.start_date),total_budget=float(trip.total_budget or 0),party_size=party_size,forecasts=forecasts,hard_constraints={"weather_conflicts_are_warnings":incident})
     return report,places
 
 
@@ -158,8 +163,8 @@ def _warnings(report)->list[dict]:
 def _trip_summary(db:Session,trip:Trip,rows:list[Itinerary]|None=None)->dict:
     rows=q.list_itinerary_rows(db,trip.id) if rows is None else rows
     return {"trip_id":trip.id,"id":trip.id,"status":trip.status,"title":trip.title,"destination":trip.destination_city,
-        "start_date":trip.start_date.date().isoformat() if trip.start_date else None,"end_date":trip.end_date.date().isoformat() if trip.end_date else None,
-        "num_people":_party_size(db,trip),"member_count":len(_member_ids(db,trip)),"days_count":(trip.end_date.date()-trip.start_date.date()).days+1 if trip.start_date and trip.end_date else 0,
+        "start_date":_as_date(trip.start_date).isoformat() if trip.start_date else None,"end_date":_as_date(trip.end_date).isoformat() if trip.end_date else None,
+        "num_people":_party_size(db,trip),"member_count":len(_member_ids(db,trip)),"days_count":(_as_date(trip.end_date)-_as_date(trip.start_date)).days+1 if trip.start_date and trip.end_date else 0,
         "total_budget":float(trip.total_budget or 0),"total_estimated":sum(float(r.estimated_cost or 0) for r in rows),
         "match_score":None,"cover_image_url":None,"applied_at":_meta(trip).get("_applied_at"),"revision":int(_meta(trip).get("_revision",1))}
 
@@ -183,7 +188,7 @@ def _trip_detail(db:Session,trip:Trip,rows:list[Itinerary]|None=None,report=None
         grouped.setdefault(row.day_number,[]).append(public)
         category=public.get("category"); key={"shopping_cafe":"activities","culture":"tickets","nature":"tickets"}.get(category,category)
         if key in category_est and public["estimated_cost"] is not None:category_est[key]+=public["estimated_cost"]
-    days=[{"day_number":n,"date":(trip.start_date.date()+timedelta(days=n-1)).isoformat() if trip.start_date else None,"theme":f"Ngày {n}","weather_forecast":None,"items":items} for n,items in sorted(grouped.items())]
+    days=[{"day_number":n,"date":(_as_date(trip.start_date)+timedelta(days=n-1)).isoformat() if trip.start_date else None,"theme":f"Ngày {n}","weather_forecast":None,"items":items} for n,items in sorted(grouped.items())]
     total=float(trip.total_budget or 0); estimate=result["total_estimated"]; alloc=allocate_budget(trip.total_budget or 0)
     result.update({"days":days,"members":q.list_trip_members(db,trip),"budget_summary":{"currency":"VND","total_budget":total,"total_estimated":estimate,"remaining_budget":total-estimate,"per_person_estimated":estimate/result["num_people"],"estimate_scope":"known_ticket_costs_only","categories":[{"key":FE_BUDGET_KEYS.get(k,k),"label":BUDGET_LABELS[k],"allocated":float(v),"estimated":category_est[k],"percentage":round(float(v)/total*100,2) if total else 0} for k,v in alloc.items()]},
         "checklist":[i if isinstance(i,dict) else {"checklist_id":f"chk_{j+1}","label":str(i),"category":"Chuẩn bị","checked":False} for j,i in enumerate(trip.checklist_items or [])],
@@ -239,7 +244,7 @@ async def _generate(db:Session,trip:Trip,notes:str,party_size:int,*,required_ids
     candidates=[]
     for p in known.values():
         d=place_public(p);d.update({"id":p.id,"name":p.name,"city":p.city,"category":p.category,"open_time":p.open_time,"close_time":p.close_time,"ticket_price":p.ticket_price,"avg_duration_mins":p.avg_duration_mins,"tags":p.tags or [],"rating_score":float(p.rating_score) if p.rating_score is not None else None});candidates.append(d)
-    response=await generate_plan({"destination_city":trip.destination_city,"start_date":trip.start_date.date().isoformat(),"end_date":trip.end_date.date().isoformat(),"number_of_days":_days_count(trip),"party_size":party_size,"total_budget_vnd":float(trip.total_budget or 0),"budget_breakdown_vnd":{k:float(v) for k,v in allocate_budget(trip.total_budget or 0).items()},"user_notes":notes,"places":candidates},allowed_place_ids=set(known),expected_days=_days_count(trip),required_place_ids=required_ids,excluded_place_ids=excluded_ids)
+    response=await generate_plan({"destination_city":trip.destination_city,"start_date":_as_date(trip.start_date).isoformat(),"end_date":_as_date(trip.end_date).isoformat(),"number_of_days":_days_count(trip),"party_size":party_size,"total_budget_vnd":float(trip.total_budget or 0),"budget_breakdown_vnd":{k:float(v) for k,v in allocate_budget(trip.total_budget or 0).items()},"user_notes":notes,"places":candidates},allowed_place_ids=set(known),expected_days=_days_count(trip),required_place_ids=required_ids,excluded_place_ids=excluded_ids)
     if response.status=="no_plan":_error(422,response.failure.reason)
     return response.plan
 
@@ -250,9 +255,9 @@ async def _save_draft(db:Session,trip:Trip,plan:PlanDraft,party_size:int):
     await _write_plan(db,trip,plan,places,party_size)
     _store_meta(trip,_party_size=party_size,_warnings=_warnings(report))
     from app.modules.planning.checklist_generator import generate_checklist,DayForecast
-    forecasts=await _get_forecasts(trip.start_date.date(),trip.end_date.date(),list(places.values()))
+    forecasts=await _get_forecasts(_as_date(trip.start_date),_as_date(trip.end_date),list(places.values()))
     forecasts=[DayForecast.model_validate({k:v for k,v in f.items() if k in DayForecast.model_fields}) for f in forecasts]
-    trip.checklist_items=generate_checklist([trip.start_date.date()+timedelta(days=i) for i in range(_days_count(trip))],forecasts,places.values(),destination_city=trip.destination_city)
+    trip.checklist_items=generate_checklist([_as_date(trip.start_date)+timedelta(days=i) for i in range(_days_count(trip))],forecasts,places.values(),destination_city=trip.destination_city)
     return report
 
 
@@ -339,7 +344,7 @@ async def replan_feedback(trip_id:str,payload:ReplanFeedbackRequest|FrontendFeed
         affected=db.get(Place,payload.rejected_place_id)
         if not affected:_error(404,"Không tìm thấy địa điểm")
         candidates=db.query(Place).filter(Place.verification_status=="verified",Place.city.ilike(f"%{_city(trip.destination_city)}%")).all()
-        forecasts=await _get_forecasts(trip.start_date.date(),trip.end_date.date(),[affected])
+        forecasts=await _get_forecasts(_as_date(trip.start_date),_as_date(trip.end_date),[affected])
         async def check(candidate):return (await _check_plan(db,trip,candidate,party,forecasts=forecasts))[0]
         rain=any(x in payload.feedback_reason.casefold() for x in ("mưa","rain","ngoài trời","outdoor"))
         result=await propose_replacement(plan,day_number=payload.day_number,stop_index=payload.stop_index,affected_place=affected,candidates=candidates,check_feasible=check,trigger="rain" if rain else "feedback")
@@ -391,7 +396,7 @@ async def check_in(trip_id:str,item_id:str,payload:CheckinRequest,db:Session=Dep
     if item is None:_error(404,"Không tìm thấy điểm trong chuyến đi")
     if item.status in ("COMPLETED","SKIPPED"):_error(409,"Điểm đã kết thúc hoặc bị bỏ qua")
     if db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id==item_id,ActivityCheckin.user_id==user.id).first():_error(409,"Bạn đã check-in tại điểm này",code="ALREADY_CHECKED_IN")
-    now=datetime.now(LOCAL_TZ);day=trip.start_date.date()+timedelta(days=item.day_number-1)
+    now=datetime.now(LOCAL_TZ);day=_as_date(trip.start_date)+timedelta(days=item.day_number-1)
     if now.date()!=day:_error(409,"Chỉ check-in vào đúng ngày tham quan")
     place=db.get(Place,item.place_id)
     if not place or place.verification_status!="verified" or place.latitude is None or place.longitude is None:_error(422,"Chưa có tọa độ địa điểm đã xác minh")
@@ -465,7 +470,7 @@ async def refresh_smart_notices(trip_id:str,db:Session=Depends(get_db),user:User
     trip=_get_trip(db,trip_id,user,lock=True)
     if trip.status!="ACTIVE":_error(409,"Chỉ cập nhật cảnh báo cho lịch ACTIVE")
     rows=q.list_itinerary_rows(db,trip.id);places=_all_places(db,{r.place_id for r in rows if r.place_id});today=datetime.now(LOCAL_TZ).date();now=datetime.now(LOCAL_TZ);now_mins=now.hour*60+now.minute
-    forecasts=await _get_forecasts(trip.start_date.date(),trip.end_date.date(),list(places.values()));byday={x.get("date"):x for x in forecasts};members=_member_ids(db,trip)
+    forecasts=await _get_forecasts(_as_date(trip.start_date),_as_date(trip.end_date),list(places.values()));byday={x.get("date"):x for x in forecasts};members=_member_ids(db,trip)
     protected={r[0] for r in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_([r.id for r in rows])).distinct().all()}
     existing=db.query(Notification).filter(Notification.trip_id==trip.id,Notification.type.in_(["WEATHER","TRAFFIC","CLOSED"])).all()
     # Dedupe by item + current place + trigger; read flags never reset on refresh.
@@ -473,7 +478,7 @@ async def refresh_smart_notices(trip_id:str,db:Session=Depends(get_db),user:User
     previous_by_day={};created=0;checked=0;available_weather=sum(bool(x.get("available")) for x in forecasts);traffic_checked=0
     for item in rows:
         previous=previous_by_day.get(item.day_number);previous_by_day[item.day_number]=item
-        place=places.get(item.place_id);day=trip.start_date.date()+timedelta(days=item.day_number-1)
+        place=places.get(item.place_id);day=_as_date(trip.start_date)+timedelta(days=item.day_number-1)
         if not place or item.id in protected or item.status not in ("PENDING",None) or day<today:continue
         try:
             if day==today and _minutes(item.end_time)<=now_mins:continue
@@ -515,7 +520,7 @@ async def resolve_conflict(trip_id:str,payload:ResolveConflictRequest,db:Session
     if not item or item.place_id!=action.get("affected_place_id") or item.start_time!=action.get("start_time") or item.end_time!=action.get("end_time"):_error(409,"Lịch trình đã thay đổi; làm mới thông báo")
     if item.status not in (None,"PENDING") or db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id==item.id).first():_error(409,"Điểm đã check-in hoặc kết thúc")
     now=datetime.now(LOCAL_TZ)
-    visit_day=trip.start_date.date()+timedelta(days=item.day_number-1)
+    visit_day=_as_date(trip.start_date)+timedelta(days=item.day_number-1)
     if visit_day<now.date() or (visit_day==now.date() and _minutes(item.end_time)<=now.hour*60+now.minute):
         _error(409,"Điểm đã qua thời gian tham quan")
     candidate=db.get(Place,action.get("suggested_place_id")) if action.get("suggested_place_id") else None
