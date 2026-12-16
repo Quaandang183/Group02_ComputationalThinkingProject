@@ -224,3 +224,112 @@ def recommend_group_places(
         previously_suggested_ids=previously_suggested_ids,
         prefer_new=prefer_new,
     )
+
+
+def shortlist_plan_places(
+    context: Mapping[str, Any], allowed: set[str], required: set[str], days: int,
+    windows: dict[int, list[tuple[int, int]]] | None,
+) -> list[dict[str, Any]]:
+    """Keep a bounded, diverse catalog while retaining feasible mandatory places."""
+    from ..planning.feasibility_checker import _coordinates, _minutes, _price
+    from ..tool_usage.maps_service import haversine_km
+
+    repeats = {"hotel", "resort", "homestay", "hostel", "lodging", "accommodation",
+               "hub", "khách sạn", "lưu trú", "nhà nghỉ"}
+    transit = {"flight", "bus", "train", "intercity_transport", "chuyến bay", "xe khách", "tàu hỏa"}
+    raw = context.get("places", ())
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError("places must contain catalog objects")
+    desired = tags(context.get("preferred_categories"))
+    anchor = _coordinates(context.get("location_anchor"))
+    if anchor is None:
+        anchor = next((_coordinates(p) for p in raw if field(p, "id") in required and _coordinates(p)), None)
+    notes = str(context.get("user_notes") or "").splitlines()
+    styles = next((line.partition(":")[2].split(",") for line in reversed(notes)
+                   if line.startswith("Phong cách:")), ())
+    food = next((line.partition(":")[2].split(",") for line in reversed(notes)
+                 if line.startswith("Sở thích:")), ())
+    profile = context.get("profile") or {
+        "travel_styles": context.get("travel_styles") or styles,
+        "food_preferences": context.get("preferences") or food,
+    }
+    options: list[dict[str, Any]] = []
+    for place in raw:
+        if not isinstance(place, Mapping):
+            continue
+        pid = place.get("id")
+        if not isinstance(pid, str) or pid not in allowed or place.get("verification_status", "verified") != "verified":
+            continue
+        category = place.get("category") or place.get("source_category")
+        labels = {normalized(label) for label in str(category or "").split(",") if label.strip()}
+        if labels & transit or place.get("kind") == "intercity_transport":
+            continue
+        repeatable = bool(labels & repeats) or place.get("kind") in {"lodging", "hub"}
+        coordinates = _coordinates(place)
+        duration = place.get("avg_duration_mins")
+        if type(duration) is not int or not 1 <= duration < 1440:
+            duration = None
+        open_time, close_time = place.get("open_time"), place.get("close_time")
+        opening = None
+        try:
+            a, b = _minutes(open_time), _minutes(close_time)
+            if a != b:
+                opening = [(a, b)] if a < b else [(0, b), (a, 1440)]
+        except ValueError:
+            pass
+        available_days = None
+        if windows is not None:
+            available_days = [
+                day for day, periods in windows.items() if any(
+                    min(b, ends) - max(a, starts) >= (duration or 1)
+                    for a, b in periods for starts, ends in opening or [(0, 1440)]
+                )
+            ]
+            if not available_days:
+                continue
+        price = _price(place.get("ticket_price"))
+        candidate = {
+            "id": pid, "name": str(place.get("name") or pid)[:160], "category": category,
+            "latitude": coordinates[0] if coordinates else None,
+            "longitude": coordinates[1] if coordinates else None,
+            "open_time": open_time if opening else None, "close_time": close_time if opening else None,
+            "ticket_price": price, "avg_duration_mins": duration,
+            "is_indoor": place.get("is_indoor") if isinstance(place.get("is_indoor"), bool) else None,
+            "tags": sorted(tags(place.get("tags")))[:8],
+            "rating_score": _price(place.get("rating_score")),
+        }
+        if repeatable:
+            candidate["repeatable_across_days"] = True
+        if available_days is not None:
+            candidate["available_days"] = sorted(available_days)
+        options.append(candidate)
+
+    def priority(item: RankedPlace) -> tuple:
+        place = item.place
+        labels = {normalized(label) for label in str(place["category"] or "").split(",")}
+        coords = _coordinates(place)
+        distance = haversine_km(anchor, coords) if anchor and coords else None
+        missing = sum(place[key] is None for key in ("open_time", "ticket_price", "latitude"))
+        return (item.place_id not in required, bool(desired and not labels & desired),
+                item.disliked_tag_matches, -item.rank_score, missing,
+                distance if distance is not None else float("inf"),
+                -(place["rating_score"] or 0), item.place_id)
+
+    ordered = [item.place for item in sorted(rank_places(options, profile), key=priority)]
+    limit = min(60, max(12, 6 * days, len(required)))
+    chosen = {place["id"]: place for place in ordered if place["id"] in required}
+    if len(chosen) > limit:
+        return []
+    # Reserve a slot per available day before filling remaining seats by rank.
+    if windows:
+        for day in sorted(windows):
+            if len(chosen) >= limit or any(day in p["available_days"] for p in chosen.values()):
+                continue
+            entry = next((p for p in ordered if day in p["available_days"]), None)
+            if entry:
+                chosen[entry["id"]] = entry
+    for place in ordered:
+        if len(chosen) >= limit:
+            break
+        chosen[place["id"]] = place
+    return list(chosen.values())

@@ -1,9 +1,14 @@
+"""Run the original QA scenarios against the current feasibility API."""
+
+import asyncio
+from datetime import date
+
 import pytest
-from app.modules.planning.feasibility_checker import FeasibilityChecker
-from app.modules.planning.route_optimizer import RouteOptimizer
+
+from app.modules.planning.feasibility_checker import check_plan_feasibility
+from app.modules.planning.route_optimizer import optimize_route_greedy, route_length_km
 
 
-# --- FIXTURE DỮ LIỆU MẪU (MOCK) ---
 @pytest.fixture
 def sample_places():
     return [
@@ -17,6 +22,7 @@ def sample_places():
             "avg_duration_mins": 90,
             "ticket_price": 40000,
             "is_indoor": True,
+            "verification_status": "verified",
             "attraction_score": 9.2,
         },
         {
@@ -29,6 +35,7 @@ def sample_places():
             "avg_duration_mins": 120,
             "ticket_price": 65000,
             "is_indoor": True,
+            "verification_status": "verified",
             "attraction_score": 9.5,
         },
         {
@@ -41,98 +48,57 @@ def sample_places():
             "avg_duration_mins": 60,
             "ticket_price": 500000,  # Chi phí ăn uống/mua sắm ước tính
             "is_indoor": True,
+            "verification_status": "verified",
             "attraction_score": 8.8,
         },
     ]
 
 
-# ==========================================
-# PHẦN 1: KIỂM THỬ FEASIBILITY_CHECKER.PY
-# ==========================================
+def _visit(pid, start, end):
+    return {"place_id": pid, "start_time": start, "end_time": end}
+
+
+def _report(visits, places, *, budget=500_000, daily_end="24:00", **kwargs):
+    async def verified_route(*args):
+        return {"verified": True, "duration_mins": 15, "distance_km": 2}
+
+    return asyncio.run(check_plan_feasibility(
+        [visits], {p["id"]: p for p in places}, start_date=date(2026, 12, 16),
+        total_budget=budget, party_size=1, daily_end=daily_end,
+        route_provider=verified_route, **kwargs,
+    ))
+
 
 def test_budget_too_low(sample_places):
-    """Edge Case 1: Tổng chi phí vượt quá ngân sách cho phép."""
-    itinerary = [
-        {"place_id": 1, "start_time": "08:00", "end_time": "09:30", "estimated_cost": 40000},
-        {"place_id": 3, "start_time": "10:00", "end_time": "11:00", "estimated_cost": 500000},
-    ]
-    total_budget = 200000  # Thấp hơn tổng 540,000
-
-    result = FeasibilityChecker.check_budget(itinerary, total_budget)
-
-    assert result["is_feasible"] is False
-    assert result["error_code"] == "BUDGET_EXCEEDED"
-    assert result["over_budget_amount"] == 340000
+    report = _report([_visit(1, "08:00", "09:30"), _visit(3, "10:00", "11:00")], sample_places, budget=200_000)
+    assert not report.feasible and report.estimated_cost == 540_000
+    assert any("vượt ngân sách" in issue for issue in report.issues)
 
 
 def test_place_closed_at_arrival_time(sample_places):
-    """Edge Case 2: Giờ đến nằm ngoài khung giờ mở cửa của địa điểm."""
-    place = sample_places[1]  # Dinh Độc Lập mở 08:00 - 16:30
-    item_too_late = {"place_id": 2, "start_time": "16:45", "end_time": "18:45"}
-
-    result = FeasibilityChecker.check_opening_hours(item_too_late, place)
-
-    assert result["is_feasible"] is False
-    assert result["error_code"] == "PLACE_CLOSED"
+    report = _report([_visit(2, "16:45", "18:45")], sample_places)
+    assert not report.feasible and any("giờ mở cửa" in issue for issue in report.issues)
 
 
-def test_travel_and_visit_exceeds_daily_limit():
-    """Edge Case 3: Thời gian di chuyển + tham quan bị lố giờ kết thúc ngày (VD: sau 22:00)."""
-    itinerary = [
-        {"place_id": 1, "start_time": "18:00", "end_time": "20:00", "travel_time_mins": 45},
-        {"place_id": 2, "start_time": "20:45", "end_time": "22:45", "travel_time_mins": 30},
-    ]
-    daily_end_limit = "22:00"
-
-    result = FeasibilityChecker.check_daily_time_limit(itinerary, daily_end_limit)
-
-    assert result["is_feasible"] is False
-    assert result["error_code"] == "DAILY_TIME_EXCEEDED"
+def test_travel_and_visit_exceeds_daily_limit(sample_places):
+    late = [{**sample_places[0], "close_time": "23:00"}]
+    report = _report([_visit(1, "20:45", "22:45")], late, daily_end="22:00")
+    assert not report.feasible and any("khung giờ hoạt động" in issue for issue in report.issues)
 
 
-def test_manual_edit_causes_time_overlap():
-    """Edge Case 4: Người dùng chỉnh sửa lịch trình thủ công gây trùng giờ giữa 2 điểm."""
-    itinerary = [
-        {"place_id": 1, "start_time": "09:00", "end_time": "11:00", "travel_time_mins": 15},
-        # Điểm 2 bắt đầu lúc 10:30 -> trùng với điểm 1 (kết thúc 11:00)
-        {"place_id": 2, "start_time": "10:30", "end_time": "12:00", "travel_time_mins": 10},
-    ]
-
-    result = FeasibilityChecker.check_time_overlap(itinerary)
-
-    assert result["is_feasible"] is False
-    assert result["error_code"] == "TIME_OVERLAP"
-    assert result["conflicting_items"] == (1, 2)
+def test_manual_edit_causes_time_overlap(sample_places):
+    report = _report([_visit(1, "09:00", "11:00"), _visit(2, "10:30", "12:00")], sample_places)
+    assert not report.feasible and any("trùng giờ" in issue for issue in report.issues)
 
 
 def test_valid_feasible_itinerary(sample_places):
-    """Happy Path: Lịch trình thỏa mãn cả ngân sách, giờ mở cửa, không trùng giờ, không lố giờ."""
-    itinerary = [
-        {"place_id": 1, "start_time": "08:00", "end_time": "09:30", "travel_time_mins": 0, "estimated_cost": 40000},
-        {"place_id": 2, "start_time": "10:00", "end_time": "12:00", "travel_time_mins": 15, "estimated_cost": 65000},
-    ]
-    result = FeasibilityChecker.validate_all(
-        itinerary=itinerary,
-        places_map={p["id"]: p for p in sample_places},
-        total_budget=500000,
-        daily_end_limit="22:00",
-    )
+    report = _report([_visit(1, "08:00", "09:30"), _visit(2, "10:00", "12:00")], sample_places)
+    assert report.feasible and report.verified and not report.issues
 
-    assert result["is_feasible"] is True
-    assert result["errors"] == []
-
-
-# ==========================================
-# PHẦN 2: KIỂM THỬ ROUTE_OPTIMIZER.PY
-# ==========================================
 
 def test_route_optimizer_minimizes_distance(sample_places):
-    """Kiểm tra thuật toán sắp xếp thứ tự tham quan giúp tổng quãng đường ngắn hơn thứ tự đi vòng."""
-    # Thứ tự đi vòng: Bảo tàng (1) -> Chợ Bến Thành (3) -> Dinh Độc Lập (2)
-    unoptimized_order = [sample_places[0], sample_places[2], sample_places[1]]
-
-    optimized = RouteOptimizer.optimize_route(unoptimized_order, start_point=sample_places[0])
-
-    # Thứ tự tối ưu từ Bảo tàng (1) phải đi qua Dinh Độc Lập (2) rồi mới tới Chợ Bến Thành (3)
-    optimized_ids = [p["id"] for p in optimized]
-    assert optimized_ids == [1, 2, 3]
+    unoptimized = [sample_places[0], sample_places[2], sample_places[1]]
+    start = (sample_places[0]["latitude"], sample_places[0]["longitude"])
+    optimized = optimize_route_greedy(unoptimized, start=start)
+    assert [p["id"] for p in optimized] == [1, 2, 3]
+    assert route_length_km(optimized, start=start) < route_length_km(unoptimized, start=start)

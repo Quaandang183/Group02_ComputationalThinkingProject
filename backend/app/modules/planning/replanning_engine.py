@@ -10,6 +10,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.modules.recommendation.reranker import field, normalized, rank_places
+from app.modules.planning.feasibility_checker import replacement_scope
 from app.modules.planning.prompts import NoticeTrigger, PlanDraft, format_replan_notice
 from app.modules.tool_usage.maps_service import haversine_km
 
@@ -107,6 +108,18 @@ def suggest_nearby_replan(plan: PlanDraft, *, day_number: int, stop_index: int, 
 
 
 @dataclass(frozen=True)
+class ReplacementEvidence:
+    """A verified replacement with the original full-trip feasibility report."""
+
+    full_trip_report: Any
+    verified: bool = True
+
+    def as_dict(self) -> dict:
+        """Return the Backend's existing full-trip report, including its global flags."""
+        return self.full_trip_report.as_dict()
+
+
+@dataclass(frozen=True)
 class AsyncReplanResult:
     plan: PlanDraft | None
     candidate: Any | None
@@ -127,12 +140,14 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
     day=plan.days[day_number-1]; affected_id=field(affected_place,"id")
     if not 0<=stop_index<len(day.stops) or day.stops[stop_index].place_id!=affected_id: raise ValueError("Stale stop")
     if not 1<=max_attempts<=20: raise ValueError("Invalid attempt limit")
+    if trigger == "traffic" and stop_index == 0:
+        return AsyncReplanResult(None, None, None)
     if not isfinite(verification_timeout_seconds) or verification_timeout_seconds <= 0:
         raise ValueError("Verification timeout must be positive and finite")
     used={stop.place_id for d in plan.days for stop in d.stops}; ranked=[]
     for place in candidates:
         pid=field(place,"id")
-        if not pid or pid in used or field(place,"verification_status","verified")!="verified": continue
+        if not pid or pid in used or field(place,"verification_status")!="verified": continue
         if trigger=="rain" and field(place,"is_indoor") is not True: continue
         dist=float("inf")
         try: dist=haversine_km((float(field(affected_place,"latitude")),float(field(affected_place,"longitude"))), (float(field(place,"latitude")),float(field(place,"longitude"))))
@@ -152,9 +167,15 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
                     changed = PlanDraft.model_validate(data)
                 except ValidationError:
                     continue
-                report = await check_feasible(changed)
-                if report.feasible and report.verified:
-                    return AsyncReplanResult(changed, candidate, report)
+                with replacement_scope(day_number, stop_index):
+                    report = await check_feasible(changed)
+                scoped_check = getattr(report, "replacement_is_verified", None)
+                verified = (
+                    scoped_check(day_number, stop_index, field(affected_place, "ticket_price"), traffic=trigger == "traffic")
+                    if scoped_check is not None else trigger != "traffic" and report.feasible and report.verified
+                )
+                if verified:
+                    return AsyncReplanResult(changed, candidate, ReplacementEvidence(report))
     except (TimeoutError, httpx.RequestError):
         pass
     except HTTPException as exc:

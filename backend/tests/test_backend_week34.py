@@ -68,6 +68,12 @@ def system(monkeypatch):
     # Deliberately disable live Maps even when a developer has local .env keys.
     from app.modules.tool_usage import maps_service
     monkeypatch.setattr(maps_service.settings,'GOOGLE_MAPS_API_KEY','')
+    check_feasibility = trips.check_plan_feasibility
+
+    async def check_with_test_routes(*args, **kwargs):
+        return await check_feasibility(*args, **kwargs, route_provider=trips.get_route)
+
+    monkeypatch.setattr(trips, "check_plan_feasibility", check_with_test_routes)
     with TestClient(app) as client:
         yield client,Factory,weather
     engine.dispose()
@@ -179,7 +185,12 @@ def test_schedule_reject_closing_or_protected():
     assert not propose_delayed_schedule(rows,'x',10*60,{'p':{'open_time':'08:00','close_time':'20:00'}},{'x'})[0]
 
 
-def test_notice_refresh_resolve_and_per_user_read(system):
+def test_notice_refresh_resolve_and_per_user_read(system, monkeypatch):
+    async def verified_route(origin, destination, mode):
+        return {"distance_km": 1, "duration_mins": 4, "verified": True,
+                "traffic_status": "NORMAL", "traffic_delay_mins": 0}
+
+    monkeypatch.setattr(trips, "get_route", verified_route)
     client,Factory,weather=system;trip=active(client);join(client,trip);tid=trip['trip_id'];weather['rain']=90
     url=f'{BASE}/{tid}/notices/refresh';r=client.post(url,headers=headers());assert r.status_code==200,r.text;assert r.json()['created']==2
     assert client.post(url,headers=headers()).json()['created']==0
