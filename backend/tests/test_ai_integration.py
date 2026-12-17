@@ -115,3 +115,106 @@ def test_assistant_reloads_current_trip_and_never_applies_a_proposal():
     with pytest.raises(LookupError):
         ask("Hôm nay đi đâu?", trip="trip-b")
     assert calls == [("trip-a", "0")] * 8 + [("trip-b", "0")]
+
+
+@pytest.fixture
+def be04_snapshot():
+    return {
+        "trip_id": "be04",
+        "start_date": "2027-01-10",
+        "days": [
+            {"date": "2027-01-10", "day_number": 1, "day_type": "TRANSPORT_ONLY", "items": [],
+             "fixed_events": [
+                 {"event_id": "depart", "event_type": "OUTBOUND_TRANSPORT", "title": "Xe Phương Trang",
+                  "start_time": "22:00", "end_time": "24:00", "continues_next_day": True},
+                 {"event_id": "meeting", "event_type": "MEETING", "title": "Tập trung",
+                  "start_time": "21:00", "end_time": "21:30", "start_at": "2027-01-10T21:00:00+07:00",
+                  "location_name": "Bến xe Miền Đông", "notes": "private detail to omit"},
+             ]},
+            {"date": "2027-01-11", "day_number": 2, "day_type": "MIXED",
+             "fixed_events": [{"event_id": "depart", "title": "Xe Phương Trang", "start_time": "00:00",
+                               "end_time": "06:00", "is_continuation": True}],
+             "items": [{"item_id": "falls", "place_name": "Thác Datanla", "start_time": "08:30"}]},
+        ],
+        "transportation": [
+            {"direction": "OUTBOUND", "transport_mode": "BUS", "provider_name": "Phương Trang",
+             "meeting_at": "2027-01-10T14:00:00Z", "meeting_location": "Bến xe Miền Đông",
+             "departure_at": "2027-01-10T22:00:00+07:00", "arrival_at": "2027-01-11T06:00:00+07:00",
+             "verification_status": "USER_CONFIRMED"},
+            {"direction": "RETURN", "transport_mode": "FLIGHT", "departure_at": "2027-01-12T16:00:00+07:00",
+             "verification_status": "UNVERIFIED"},
+            {"trip_id": "other", "transport_mode": "BUS", "provider_name": "Another trip"},
+        ],
+        "bookings": [
+            {"kind": "bus", "label": "Vé xe chiều đi", "status": "confirmed"},
+            {"kind": "flight", "label": "Vé máy bay chiều về", "status": "not_booked"},
+            {"kind": "lodging", "label": "Homestay Rừng Thông", "status": "pending"},
+            {"kind": "private_car", "label": "Xe riêng", "status": "not_required"},
+            {"kind": "motorbike", "label": "Xe máy", "status": "unknown"},
+        ],
+        "accommodations": [
+            {"name": "Homestay Rừng Thông", "address": "25 Khe Sanh", "booking_status": "PENDING",
+             "verification_status": "UNVERIFIED", "checkin_at": "2027-01-11T14:00:00+07:00"},
+        ],
+        "notices": [
+            {"type": "WEATHER", "message": "Mưa lớn tại Thác Datanla.", "notification_id": "1",
+             "action_payload": {"item_id": "falls", "suggested_place_id": "pc", "verified": True}},
+        ],
+        "budget_summary": {"total_budget": 5_000_000, "remaining_budget": 1_120_000,
+                           "actual_expenses_total": 125_000, "has_unknown_costs": True},
+    }
+
+
+def _ask_be04(snapshot, question, today=date(2027, 1, 10)):
+    """Invoke only the public Assistant entrypoint with a mock Backend loader."""
+    async def load(trip_id, user_id):
+        assert (trip_id, user_id) == ("be04", "member")
+        return snapshot
+
+    return asyncio.run(answer_trip_question("be04", "member", question, load, today=today))
+
+
+@pytest.mark.parametrize("question, expected, excluded", [
+    ("Đặt homestay chưa?", ("Homestay Rừng Thông", "đang chờ xác nhận"), ("Vé xe",)),
+    ("Tập trung lúc nào, ở đâu?", ("21:00", "Bến xe Miền Đông", "người dùng tự xác nhận"), ("Another trip",)),
+    ("Mấy giờ xe chạy?", ("22:00", "06:00 ngày 11/01/2027", "người dùng tự xác nhận"), ("16:00",)),
+    ("Ở khách sạn nào?", ("Homestay Rừng Thông", "25 Khe Sanh", "14:00", "chưa xác minh"), ()),
+    ("Vé xe và phòng đã đặt chưa?", ("Vé xe chiều đi: đã xác nhận", "Homestay Rừng Thông: đang chờ xác nhận"),
+     ("Vé máy bay",)),
+    ("Có mưa ở khách sạn không?", ("Chưa có dữ liệu cảnh báo thời tiết tại nơi lưu trú",),
+     ("Thác Datanla", "đang chờ xác nhận", "0%")),
+    ("Còn bao nhiêu tiền?", ("1.120.000 ₫", "125.000 ₫", "dự toán", "Còn khoản chưa có chi phí"), ()),
+    ("Hôm nay có những hoạt động gì?", ("21:00", "Tập trung", "22:00", "24:00", "tiếp tục sang hôm sau"),
+     ("Thác Datanla", "private detail")),
+    ("Xe riêng đã đặt chưa?", ("không cần đặt",), ("chưa đặt",)),
+    ("Xe máy đã đặt chưa?", ("chưa có thông tin",), ("chưa đặt",)),
+    ("Chuyến bay chiều về khởi hành mấy giờ?", ("16:00", "chưa xác minh"), ("22:00",)),
+])
+def test_be04_snapshot_benchmark(be04_snapshot, question, expected, excluded):
+    original = deepcopy(be04_snapshot)
+    reply = _ask_be04(be04_snapshot, question)
+    assert all(part in reply.answer for part in expected), reply.answer
+    assert all(part not in reply.answer for part in excluded), reply.answer
+    assert not reply.proposals and be04_snapshot == original
+
+
+def test_be04_meeting_fallback_and_next_day_continuation(be04_snapshot):
+    be04_snapshot.pop("transportation")
+    meeting = _ask_be04(be04_snapshot, "Điểm hẹn ở đâu?")
+    assert "21:00" in meeting.answer and "Bến xe Miền Đông" in meeting.answer
+    assert "chưa xác minh" in meeting.answer and "private detail" not in meeting.answer
+    day = _ask_be04(be04_snapshot, "Lịch hôm nay?", date(2027, 1, 11)).answer
+    assert "tiếp nối từ hôm trước" in day and "08:30 – Thác Datanla" in day
+    assert day.index("00:00") < day.index("08:30")
+
+
+def test_be04_weather_proposals_and_write_commands(be04_snapshot):
+    weather = _ask_be04(be04_snapshot, "Hôm nay có mưa không?")
+    assert weather.proposals[0].requires_confirmation is True
+    assert weather.proposals[0].item_id == "falls"
+    for question in ("Đặt vé giúp tôi", "Hủy phòng đi", "Xóa chuyến đi",
+                     "Đổi lịch ngay", "Đánh dấu tất cả checklist"):
+        reply = _ask_be04(be04_snapshot, question)
+        assert "chỉ đọc" in reply.answer and not reply.proposals
+    be04_snapshot["notices"][0]["resolved"] = True
+    assert not _ask_be04(be04_snapshot, "Hôm nay có mưa không?").proposals
