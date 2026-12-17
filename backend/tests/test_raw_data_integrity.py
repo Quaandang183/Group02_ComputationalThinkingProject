@@ -1,86 +1,95 @@
-import csv
 import json
 import re
 from pathlib import Path
-import pytest
 
 RAW_DATA_DIR = Path(__file__).resolve().parents[1] / "app" / "database" / "raw_data"
-VALID_CATEGORIES = {"hotel", "food", "attraction", "culture"}
 TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
-REQUIRED_FIELDS = [
-    "name",
-    "city",
-    "category",
-    "address",
-    "latitude",
-    "longitude",
-    "open_time",
-    "close_time",
-    "avg_duration_mins",
-    "ticket_price",
-    "is_indoor",
-    "tags",
-]
+
+def _load_json(filename: str):
+    path = RAW_DATA_DIR / filename
+    assert path.exists(), f"Thiếu file {path}"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
-def load_all_raw_places():
-    """Đọc toàn bộ bản ghi từ các file JSON/CSV trong raw_data/."""
-    records = []
-    if not RAW_DATA_DIR.exists():
-        return records
+def test_dalat_places_cleaned_schema_and_uniqueness():
+    places = _load_json("dalat_places_cleaned.json")
+    assert len(places) == 266
 
-    for file_path in RAW_DATA_DIR.iterdir():
-        if file_path.suffix == ".json":
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for idx, item in enumerate(data):
-                    records.append((file_path.name, idx, item))
-        elif file_path.suffix == ".csv":
-            with open(file_path, "r", encoding="utf-8-sig") as f:
-                reader = csv.DictReader(f)
-                for idx, item in enumerate(reader):
-                    records.append((file_path.name, idx, item))
-    return records
+    seen_ids = set()
+    excluded = []
+    for idx, p in enumerate(places):
+        pid = p.get("place_id")
+        assert pid and pid not in seen_ids, f"Item #{idx} trùng hoặc thiếu place_id: {pid}"
+        seen_ids.add(pid)
+        assert p.get("name"), f"Item #{idx} thiếu name"
+        assert p.get("category"), f"Item #{idx} thiếu category"
 
+        lat, lng = p.get("lat"), p.get("lng")
+        if lat is not None and lng is not None:
+            assert 8.0 <= float(lat) <= 24.0, f"{pid} lat ngoài biên VN: {lat}"
+            assert 102.0 <= float(lng) <= 110.0, f"{pid} lng ngoài biên VN: {lng}"
 
-def test_raw_data_directory_has_files():
-    assert RAW_DATA_DIR.exists(), f"Không tìm thấy thư mục {RAW_DATA_DIR}"
-    records = load_all_raw_places()
-    assert len(records) > 0, "Thư mục raw_data/ chưa có dữ liệu địa điểm nào!"
+        if p.get("verification_status") != "verified":
+            excluded.append(pid)
+
+    assert "dalat_1b3b5eff95" in excluded, "dalat_1b3b5eff95 phải được tạm loại khỏi verified"
 
 
-@pytest.mark.parametrize("filename,idx,place", load_all_raw_places())
-def test_place_record_integrity(filename, idx, place):
-    ctx = f"[{filename} - dòng/item #{idx} - {place.get('name', 'UNKNOWN')}]"
+def test_transport_and_accommodation_references():
+    places = _load_json("dalat_places_cleaned.json")
+    valid_ids = {p["place_id"] for p in places}
 
-    # 1. Không khuyết trường bắt buộc
-    for field in REQUIRED_FIELDS:
-        assert field in place and place[field] not in (None, ""), f"{ctx} Thiếu trường '{field}'"
+    transport = _load_json("transport_reference.json")
+    routes = transport.get("routes", [])
+    directions = {r["direction"] for r in routes}
+    assert {"outbound", "return"}.issubset(directions), "Phải có đủ chiều đi và chiều về TP.HCM <-> Đà Lạt"
+    for r in routes:
+        assert r["price_min"] >= 0 and r["price_max"] >= r["price_min"]
+        assert TIME_PATTERN.match(r["departure_time"]) and TIME_PATTERN.match(r["arrival_time"])
+        assert r["lookup_url"].startswith("https://")
 
-    # 2. Kiểm tra category đúng chuẩn ORM (hotel/food/attraction/culture)
-    assert place["category"] in VALID_CATEGORIES, f"{ctx} Category không hợp lệ: {place['category']}"
+    accom = _load_json("accommodation_reference.json")
+    assert len(accom) == 16
+    for a in accom:
+        assert a["place_id"] in valid_ids, f"Accommodation {a['place_id']} không tồn tại trong dalat_places_cleaned.json"
+        assert a["normalized_category"] == "accommodation"
 
-    # 3. Kiểm tra tọa độ GPS hợp lệ (Phạm vi Việt Nam: lat 8..24, lng 102..110)
-    lat = float(place["latitude"])
-    lng = float(place["longitude"])
-    assert 8.0 <= lat <= 24.0, f"{ctx} Vĩ độ (latitude) ngoài phạm vi VN: {lat}"
-    assert 102.0 <= lng <= 110.0, f"{ctx} Kinh độ (longitude) ngoài phạm vi VN: {lng}"
 
-    # 4. Kiểm tra định dạng giờ mở/đóng cửa (HH:MM)
-    open_t = str(place["open_time"]).strip()
-    close_t = str(place["close_time"]).strip()
-    assert TIME_PATTERN.match(open_t), f"{ctx} Sai định dạng open_time: {open_t}"
-    assert TIME_PATTERN.match(close_t), f"{ctx} Sai định dạng close_time: {close_t}"
+def test_cross_file_links_and_demo_integrity():
+    places = _load_json("dalat_places_cleaned.json")
+    valid_ids = {p["place_id"] for p in places}
 
-    # 5. Kiểm tra giá vé & thời lượng tham quan
-    price = float(place["ticket_price"])
-    duration = int(place["avg_duration_mins"])
-    assert price >= 0, f"{ctx} Giá vé âm: {price}"
-    assert duration > 0, f"{ctx} Thời lượng tham quan phải > 0: {duration}"
+    # Demo seed data: 0 broken links
+    demo = _load_json("demo_seed_data.json")
+    for t in demo.get("trips", []):
+        for it in t.get("itineraries", []):
+            assert it["place_id"] in valid_ids, f"Demo itinerary gãy place_id: {it['place_id']}"
 
-    # 6. Kiểm tra tags không rỗng
-    tags = place["tags"]
-    if isinstance(tags, str):
-        tags = json.loads(tags) if tags.startswith("[") else [t.strip() for t in tags.split(",") if t.strip()]
-    assert isinstance(tags, list) and len(tags) > 0, f"{ctx} Trường tags bị rỗng"
+    # Clusters, benchmarks, tiktok: broken links must be explicitly marked unverified_missing_place
+    clusters = _load_json("dalat_route_clusters.json")
+    for cl in clusters:
+        for kp in (cl.get("raw_json") or {}).get("key_places", []):
+            pid = kp.get("place_id")
+            if pid not in valid_ids:
+                assert kp.get("link_status") == "unverified_missing_place"
+
+    bench = _load_json("dalat_benchmark_itineraries.json")
+    for it in bench:
+        rj = it.get("raw_json") or {}
+        stay_id = rj.get("recommended_stay_id")
+        if stay_id and stay_id not in valid_ids:
+            assert rj.get("recommended_stay_link_status") == "unverified_missing_place"
+
+    tiktok = _load_json("dalat_tiktok_videos.json")
+    for v in tiktok:
+        pid = v.get("place_id")
+        if not pid:
+            assert v.get("link_status") == "empty"
+        elif pid not in valid_ids:
+            assert v.get("link_status") == "unverified_missing_place"
+        else:
+            assert v.get("link_status") == "verified"
+
+    mig = _load_json("id_migration_map.json")
+    assert mig["total_unmatched_broken"] == len(mig["entries"])

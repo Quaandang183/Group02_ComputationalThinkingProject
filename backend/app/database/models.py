@@ -102,7 +102,9 @@ class Place(Base):
     close_time = Column(String(50), nullable=True)
     avg_duration_mins = Column(Integer, nullable=True)
     ticket_price = Column(Float, nullable=True, index=True)
-    is_indoor = Column(Boolean, default=False)
+    price_metadata = Column(get_json_type(), default=dict)
+    is_indoor = Column(Boolean, nullable=True, default=None)
+    weather_suitability = Column(String(30), nullable=True)
     cultural_note = Column(Text, nullable=True)
     tags = Column(get_json_type(), default=list)
     image_url = Column(Text, nullable=True)
@@ -112,7 +114,9 @@ class Place(Base):
     images = Column(get_json_type(), default=list)
     rating_score = Column(Numeric(3, 2), nullable=True)
     google_maps_url = Column(Text, nullable=True)
+    source_type = Column(String(50), nullable=True)
     verification_status = Column(String(50), default="verified")
+    verified_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, default=utcnow)
 
     __table_args__ = (

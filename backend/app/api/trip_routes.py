@@ -89,7 +89,13 @@ def _iso(dt:datetime | None)->str | None:
 
 def _place_category(p:Place)->str:
     label=(p.category or "").casefold()
-    for patterns,category in [(('hotel','homestay','lưu trú','khách sạn'),'accommodation'),(('cà phê','cafe','coffee','shopping','mua sắm'),'shopping_cafe'),(('food','ẩm thực','nhà hàng'),'food'),(('culture','văn hóa','kiến trúc'),'culture'),(('nature','thiên nhiên'),'nature')]:
+    for patterns,category in [
+        (('hotel','homestay','lưu trú','khách sạn','stay /','villa','resort','cabin','bungalow'),'accommodation'),
+        (('cà phê','cafe','café','coffee','shopping','mua sắm'),'shopping_cafe'),
+        (('food','ẩm thực','nhà hàng','quán nướng','quán ăn','lẩu','quán chay'),'food'),
+        (('culture','văn hóa','kiến trúc'),'culture'),
+        (('nature','thiên nhiên'),'nature'),
+    ]:
         if any(s in label for s in patterns): return category
     return "tickets"
 
