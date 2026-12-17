@@ -14,7 +14,8 @@
     "price_range_vnd": "450.000 - 850.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0+Gi%C3%B3+Homestay+%28T%C3%BAi+M%C6%A1+To+Stays%29%2C+H%E1%BA%BBm+31+S%C3%A0o+Nam%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_002",
@@ -31,7 +32,8 @@
     "price_range_vnd": "550.000 - 1.200.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=The+Kupid+Hill+Homestay%2C+47+%C4%90%E1%BA%B7ng+Th%C3%A1i+Th%C3%A2n%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_003",
@@ -48,7 +50,8 @@
     "price_range_vnd": "650.000 - 1.450.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=%C4%90%E1%BB%A3i+M%E1%BB%99t+Ng%C6%B0%E1%BB%9Di+Homestay+%26+Cafe%2C+T%E1%BB%95+65%2C+%C4%90%C3%A8o+Prenn%2C+Kh%E1%BB%9Fi+Ngh%C4%A9a+B%E1%BA%AFc+S%C6%A1n%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_004",
@@ -65,7 +68,8 @@
     "price_range_vnd": "600.000 - 1.300.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=M%C3%A2y+Lang+Thang+Homestay+%26+M%C3%A2y+Cafe%2C+77B+Ho%C3%A0ng+Hoa+Th%C3%A1m%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_005",
@@ -82,7 +86,8 @@
     "price_range_vnd": "400.000 - 950.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=C%C3%BA+Tr%C3%AAn+C%C3%A2y+Homestay%2C+37+%C4%90%E1%BA%B7ng+Th%C3%A1i+Th%C3%A2n%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_006",
@@ -99,7 +104,8 @@
     "price_range_vnd": "700.000 - 1.600.000 VNĐ / đêm (Cho thuê nguyên căn)",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=Jang+%26+Min%27s+House%2C+11+Khe+Sanh%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_008",
@@ -116,7 +122,8 @@
     "price_range_vnd": "1.100.000 - 2.800.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=Zen+Valley+Dalat+Resort+%26+Bungalow%2C+38+Khe+Sanh%2C+Ph%C6%B0%E1%BB%9Dng+10%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_009",
@@ -133,7 +140,8 @@
     "price_range_vnd": "400.000 - 1.100.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=L%C3%A0+Nh%C3%A0+Homestay%2C+77+Ho%C3%A0ng+Di%E1%BB%87u%2C+Ph%C6%B0%E1%BB%9Dng+5%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_010",
@@ -150,7 +158,8 @@
     "price_range_vnd": "1.450.000 - 4.500.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=Terracotta+Hotel+%26+Resort+Dalat%2C+Ph%C3%A2n+khu+ch%E1%BB%A9c+n%C4%83ng+7.9%2C+KDL+H%E1%BB%93+Tuy%E1%BB%81n+L%C3%A2m%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+%C4%90%C3%A0+L%E1%BA%A1t",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_011",
@@ -167,7 +176,8 @@
     "price_range_vnd": "300.000 - 650.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=C%E1%BB%A7i+Homestay%2C+79+Tri%E1%BB%87u+Vi%E1%BB%87t+V%C6%B0%C6%A1ng%2C+Ph%C6%B0%E1%BB%9Dng+4%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "homestay_dalat_012",
@@ -184,7 +194,8 @@
     "price_range_vnd": "500.000 - 1.050.000 VNĐ / đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=Hai+%E1%BA%A2+Homestay+%26+Cafe%2C+77+S%C3%A0o+Nam%2C+Ph%C6%B0%E1%BB%9Dng+11%2C+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "homestays_curated"
+    "source_type": "homestays_curated",
+    "gps_status": "verified_from_catalog"
   },
   {
     "place_id": "fc_dl_23f04fc700",
@@ -201,7 +212,9 @@
     "price_range_vnd": "650.000đ/đêm",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=Nh%C3%A0+Ch%E1%BA%A1ng+V%E1%BA%A1ng%2C+Th%C3%A0nh+ph%E1%BB%91+%C4%90%C3%A0+L%E1%BA%A1t",
-    "source_type": "firecrawl"
+    "source_type": "firecrawl",
+    "gps_status": "unverified_missing_gps",
+    "gps_note": "Chưa đủ căn cứ GPS thực tế; không dùng để xác nhận check-in 300m."
   },
   {
     "place_id": "fc_dl_2c0d6f8090",
@@ -218,7 +231,9 @@
     "price_range_vnd": "> 1,000,000 VND",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=AndaLat+Homestay%2C+17%2F1+%C4%91%C6%B0%E1%BB%9Dng+3+th%C3%A1ng+4%2C+ph%C6%B0%E1%BB%9Dng+3%2C+th%C3%A0nh+ph%E1%BB%91+%C4%90%C3%A0+L%E1%BA%A1t",
-    "source_type": "firecrawl"
+    "source_type": "firecrawl",
+    "gps_status": "unverified_missing_gps",
+    "gps_note": "Chưa đủ căn cứ GPS thực tế; không dùng để xác nhận check-in 300m."
   },
   {
     "place_id": "fc_dl_a5e917ce34",
@@ -235,7 +250,9 @@
     "price_range_vnd": "> 1,000,000 VND",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=Dalat+Chocolate+Homestay%2C+14+%C4%90%C6%B0%E1%BB%9Dng+H%C3%A0n+Thuy%C3%AAn%2C+Ph%C6%B0%E1%BB%9Dng+5%2C+Th%C3%A0nh+ph%E1%BB%91+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "firecrawl"
+    "source_type": "firecrawl",
+    "gps_status": "unverified_missing_gps",
+    "gps_note": "Chưa đủ căn cứ GPS thực tế; không dùng để xác nhận check-in 300m."
   },
   {
     "place_id": "fc_dl_5e2eeb0851",
@@ -252,7 +269,9 @@
     "price_range_vnd": "₫ 150,000",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=Tre%E2%80%99s+House+%C4%90%C3%A0+L%E1%BA%A1t%2C+419A+V%C3%B5+Tr%C6%B0%E1%BB%9Dng+To%E1%BA%A3n%2C+ph%C6%B0%E1%BB%9Dng+8%2C+th%C3%A0nh+ph%E1%BB%91+%C4%90%C3%A0+L%E1%BA%A1t%2C+t%E1%BB%89nh+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "firecrawl"
+    "source_type": "firecrawl",
+    "gps_status": "unverified_missing_gps",
+    "gps_note": "Chưa đủ căn cứ GPS thực tế; không dùng để xác nhận check-in 300m."
   },
   {
     "place_id": "fc_dl_2b50311176",
@@ -269,6 +288,7 @@
     "price_range_vnd": "> 1,000,000 VND",
     "availability_status": "unconfirmed_live_inventory",
     "source_url": "https://www.google.com/maps/search/?api=1&query=The+Lake+House+Dalat%2C+V%C6%B0%E1%BB%9Dn+Th%C6%B0%C6%A1ng%2C+B%E1%BA%BFn+thuy%E1%BB%81n+h%E1%BB%93+Tuy%E1%BB%81n+L%C3%A2m%2C+Ph%C6%B0%E1%BB%9Dng+3%2C+th%C3%A0nh+ph%E1%BB%91+%C4%90%C3%A0+L%E1%BA%A1t%2C+t%E1%BB%89nh+L%C3%A2m+%C4%90%E1%BB%93ng",
-    "source_type": "firecrawl"
+    "source_type": "firecrawl",
+    "gps_status": "verified_from_catalog"
   }
 ]

@@ -100,6 +100,8 @@ class Place(Base):
     longitude = Column(Float, nullable=True)
     open_time = Column(String(50), nullable=True)
     close_time = Column(String(50), nullable=True)
+    opening_hours_raw = Column(Text, nullable=True)
+    opening_schedule = Column(get_json_type(), default=dict)
     avg_duration_mins = Column(Integer, nullable=True)
     ticket_price = Column(Float, nullable=True, index=True)
     price_metadata = Column(get_json_type(), default=dict)
@@ -116,8 +118,8 @@ class Place(Base):
     google_maps_url = Column(Text, nullable=True)
     source_type = Column(String(50), nullable=True)
     verification_status = Column(String(50), default="verified")
-    verified_at = Column(DateTime, nullable=True)
-    updated_at = Column(DateTime, default=utcnow)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow)
 
     __table_args__ = (
         Index("idx_places_coordinates", "latitude", "longitude"),

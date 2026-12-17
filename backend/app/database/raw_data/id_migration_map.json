@@ -1,292 +1,517 @@
 {
-  "total_unmatched_broken": 36,
+  "total_broken_references": 51,
+  "unique_broken_ids_count": 30,
+  "empty_tiktok_place_id_count": 16,
+  "total_unmatched_broken": 51,
   "entries": [
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_cau_dat_trai_mat",
+      "json_path": "raw_json.key_places[0].place_id",
       "old_place_id": "dalat_94b60d2a53",
       "place_name": "Thien Duong San May Cau Dat (Cloud Hunting Paradise)",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_cau_dat_trai_mat",
+      "json_path": "raw_json.key_places[3].place_id",
       "old_place_id": "dalat_ec14e0777a",
       "place_name": "Hoang Hon BBQ Restaurant",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_ta_nung_me_linh",
+      "json_path": "raw_json.key_places[1].place_id",
       "old_place_id": "guide_dl_015",
       "place_name": "Me Linh Coffee Garden",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_ta_nung_me_linh",
+      "json_path": "raw_json.key_places[2].place_id",
       "old_place_id": "guide_dl_016",
       "place_name": "Elephant Waterfall & Linh An Pagoda",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_ta_nung_me_linh",
+      "json_path": "raw_json.key_places[3].place_id",
       "old_place_id": "guide_dl_017",
       "place_name": "Hoa Son Dien Trang",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_suoi_vang_da_phu",
+      "json_path": "raw_json.key_places[1].place_id",
       "old_place_id": "dalat_7182d9e9b1",
       "place_name": "Thien Phuc Duc Hill",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_suoi_vang_da_phu",
+      "json_path": "raw_json.key_places[2].place_id",
       "old_place_id": "guide_dl_009",
       "place_name": "Golden Valley (Thung Lung Vang) Resort",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_suoi_vang_da_phu",
+      "json_path": "raw_json.key_places[3].place_id",
       "old_place_id": "guide_dl_018",
       "place_name": "Cu Lan Village",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_tuyen_lam_datanla",
+      "json_path": "raw_json.key_places[0].place_id",
       "old_place_id": "guide_dl_001",
       "place_name": "Datanla Canyoning & Waterfall Abseiling",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_tuyen_lam_datanla",
+      "json_path": "raw_json.key_places[1].place_id",
       "old_place_id": "guide_dl_004",
       "place_name": "Truc Lam Zen Monastery & Robin Hill Cable Car",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_tuyen_lam_datanla",
+      "json_path": "raw_json.key_places[2].place_id",
       "old_place_id": "guide_dl_003",
       "place_name": "Clay Sculpting Tunnel & Infinity Pool",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_tuyen_lam_datanla",
+      "json_path": "raw_json.key_places[3].place_id",
       "old_place_id": "guide_dl_008",
       "place_name": "Tuyen Lam Lake Nature Walk",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_noi_do_heritage",
+      "json_path": "raw_json.key_places[0].place_id",
       "old_place_id": "dalat_7cd3605e5c",
       "place_name": "Da Lat Night Market",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_noi_do_heritage",
+      "json_path": "raw_json.key_places[1].place_id",
       "old_place_id": "dalat_1902b6e0e1",
       "place_name": "Bao Dai Palace I (King Palace)",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_noi_do_heritage",
+      "json_path": "raw_json.key_places[2].place_id",
       "old_place_id": "dalat_3da95530ec",
       "place_name": "Bao Dai Palace III",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_noi_do_heritage",
+      "json_path": "raw_json.key_places[3].place_id",
       "old_place_id": "guide_dl_007",
       "place_name": "Da Lat Historic Railway Station",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_noi_do_heritage",
+      "json_path": "raw_json.key_places[4].place_id",
       "old_place_id": "guide_dl_011",
       "place_name": "Domaine de Marie Church (Mai Anh)",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_langbiang_lac_duong",
+      "json_path": "raw_json.key_places[0].place_id",
       "old_place_id": "guide_dl_002",
       "place_name": "Langbiang Mountain Peak (Radar Summit 1,929m)",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_route_clusters.json",
       "record_id": "cluster_langbiang_lac_duong",
+      "json_path": "raw_json.key_places[1].place_id",
       "old_place_id": "guide_dl_005",
       "place_name": "Central Highlands Gong Exchange Festival at Langbiang",
       "new_place_id": null,
+      "reason": "ID not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_1",
+      "json_path": "raw_json.itinerary_breakdown[0].morning.matched_place_id",
+      "old_place_id": "guide_dl_007",
+      "place_name": "Hạ cánh / đến Đà Lạt, gửi hành lý tại Nhà Gió Homestay (Túi Mơ To Stays). Dạo bộ",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_1",
+      "json_path": "raw_json.itinerary_breakdown[0].evening.matched_place_id",
+      "old_place_id": "dalat_ec14e0777a",
+      "place_name": "Thưởng thức BBQ nướng xèo xèo tại Tiệm Nướng Hoàng Hôn Trại Mát ngắm thung lũng ",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_1",
+      "json_path": "raw_json.itinerary_breakdown[1].morning.matched_place_id",
+      "old_place_id": "dalat_94b60d2a53",
+      "place_name": "Dậy sớm 04:45 đi Cung Cầu Đất săn biển mây bồng bềnh tại Thiên Đường Săn Mây. Sa",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_1",
+      "json_path": "raw_json.itinerary_breakdown[2].morning.matched_place_id",
+      "old_place_id": "dalat_1902b6e0e1",
+      "place_name": "Tham quan Dinh I Bảo Đại (King Palace) cổ kính lãng mạn giữa rừng tràm trăm tuổi",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_1",
+      "json_path": "raw_json.itinerary_breakdown[2].afternoon.matched_place_id",
+      "old_place_id": "gift_dl_001",
+      "place_name": "Ghé showroom Ladophar và Hợp tác xã Trại Mát mua hồng treo gió công nghệ Nhật Bả",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_2",
+      "json_path": "raw_json.itinerary_breakdown[0].morning.matched_place_id",
+      "old_place_id": "guide_dl_002",
+      "place_name": "Lái xe số lên chân núi Langbiang. Trekking xuyên rừng thông lên đỉnh Yên Ngựa 2.",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_2",
+      "json_path": "raw_json.itinerary_breakdown[0].afternoon.matched_place_id",
+      "old_place_id": "guide_dl_001",
+      "place_name": "Di chuyển về Cung Nam, trải nghiệm Canyoning đu dây vượt thác 7 tầng Datanla và ",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_2",
+      "json_path": "raw_json.itinerary_breakdown[0].evening.matched_place_id",
+      "old_place_id": "guide_dl_005",
+      "place_name": "Tham gia Đêm hội Giao lưu Cồng Chiêng Tây Nguyên dưới chân núi Langbiang, uống r",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_2",
+      "json_path": "raw_json.itinerary_breakdown[1].afternoon.matched_place_id",
+      "old_place_id": "guide_dl_015",
+      "place_name": "Chinh phục cung Đèo Tà Nung uốn lượn hùng vĩ. Thưởng thức cà phê chồn tại Mê Lin",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_benchmark_itineraries.json",
       "record_id": "itin_3",
+      "json_path": "raw_json.recommended_stay_id",
       "old_place_id": "homestay_dalat_007",
       "place_name": "recommended_stay_id",
       "new_place_id": null,
+      "reason": "Stay ID not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_3",
+      "json_path": "raw_json.itinerary_breakdown[0].morning.matched_place_id",
+      "old_place_id": "homestay_dalat_007",
+      "place_name": "Đến Đà Lạt nhận phòng tại Terracotta Resort bên hồ Tuyền Lâm. Dạo bước trong khu",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_3",
+      "json_path": "raw_json.itinerary_breakdown[0].evening.matched_place_id",
+      "old_place_id": "dalat_cfb959354a",
+      "place_name": "Ăn tối buffet rau tươi Leguda tại Đồi Robin (cực kỳ thanh mát, tốt cho huyết áp ",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_3",
+      "json_path": "raw_json.itinerary_breakdown[1].morning.matched_place_id",
+      "old_place_id": "guide_dl_004",
+      "place_name": "Trải nghiệm cáp treo ngắm toàn cảnh rừng thông từ đồi Robin sang Thiền Viện Trúc",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_3",
+      "json_path": "raw_json.itinerary_breakdown[1].afternoon.matched_place_id",
+      "old_place_id": "dalat_3da95530ec",
+      "place_name": "Tham quan Dinh III Bảo Đại, nghe thuyết minh về đời sống lịch sử vua Bảo Đại và ",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_4",
+      "json_path": "raw_json.itinerary_breakdown[0].afternoon.matched_place_id",
+      "old_place_id": "guide_dl_015",
+      "place_name": "Ghé Là Việt Coffee xưởng rang Cầu Đất trải nghiệm Pour-over cà phê Arabica thượn",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
+      "status": "unmatched"
+    },
+    {
+      "source_file": "dalat_benchmark_itineraries.json",
+      "record_id": "itin_4",
+      "json_path": "raw_json.itinerary_breakdown[1].morning.matched_place_id",
+      "old_place_id": "guide_dl_010",
+      "place_name": "Khám phá XQ Sử Quán - Không gian nghệ thuật tranh thêu tay truyền thống tráng lệ",
+      "new_place_id": null,
+      "reason": "Nested itinerary matched_place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7333156271622851841",
+      "json_path": "[0].place_id",
       "old_place_id": "fc_dl_53d25c1c6d",
       "place_name": "Review Lẩu Gà Lá É Tao Ngộ Đà Lạt",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7508893404231634184",
+      "json_path": "[5].place_id",
       "old_place_id": "fc_dl_6f0fc2d730",
       "place_name": "Đi Cùng Mưa Ở Đà Lạt: Cảnh Đẹp Cao Nguyên Khi Trời Mưa",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7511957779142233362",
+      "json_path": "[9].place_id",
       "old_place_id": "dalat_101d20b3d4",
       "place_name": "Review quán ăn ngon Đà Lạt: Miến gà, hủ tiếu, bánh căn",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7571609207460482322",
+      "json_path": "[10].place_id",
       "old_place_id": "dalat_b595a0fea4",
       "place_name": "Cà Phê Săn Mây Đà Lạt: Trải Nghiệm Tại Tiệm ...",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7498873184784076039",
+      "json_path": "[11].place_id",
       "old_place_id": "fc_dl_6f0fc2d730",
       "place_name": "Đi Cùng Mưa Đà Lạt: Quán Cafe Yên Bình 3Bis Đống Đa",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7508712677846404359",
+      "json_path": "[12].place_id",
       "old_place_id": "dalat_b595a0fea4",
       "place_name": "Săn mây Đà Lạt ở đâu? Kinh nghiệm đi đồi chè Cầu Đất",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7272944675340684562",
+      "json_path": "[14].place_id",
       "old_place_id": "dalat_b595a0fea4",
       "place_name": "Trải Nghiệm Camping Tại Cloud9 Glamping Đà Lạt",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7610267326784490760",
+      "json_path": "[18].place_id",
       "old_place_id": "dalat_f5aee26a66",
       "place_name": "Quán nướng Đà Lạt view đẹp: Làng Khét ăn gì ngon?",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7668499283846581525",
+      "json_path": "[21].place_id",
       "old_place_id": "dalat_3d301531dc",
       "place_name": "Lạc Hư Cổ Trấn Đà Lạt: Đi đâu, chơi gì, hoàng hôn và ...",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7550091976255769863",
+      "json_path": "[22].place_id",
       "old_place_id": "dalat_b595a0fea4",
       "place_name": "Săn Mây Tại Quán Cà Phê Chuyện Của Nắng Đà Lạt",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7379587393126419729",
+      "json_path": "[23].place_id",
       "old_place_id": "fc_dl_3a2d1ab558",
       "place_name": "Bánh ướt lòng gà Thảo Đà Lạt: Review quán ngon ở đâu",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7520396741426957586",
+      "json_path": "[26].place_id",
       "old_place_id": "fc_dl_6f0fc2d730",
       "place_name": "Review Đi Cùng Mưa Đà Lạt: Địa Điểm Check In Mới Lạ ...",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7626173755785547029",
+      "json_path": "[28].place_id",
       "old_place_id": "dalat_b595a0fea4",
       "place_name": "Lạc Hư Cổ Trấn & Săn Mây Hoàng Hôn Đà Lạt",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7398512887855172882",
+      "json_path": "[31].place_id",
       "old_place_id": "dalat_b595a0fea4",
       "place_name": "Tiệm Cà Phê Hoàng Hôn Chiều Đà Lạt: Săn Mây Sáng ...",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7467163919975550216",
+      "json_path": "[32].place_id",
       "old_place_id": "dalat_f5aee26a66",
       "place_name": "Review Homestay Dưới Tán Thông Đà Lạt: View Rừng ...",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     },
     {
       "source_file": "dalat_tiktok_videos.json",
       "record_id": "7701711653901061394",
+      "json_path": "[34].place_id",
       "old_place_id": "dalat_b595a0fea4",
       "place_name": "Homestay Đà Lạt săn mây có máy lạnh và bồn tắm",
       "new_place_id": null,
+      "reason": "Video place_id not found in dalat_places_cleaned.json",
       "status": "unmatched"
     }
   ]
