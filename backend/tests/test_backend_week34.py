@@ -275,3 +275,20 @@ def test_invite_expiry_is_not_fabricated(system):
     client,_,_=system;trip=active(client);tid=trip['trip_id']
     r=client.post(f'{BASE}/{tid}/invite',json={'expires_in_hours':72},headers=headers());assert r.status_code==422
     r=client.post(f'{BASE}/{tid}/invite',json={},headers=headers());assert r.status_code==200 and r.json()['expires_at'] is None
+
+
+def test_manual_edit_and_apply_refuse_duplicate_catalog_visit(system):
+    client, _, _ = system
+    draft = generate(client)
+    url = f"{BASE}/{draft['trip_id']}"
+    original = client.get(url, headers=headers()).json()["days"]
+
+    stops = [{"place_id": "p1", "start_time": "09:00", "end_time": "10:00", "ai_reason": "Điểm đã chọn."},
+             {"place_id": "p1", "start_time": "13:00", "end_time": "14:00", "ai_reason": "Điểm đã chọn."}]
+    apply = client.post(f"{url}/apply", json={"days": [{"day_number": 1, "stops": stops}]}, headers=headers())
+    assert apply.status_code == 409 and "trùng" in apply.text, apply.text
+
+    items = [dict(item, place_id="p1") for item in original[0]["items"]]
+    edit = client.put(f"{url}/manual-edit", json={"days": [{"day_number": 1, "items": items}]}, headers=headers())
+    assert edit.status_code == 409 and "trùng" in edit.text, edit.text
+    assert client.get(url, headers=headers()).json()["days"] == original

@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import HTTPException
+from app.modules.recommendation.reranker import can_repeat_across_days
 from app.modules.tool_usage.maps_service import get_route, estimate_route
 
 
@@ -182,6 +183,8 @@ async def check_plan_feasibility(
         if slots:
             report._scoped_issues.setdefault(message, set()).update(slots)
 
+    first_visit: dict[Any, tuple[int, int]] = {}
+    first_today: dict[tuple[int, Any], tuple[int, int]] = {}
     used = {stop.get("place_id") for day in days for stop in day}
     if set(constraints.get("required_place_ids", [])) - used:
         issue("Lịch trình thiếu địa điểm bắt buộc.")
@@ -196,8 +199,19 @@ async def check_plan_feasibility(
         for index, stop in enumerate(stops):
             slot = (n, index)
             report._stop_verified[slot] = False
-            place = places_by_id.get(stop.get("place_id"))
-            name = _read(place, "name", stop.get("place_id"))
+            pid = stop.get("place_id")
+            place = places_by_id.get(pid)
+            name = _read(place, "name", pid)
+            if place is not None:
+                previous_visit = first_today.get((n, pid))
+                if previous_visit is None and not can_repeat_across_days(place):
+                    previous_visit = first_visit.get(pid)
+                if previous_visit is not None:
+                    first_day = start_date + timedelta(days=previous_visit[0] - 1)
+                    issue(f"{name} bị xếp trùng vào ngày {first_day:%d/%m/%Y} và {day:%d/%m/%Y}.",
+                          previous_visit, slot)
+                first_today.setdefault((n, pid), slot)
+                first_visit.setdefault(pid, slot)
             ticket = _price(_read(place, "ticket_price"))
             if ticket is None:
                 report._cost_complete = False
@@ -308,7 +322,8 @@ async def check_plan_feasibility(
 
 def propose_delayed_schedule(rows: list[Any], item_id: str, actual_minutes: int,
         places_by_id: dict[str,Any], protected_ids: set[str] | None=None,
-        daily_end: str="21:00") -> tuple[list[dict[str,Any]], list[str]]:
+        daily_end: str="24:00", *, daily_start: str = "00:00",
+        windows_by_day: dict[int, list[tuple[int, int]]] | None = None) -> tuple[list[dict[str,Any]], list[str]]:
     """Shift only the current and following pending stops on the same day.
 
     The proposal preserves visit duration and existing travel gaps. Return no updates
@@ -321,14 +336,21 @@ def propose_delayed_schedule(rows: list[Any], item_id: str, actual_minutes: int,
     delta=max(0,actual_minutes-_minutes(_read(target,"start_time")))
     if not delta: return [],[]
     day=_read(target,"day_number"); order=_read(target,"order_index")
+    daily_bounds = (_minutes(daily_start), _boundary(daily_end))
+    if daily_bounds[0] >= daily_bounds[1]:
+        raise ValueError("Invalid daily activity bounds")
+    bounds = windows_by_day.get(day, ()) if windows_by_day is not None else (daily_bounds,)
     updates=[]; warnings=[]
     for row in ordered:
         if _read(row,"day_number")!=day or _read(row,"order_index")<order: continue
         row_id=_read(row,"id")
         if row_id in protected or _read(row,"status","PENDING") not in {"PENDING",None}:
             return [],["Không dời lịch vì điểm hiện tại hoặc điểm phía sau đã được check-in/xử lý."]
-        start=_minutes(_read(row,"start_time"))+delta; end=_minutes(_read(row,"end_time"))+delta
-        if end>_minutes(daily_end) or start>=end: return [],["Không thể dời lịch trong quỹ giờ còn lại của ngày."]
+        old_start, old_end = _minutes(_read(row, "start_time")), _minutes(_read(row, "end_time"))
+        start, end = old_start + delta, old_end + delta
+        if end >= 1440 or not any(low <= old_start < old_end <= high and low <= start < end <= high
+                                  for low, high in bounds):
+            return [], ["Không thể dời lịch: hoạt động vượt khung rảnh hoặc giờ kết thúc của ngày."]
         fit=opening_hours_fit(places_by_id.get(_read(row,"place_id")),start,end)
         if fit is False: return [],["Không dời lịch vì vượt giờ mở cửa của một điểm đến."]
         if fit is None: warnings.append("Một điểm đến chưa có giờ mở cửa xác minh.")

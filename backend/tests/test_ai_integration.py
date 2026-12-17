@@ -19,16 +19,17 @@ def _place(pid, latitude, *, indoor=True, price=10):
             "verification_status": "verified"}
 
 
-@pytest.mark.parametrize("trigger, route_verified, new_price, proposed", [
-    ("rain", True, 10, True), ("rain", False, 10, False),
-    ("traffic", True, 10, True), ("traffic", False, 10, False),
-    ("traffic", True, 500, False),
+@pytest.mark.parametrize("trigger, unavailable_leg, new_price, proposed", [
+    ("rain", None, 10, True), ("rain", "incoming", 10, False), ("rain", "outgoing", 10, False),
+    ("traffic", None, 10, True), ("traffic", "incoming", 10, False), ("traffic", "outgoing", 10, False),
+    ("traffic", None, 500, False),
 ])
-def test_smart_notice_scopes_evidence_to_replacement(trigger, route_verified, new_price, proposed):
+def test_smart_notice_scopes_evidence_to_replacement(trigger, unavailable_leg, new_price, proposed):
     current = PlanDraft.model_validate({"days": [
         {"day_number": 1, "stops": [
             {"place_id": "near", "start_time": "06:30", "end_time": "07:00", "ai_reason": "Điểm đầu."},
             {"place_id": "old", "start_time": "07:30", "end_time": "08:30", "ai_reason": "Điểm cũ."},
+            {"place_id": "after", "start_time": "09:00", "end_time": "10:00", "ai_reason": "Điểm sau."},
         ]},
         {"day_number": 2, "stops": [
             {"place_id": "unknown", "start_time": "21:15", "end_time": "22:15", "ai_reason": "Ngày sau."},
@@ -37,14 +38,15 @@ def test_smart_notice_scopes_evidence_to_replacement(trigger, route_verified, ne
     ]})
     old_place = _place("old", 11.91, indoor=False)
     new_place = _place("new", 11.92, price=new_price)
-    places = {"near": _place("near", 11.90), "old": old_place, "new": new_place,
+    places = {"near": _place("near", 11.90), "old": old_place, "new": new_place, "after": _place("after", 11.95),
               "unknown": _place("unknown", 11.93, indoor=False, price=None), "late": _place("late", 11.94)}
     original = current.model_dump()
 
     async def route(a, b, mode):
-        assert (a[0], b[0]) == (11.90, 11.92), "Do not call Maps for unrelated legs"
+        legs = {(11.90, 11.92): "incoming", (11.92, 11.95): "outgoing"}
+        leg = legs[(a[0], b[0])]
         return {"duration_mins": 10, "distance_km": 2,
-                "verified": route_verified, "traffic_status": "NORMAL"}
+                "verified": leg != unavailable_leg, "traffic_status": "NORMAL"}
 
     async def check(plan):
         return await check_plan_feasibility(

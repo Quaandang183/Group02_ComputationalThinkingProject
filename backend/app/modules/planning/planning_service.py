@@ -58,7 +58,7 @@ async def _request_draft(body: dict) -> str:
             try:
                 async with asyncio.timeout(min(_ATTEMPT_SECONDS, deadline - clock())):
                     response = await client.post(
-                        GEMINI_URL.format(model=GEMINI_MODEL),
+                        GEMINI_URL.format(model=getattr(settings, "GEMINI_MODEL", "") or GEMINI_MODEL),
                         headers={"x-goog-api-key": settings.GEMINI_API_KEY},
                         json=body,
                     )
@@ -112,14 +112,29 @@ async def generate_plan(
     excluded = excluded_place_ids or set()
     try:
         windows = activity_windows(context.get("activity_windows"), expected_days)
+        transport = context.get("transport_only_days", [])
+        if (not isinstance(transport, list)
+                or any(type(day) is not int or not 1 <= day <= expected_days for day in transport)
+                or len(set(transport)) != len(transport)):
+            raise ValueError("Invalid transport-only days")
+        if windows is not None:
+            active_days = set(range(1, expected_days + 1)) - set(transport)
+            if set(windows) != active_days:
+                raise ValueError("Activity windows must match the active days")
+        elif transport:
+            raise ValueError("Transport-only days require explicit activity windows")
         places = shortlist_plan_places(context, allowed_place_ids - excluded, required, expected_days, windows)
     except (TypeError, ValueError) as exc:
         raise HTTPException(422, "Dữ liệu điểm đến hoặc khung giờ hoạt động không hợp lệ.") from exc
+    if transport:
+        return PlanningResponse.model_validate({
+            "status": "no_plan", "plan": None,
+            "failure": {"reason": "Phiên bản hiện tại chưa hỗ trợ lưu ngày chỉ di chuyển."},
+        })
     catalog = {place["id"]: place for place in places}
     if not catalog or required - catalog.keys() or (
         windows is not None and (
-            len(windows) != expected_days
-            or any(not any(day in place["available_days"] for place in places) for day in windows)
+            any(not any(day in place["available_days"] for place in places) for day in windows)
         )
     ):
         return PlanningResponse.model_validate({

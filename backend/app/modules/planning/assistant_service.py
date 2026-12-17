@@ -55,6 +55,80 @@ def _label(row: Snapshot, *keys: str) -> str:
     return next((str(row[key]) for key in keys if row.get(key)), "Chưa có tên")
 
 
+def _has(text: str, *phrases: str) -> bool:
+    """Match whole words or phrases in an already normalized question."""
+    return any(f" {phrase} " in f" {text} " for phrase in phrases)
+
+
+_BOOKING_ALIASES = {
+    "flight": ("may bay", "chuyen bay", "flight", "air"),
+    "bus": ("ve xe", "xe khach", "xe giuong nam", "nha xe", "bus", "coach"),
+    "train": ("ve tau", "tau hoa", "train", "rail"),
+    "lodging": ("phong", "khach san", "luu tru", "hotel", "lodging", "room", "accommodation"),
+}
+_BOOKING_NAMES = {"flight": "vé máy bay", "bus": "vé xe", "train": "vé tàu", "lodging": "phòng lưu trú"}
+
+
+def _booking_kind(text: str) -> str | None:
+    """Resolve a booking category from a normalized question or catalog label."""
+    for kind, aliases in _BOOKING_ALIASES.items():
+        if _has(text, *aliases):
+            return kind
+    return None
+
+
+def _intent(question: str) -> tuple[str, str | None]:
+    """Separate status questions from inquiries about weather, prices and timetables."""
+    text = _normalize(question)
+    accented = unicodedata.normalize("NFC", question.casefold())
+    kind = _booking_kind(text)
+    if _has(text, "tu dong", "hay dat", "hay mua", "hay doi", "hay sua", "thanh toan giup", "check in giup"):
+        return "write_request", None
+    if _has(text, "gia ve", "gia phong", "bao nhieu tien", "con cho", "phong trong",
+            "lich xe", "gio xe", "gio bay", "gio tau", "may gio", "khi nao khoi hanh"):
+        return "external_info", kind
+    booking_object = kind is not None or _has(text, "ve", "booking", "dat cho")
+    if booking_object and (
+        _has(text, "dat", "mua", "booking", "xac nhan", "huy")
+        or _has(text, "ve chua", "phong chua", "chua") and kind is not None
+    ):
+        return "booking", kind
+    if _has(text, "check in", "checkin"):
+        return "checkin", None
+    if _has(text, "can thieu", "con thieu", "checklist", "chuan bi"):
+        return "checklist", None
+    if _has(text, "thoi tiet", "co mua", "mua khong", "mua khong nhi") or re.search(r"\bmưa\b", accented):
+        return "weather", None
+    if _has(text, "ket xe", "tre", "canh bao", "thong bao", "doi lich", "de xuat"):
+        return "notice", None
+    if _has(text, "hom nay", "di dau", "lich trinh"):
+        return "itinerary", None
+    return "unknown", None
+
+
+def _booking_answer(snapshot: Snapshot, trip_id: str, kind: str | None) -> str:
+    """Return only matching booking data; ambiguous requests need clarification."""
+    statuses = {"confirmed": "đã xác nhận", "pending": "đang chờ xác nhận",
+                "cancelled": "đã hủy", "canceled": "đã hủy", "not_booked": "chưa đặt"}
+    matches = []
+    for row in _rows(snapshot, "bookings", trip_id):
+        label = _label(row, "label", "name")
+        declared = row.get("kind") or row.get("type") or row.get("booking_type")
+        category = _booking_kind(_normalize(str(declared))) if declared else None
+        category = category or _booking_kind(_normalize(label))
+        if (kind and category == kind) or (kind is None and category != "lodging"):
+            matches.append((row, label))
+    if not matches:
+        subject = _BOOKING_NAMES.get(kind, "vé")
+        return f"TripWise chưa có dữ liệu đặt {subject} cho chuyến này."
+    if len(matches) > 1:
+        labels = ", ".join(dict.fromkeys(label for _, label in matches))
+        return f"Bạn muốn xem đặt chỗ nào: {labels}?"
+    row, label = matches[0]
+    status = statuses.get(str(row.get("status")).lower(), "chưa xác minh")
+    return f"{label}: {status}."
+
+
 def _today_items(snapshot: Snapshot, trip_id: str, today: date) -> list[Snapshot]:
     """Select the local date from Backend's calendar or existing day numbering."""
     raw = snapshot.get("start_date")
@@ -74,7 +148,7 @@ def _today_items(snapshot: Snapshot, trip_id: str, today: date) -> list[Snapshot
     return sorted(items, key=lambda item: str(item.get("start_time") or ""))
 
 
-def _notice_answer(snapshot: Snapshot, trip_id: str) -> AssistantAnswer:
+def _notice_answer(snapshot: Snapshot, trip_id: str, *, weather_only: bool = False) -> AssistantAnswer:
     """Explain current notices and expose only existing confirmed evidence for proposals."""
     ongoing = []
     proposals = []
@@ -90,6 +164,15 @@ def _notice_answer(snapshot: Snapshot, trip_id: str) -> AssistantAnswer:
                 or action.get("dismissed") or row.get("resolved") or row.get("dismissed")):
             continue
         message = row.get("message")
+        if weather_only:
+            kind = _normalize(str(row.get("type") or action.get("trigger") or ""))
+            if kind:
+                is_weather = _has(kind, "weather", "rain", "thoi tiet", "mua")
+            else:
+                copy = unicodedata.normalize("NFC", f"{row.get('title', '')} {message or ''}".casefold())
+                is_weather = bool(re.search(r"\b(?:mưa|thời tiết)\b", copy))
+            if not is_weather:
+                continue
         if isinstance(message, str) and message.strip():
             ongoing.append(message.strip())
         item_id = action.get("item_id")
@@ -100,7 +183,9 @@ def _notice_answer(snapshot: Snapshot, trip_id: str) -> AssistantAnswer:
             proposals.append(AssistantProposal(
                 trip_id=trip_id, notice_id=str(notice_id), item_id=item_id, replacement_place_id=replacement,
             ))
-    answer = " ".join(ongoing[:4]) if ongoing else "Chưa có cảnh báo đang mở trong dữ liệu chuyến này."
+    unavailable = ("Chưa có dữ liệu cảnh báo thời tiết cho chuyến này." if weather_only
+                   else "Chưa có cảnh báo đang mở trong dữ liệu chuyến này.")
+    answer = " ".join(ongoing[:4]) if ongoing else unavailable
     if proposals:
         answer += " Người có quyền cần xác nhận trước khi lịch thay đổi."
     return AssistantAnswer(answer=answer, proposals=proposals, reminders=ongoing[:4])
@@ -121,14 +206,18 @@ async def answer_trip_question(
     snapshot = await load_snapshot(trip_id, user_id)
     if snapshot is None or snapshot.get("trip_id") != trip_id:
         raise LookupError("Trip not found or inaccessible")
-    text = _normalize(question)
+    intent, kind = _intent(question)
     day_items = _today_items(snapshot, trip_id, today or datetime.now(_LOCAL_TZ).date())
     reminders: list[str] = []
 
-    if any(key in text for key in ("gia phong", "lich xe", "gio xe", "chuyen bay", "gia ve", "phong trong", "nha xe")):
-        answer = ("Anh chưa có lịch xe, giá hoặc tình trạng chỗ đã xác minh cho yêu cầu này. "
-                  "Hãy tra giờ và giá trên trang chính thức của hãng vận chuyển hoặc nơi lưu trú.")
-    elif "check in" in text or "checkin" in text:
+    if intent == "write_request":
+        answer = "TripWise chỉ đọc thông tin chuyến đi. Bạn cần tự xác nhận trong màn hình tương ứng."
+    elif intent == "external_info":
+        answer = ("TripWise chưa có lịch, giá hoặc tình trạng chỗ đã xác minh cho yêu cầu này. "
+                  "Bạn có thể kiểm tra trên trang chính thức của hãng vận chuyển hoặc nơi lưu trú.")
+    elif intent == "booking":
+        answer = _booking_answer(snapshot, trip_id, kind)
+    elif intent == "checkin":
         members = {member["user_id"]: member for member in _rows(snapshot, "members", trip_id)
                    if isinstance(member.get("user_id"), str)}
         requested = snapshot.get("current_item_id")
@@ -146,7 +235,7 @@ async def answer_trip_question(
             answer = f"{len(checked)}/{len(members)} thành viên đã check-in."
             if missing:
                 answer += f" Còn {len(missing)} người chưa check-in: {', '.join(missing)}."
-    elif any(key in text for key in ("can thieu", "con thieu", "checklist", "chuan bi")):
+    elif intent == "checklist":
         pending = [_label(row, "label") for row in _rows(snapshot, "checklist", trip_id)
                    if row.get("checked") is False]
         if pending:
@@ -158,20 +247,13 @@ async def answer_trip_question(
             answer = "Chưa đủ thông tin về checklist của chuyến đi."
         else:
             answer = "Checklist không còn việc chưa xong."
-    elif any(key in text for key in ("dat ve", "dat phong", "booking")):
-        statuses = {"confirmed": "đã xác nhận", "pending": "đang chờ xác nhận",
-                    "cancelled": "đã hủy", "canceled": "đã hủy", "not_booked": "chưa đặt"}
-        bookings = _rows(snapshot, "bookings", trip_id)
-        labels = [f"{_label(row, 'label', 'name')}: {statuses.get(str(row.get('status')).lower(), 'chưa xác minh')}"
-                  for row in bookings]
-        answer = "; ".join(labels) + "." if labels else "Chưa có dữ liệu đặt vé hoặc đặt phòng cho chuyến này."
-    elif any(key in text for key in ("thoi tiet", "mua", "tre", "ket xe", "canh bao", "doi lich", "de xuat")):
-        return _notice_answer(snapshot, trip_id)
-    elif any(key in text for key in ("hom nay", "di dau", "lich trinh")):
+    elif intent in {"notice", "weather"}:
+        return _notice_answer(snapshot, trip_id, weather_only=intent == "weather")
+    elif intent == "itinerary":
         summary = [f"{item.get('start_time') or 'Chưa có giờ'} – {_label(item, 'place_name', 'name')}"
                    for item in day_items]
         answer = "; ".join(summary) + "." if summary else "Chưa có hoạt động nào được lưu cho hôm nay."
     else:
-        answer = "Em có thể hỏi lịch hôm nay, checklist, đặt vé/phòng, check-in hoặc cảnh báo của chuyến này."
+        answer = "Bạn có thể hỏi lịch hôm nay, checklist, đặt vé/phòng, check-in hoặc cảnh báo của chuyến này."
 
     return AssistantAnswer(answer=answer, proposals=[], reminders=reminders)

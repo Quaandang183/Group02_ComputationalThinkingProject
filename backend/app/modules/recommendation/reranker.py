@@ -226,6 +226,15 @@ def recommend_group_places(
     )
 
 
+def can_repeat_across_days(place: object) -> bool:
+    """Permit repeat stops only for lodging and hubs identified by the trusted catalog."""
+    kinds = {"hotel", "resort", "homestay", "hostel", "lodging", "accommodation",
+             "hub", "khách sạn", "lưu trú", "nhà nghỉ"}
+    category = field(place, "category") or field(place, "source_category")
+    labels = {normalized(label) for label in str(category or "").split(",")}
+    return bool(labels & kinds) or normalized(field(place, "kind")) in kinds
+
+
 def shortlist_plan_places(
     context: Mapping[str, Any], allowed: set[str], required: set[str], days: int,
     windows: dict[int, list[tuple[int, int]]] | None,
@@ -234,8 +243,6 @@ def shortlist_plan_places(
     from ..planning.feasibility_checker import _coordinates, _minutes, _price
     from ..tool_usage.maps_service import haversine_km
 
-    repeats = {"hotel", "resort", "homestay", "hostel", "lodging", "accommodation",
-               "hub", "khách sạn", "lưu trú", "nhà nghỉ"}
     transit = {"flight", "bus", "train", "intercity_transport", "chuyến bay", "xe khách", "tàu hỏa"}
     raw = context.get("places", ())
     if not isinstance(raw, (list, tuple)):
@@ -264,7 +271,7 @@ def shortlist_plan_places(
         labels = {normalized(label) for label in str(category or "").split(",") if label.strip()}
         if labels & transit or place.get("kind") == "intercity_transport":
             continue
-        repeatable = bool(labels & repeats) or place.get("kind") in {"lodging", "hub"}
+        repeatable = can_repeat_across_days(place)
         coordinates = _coordinates(place)
         duration = place.get("avg_duration_mins")
         if type(duration) is not int or not 1 <= duration < 1440:

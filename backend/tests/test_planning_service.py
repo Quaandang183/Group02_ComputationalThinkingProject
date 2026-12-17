@@ -143,3 +143,35 @@ def test_live_gemini_structured_output():
         "activity_windows": [{"day_number": 1, "start_time": "10:00", "end_time": "12:00"}],
     }, allowed_place_ids={"demo-museum"}, required_place_ids={"demo-museum"}, expected_days=1))
     assert result.plan and result.plan.days[0].stops[0].place_id == "demo-museum"
+
+
+@pytest.mark.parametrize("invalid_windows", [
+    [{"day_number": 2, "start_time": "10:00", "end_time": "12:00"}],
+    [{"day_number": 1, "start_time": "10:00", "end_time": "12:00"},
+     {"day_number": 1, "start_time": "11:00", "end_time": "13:00"}],
+    [{"day_number": 4, "start_time": "10:00", "end_time": "12:00"}],
+])
+def test_invalid_activity_windows_do_not_call_gemini(monkeypatch, invalid_windows):
+    context = _trip()
+    context["activity_windows"] = invalid_windows
+    _mock(monkeypatch, lambda _: pytest.fail("Invalid windows should not call Gemini"))
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(service.generate_plan(context, allowed_place_ids={"p0"}, expected_days=3))
+    assert err.value.status_code == 422
+
+
+def test_model_configuration_and_legacy_caller(monkeypatch):
+    class SettingsStub:
+        GEMINI_API_KEY = "mock"
+        GEMINI_MODEL = "configured-model"
+
+    def handle(request):
+        assert request.url.path.endswith("/configured-model:generateContent")
+        return _gemini(_draft([_stop("p0")]))
+
+    _mock(monkeypatch, handle)
+    monkeypatch.setattr(service, "settings", SettingsStub())
+    context = _trip()
+    result = asyncio.run(service.generate_plan({"places": context["places"]},
+                                               allowed_place_ids={"p0"}, expected_days=1))
+    assert result.plan.days[0].stops[0].place_id == "p0"
