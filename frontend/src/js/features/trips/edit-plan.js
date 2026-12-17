@@ -5,7 +5,9 @@
  * và lưu qua PUT /api/v1/trips/{trip_id}/manual-edit.
  */
 
-import { tripsService } from '../../services/trips.service.js';
+import { isMockApiEnabled } from '../../core/config.js';
+import { requireAuth, escapeHtml } from '../../core/auth-storage.js';
+import { tripsService, formatTripCost } from '../../services/trips.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
 import {
   renderLoadingState,
@@ -17,21 +19,45 @@ import {
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+const WEEKDAYS_VN = [
+  'Chủ Nhật',
+  'Thứ Hai',
+  'Thứ Ba',
+  'Thứ Tư',
+  'Thứ Năm',
+  'Thứ Sáu',
+  'Thứ Bảy'
+];
+
+function parseIsoDateLocal(dateStr) {
+  if (!dateStr) return null;
+  const parts = String(dateStr).trim().split('T')[0].split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
+function formatDayFullLabelVN(dayObj) {
+  if (!dayObj) return '';
+  const d = parseIsoDateLocal(dayObj.date);
+  if (d) {
+    return `${WEEKDAYS_VN[d.getDay()]} - ${d.getDate()} Tháng ${d.getMonth() + 1}, ${d.getFullYear()}`;
+  }
+  return `Ngày ${dayObj.day_number}${dayObj.theme ? ` • ${dayObj.theme}` : ''}`;
+}
+
+function formatShortDateVN(dateStr) {
+  const d = parseIsoDateLocal(dateStr);
+  if (!d) return '';
+  return `${d.getDate()}/${d.getMonth() + 1}`;
 }
 
 function formatVnd(amount) {
-  const num = Math.round(Number(amount) || 0);
-  return num > 0 ? `${num.toLocaleString('vi-VN')} đ` : 'Miễn phí';
+  return formatTripCost(amount);
 }
 
 function initEditPlanPage() {
   initGlobalNetworkAndKeyboardGuard();
+  if (!requireAuth()) return;
   const tabSmartBtn = document.getElementById('tabSmartBtn');
   const tabManualBtn = document.getElementById('tabManualBtn');
   const smartPanel = document.getElementById('smartPanel');
@@ -41,8 +67,11 @@ function initEditPlanPage() {
   const btnBack = document.getElementById('btnBackToOrigin');
   const btnAddStop = document.getElementById('btnAddStop');
   const manualDayTabsEl = document.getElementById('manualDayTabs');
+  const manualActiveDayDateEl = document.getElementById('manualActiveDayDate');
   const manualStopsListEl = document.getElementById('manualStopsList');
   const feedbackBannerEl = document.getElementById('editPlanFeedbackBanner');
+  const smartRejectStopsGroup = document.getElementById('smartRejectStopsGroup');
+  const smartRejectStopsList = document.getElementById('smartRejectStopsList');
 
   let currentTrip = null;
   let workingDays = [];
@@ -52,7 +81,8 @@ function initEditPlanPage() {
   const params = new URLSearchParams(window.location.search);
   const urlTripId = params.get('trip_id') || '';
   const initialTab = params.get('tab') || 'manual';
-  const initialDayParam = parseInt(params.get('day') || '1', 10);
+  const initialDayParam = parseInt(params.get('day') || '', 10);
+  const initialDateParam = (params.get('date') || '').trim();
 
   function showFeedback(message, variant = 'info') {
     if (!feedbackBannerEl) return;
@@ -84,14 +114,26 @@ function initEditPlanPage() {
     return workingDays.find((d) => Number(d.day_number) === Number(activeDayNumber)) || workingDays[0];
   }
 
+  function updateActiveDayDateHeader() {
+    const activeDayObj = getActiveDayObj();
+    if (manualActiveDayDateEl) {
+      manualActiveDayDateEl.textContent = activeDayObj ? formatDayFullLabelVN(activeDayObj) : '';
+    }
+    if (btnBack && currentTrip) {
+      btnBack.href = `itinerary.html?trip_id=${encodeURIComponent(currentTrip.trip_id)}&day=${encodeURIComponent(activeDayNumber)}`;
+    }
+  }
+
   function renderDayTabs() {
+    updateActiveDayDateHeader();
     if (!manualDayTabsEl) return;
     manualDayTabsEl.innerHTML = workingDays
       .map((d) => {
         const isActive = Number(d.day_number) === Number(activeDayNumber);
+        const shortDate = formatShortDateVN(d.date);
         return `
           <button type="button" class="manual-day-pill ${isActive ? 'active' : ''}" data-day-num="${d.day_number}" aria-pressed="${isActive ? 'true' : 'false'}">
-            Ngày ${d.day_number} (${(d.items || []).length})
+            Ngày ${d.day_number}${shortDate ? ` · ${shortDate}` : ''} (${(d.items || []).length})
           </button>
         `;
       })
@@ -253,7 +295,7 @@ function initEditPlanPage() {
     try {
       const res = await tripsService.updateTripManualEdit(currentTrip.trip_id, workingDays);
       const tid = encodeURIComponent(res?.updated_trip?.trip_id || currentTrip.trip_id);
-      window.location.href = `itinerary.html?trip_id=${tid}&edited=1`;
+      window.location.href = `itinerary.html?trip_id=${tid}&day=${encodeURIComponent(activeDayNumber)}&edited=1`;
     } catch (err) {
       isSaving = false;
       setButtonLoading(btnManualSubmit, false);
@@ -263,12 +305,53 @@ function initEditPlanPage() {
     }
   });
 
+  function renderSmartRejectStops() {
+    if (!smartRejectStopsGroup || !smartRejectStopsList) return;
+    const allStops = [];
+    workingDays.forEach((d) => {
+      (d.items || []).forEach((it) => {
+        if (it?.item_id) {
+          allStops.push({
+            item_id: it.item_id,
+            day_number: d.day_number,
+            place_name: it.place_name || 'Địa điểm',
+            time: `${it.start_time || ''} - ${it.end_time || ''}`.trim()
+          });
+        }
+      });
+    });
+
+    if (allStops.length === 0) {
+      smartRejectStopsGroup.style.display = 'none';
+      smartRejectStopsList.innerHTML = '';
+      return;
+    }
+
+    smartRejectStopsGroup.style.display = 'block';
+    smartRejectStopsList.innerHTML = allStops
+      .map(
+        (s) => `
+          <label class="edit-reject-stop-row">
+            <input type="checkbox" class="smart-reject-stop-cb" value="${escapeHtml(s.item_id)}">
+            <span><strong>Ngày ${escapeHtml(s.day_number)}</strong> (${escapeHtml(s.time)}) · ${escapeHtml(s.place_name)}</span>
+          </label>
+        `
+      )
+      .join('');
+  }
+
   // Smart Replan Submit -> POST /api/v1/trips/{trip_id}/replan-feedback -> proposal.html
   btnSmartSubmit?.addEventListener('click', async () => {
     if (isSaving || !currentTrip) return;
+    const selectedCategories = Array.from(document.querySelectorAll('.edit-category-card.selected'))
+      .map((c) => c.dataset.cat)
+      .filter(Boolean);
     const selectedTags = Array.from(document.querySelectorAll('.feedback-tag-pill.active')).map(
       (p) => p.dataset.tag || p.textContent.replace(/^✓\s*/, '').trim()
     );
+    const rejectedItemIds = Array.from(document.querySelectorAll('.smart-reject-stop-cb:checked'))
+      .map((cb) => cb.value)
+      .filter(Boolean);
     const customFeedback = document.getElementById('customFeedbackInput')?.value?.trim() || '';
 
     isSaving = true;
@@ -277,8 +360,11 @@ function initEditPlanPage() {
 
     try {
       const updated = await tripsService.replanTripWithFeedback(currentTrip.trip_id, {
+        category: selectedCategories[0] || '',
+        categories: selectedCategories,
         selected_reasons: selectedTags,
-        custom_feedback: customFeedback
+        custom_feedback: customFeedback,
+        rejected_item_ids: rejectedItemIds
       });
       window.location.href = `proposal.html?trip_id=${encodeURIComponent(updated.trip_id)}`;
     } catch (err) {
@@ -297,19 +383,39 @@ function initEditPlanPage() {
     }
     try {
       const { trip } = await tripsService.getActiveTripOrById(urlTripId);
-      currentTrip = trip || MOCK_APPLIED_TRIP_ACTIVE;
+      currentTrip = trip || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+      if (!currentTrip) {
+        renderEmptyState(manualStopsListEl, {
+          title: 'Chưa có chuyến đi để chỉnh sửa',
+          description: 'Bạn chưa có lịch trình nào. Hãy tạo chuyến đi mới trước khi chỉnh sửa.',
+          icon: 'compass',
+          actionLabel: 'Tạo chuyến đi mới',
+          onAction: () => {
+            window.location.href = './plan.html';
+          },
+          compact: true
+        });
+        return;
+      }
       workingDays = JSON.parse(JSON.stringify(currentTrip.days || []));
-      activeDayNumber = workingDays.some((d) => Number(d.day_number) === initialDayParam)
-        ? initialDayParam
-        : Number(workingDays[0]?.day_number) || 1;
+      const matchedByDate = initialDateParam
+        ? workingDays.find((d) => String(d.date || '').trim() === initialDateParam)
+        : null;
+      const matchedByNum = Number.isFinite(initialDayParam)
+        ? workingDays.find((d) => Number(d.day_number) === initialDayParam)
+        : null;
+      activeDayNumber = Number(
+        matchedByDate?.day_number || matchedByNum?.day_number || workingDays[0]?.day_number || 1
+      );
 
       if (btnBack) {
-        btnBack.href = `itinerary.html?trip_id=${encodeURIComponent(currentTrip.trip_id)}`;
+        btnBack.href = `itinerary.html?trip_id=${encodeURIComponent(currentTrip.trip_id)}&day=${encodeURIComponent(activeDayNumber)}`;
       }
 
       setActiveTab(initialTab);
       renderDayTabs();
       renderManualStops();
+      renderSmartRejectStops();
 
       if (params.get('added') === '1') {
         showFeedback('✓ Đã cập nhật địa điểm mới từ Explore vào lịch trình! Bạn có thể sắp xếp lại hoặc bấm "Lưu thay đổi".', 'success');

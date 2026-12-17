@@ -722,7 +722,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: calc(16px + var(--safe-top)) 16px 24px 16px;
+  padding: calc(16px + var(--safe-top)) 16px 12px 16px;
   box-sizing: border-box;
   overflow-y: auto;
   scrollbar-width: none;
@@ -1143,7 +1143,7 @@
   border: 1px solid #DEE6DC;
   padding: 16px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
-  margin-bottom: 20px;
+  margin-bottom: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1726,7 +1726,8 @@
   border: 1px solid #DEE6DC;
   padding: 16px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
-  margin-bottom: 20px;
+  margin-top: 20px;
+  margin-bottom: 0;
   display: none;
   flex-direction: column;
   gap: 10px;

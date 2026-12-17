@@ -1,12 +1,15 @@
 /**
  * // Đường dẫn: frontend/src/js/features/finance/budget.js
  * TripWise - Dynamic 6-Category Budget Visualization & Trip Sync Controller
- * Kết nối trực tiếp dữ liệu chuyến đi thật/mock từ trips.service.js + chi tiêu thực tế từ spending.html,
+ * Kết nối trực tiếp dữ liệu chuyến đi thật/mock từ trips.service.js + chi tiêu thực tế qua expenses.js,
  * chuẩn hóa 6 hạng mục (Lưu trú, Ăn uống, Vé tham quan, Di chuyển, Mua sắm/Cà phê, Dự phòng),
  * vẽ biểu đồ SVG Donut & thanh tiến trình 100% động (0 hard-code, 0 NaN/undefined).
  */
 
+import { requireAuth } from '../../core/auth-storage.js';
 import { tripsService } from '../../services/trips.service.js';
+import { expensesService } from '../../services/expenses.service.js';
+import { createExpensesController } from './expenses.js';
 import {
   renderLoadingState,
   clearLoadingState,
@@ -332,6 +335,7 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
 
 function initBudgetPage() {
   initGlobalNetworkAndKeyboardGuard();
+  if (!requireAuth()) return;
 
   const budgetContentWrap = document.getElementById('budgetDynamicContent');
   const budgetStateSlot = document.getElementById('budgetStateSlot');
@@ -343,7 +347,6 @@ function initBudgetPage() {
   const tripDatesEl = document.getElementById('budgetTripDates');
   const tabItineraryLink = document.getElementById('tabItineraryLink');
   const tabBudgetLink = document.getElementById('tabBudgetLink');
-  const btnOpenSpendingLink = document.getElementById('btnOpenSpendingLink');
 
   // Overview & Chart DOM
   const elParticipantsText = document.getElementById('budgetParticipantsText');
@@ -361,10 +364,14 @@ function initBudgetPage() {
   const elEstPerPersonText = document.getElementById('budgetEstPerPersonText');
   const elRemainWrap = document.getElementById('budgetRemainWrap');
 
+  const elCategoriesCard = document.getElementById('budgetCategoriesCard');
+  const elCategoriesCountBadge = document.getElementById('budgetCategoriesCountBadge');
+  const btnToggleCategoriesCollapse = document.getElementById('btnToggleCategoriesCollapse');
   const elCategoriesList = document.getElementById('budgetCategoriesList');
   const elSummaryTotalVal = document.getElementById('budgetSummaryTotalVal');
   const elSummaryActualVal = document.getElementById('budgetSummaryActualVal');
   const elSummaryRemainPill = document.getElementById('budgetSummaryRemainPill');
+  const elActualPerPersonVal = document.getElementById('budgetActualPerPersonVal');
 
   // Edit Modal DOM
   const btnEditBudget = document.getElementById('btnEditBudget');
@@ -385,6 +392,21 @@ function initBudgetPage() {
 
   let currentTrip = null;
   let currentNormalized = null;
+  let currentActualExpenses = [];
+
+  if (typeof window !== 'undefined') {
+    window.__TRIPWISE_BUDGET_MANAGED_EXPENSES__ = true;
+  }
+
+  const expensesController = createExpensesController({
+    getTripId: () => currentTrip?.trip_id || '',
+    onExpensesUpdated: ({ tripId, summary }) => {
+      if (!currentTrip || (tripId && tripId !== currentTrip.trip_id)) return;
+      const nextExpenses = Array.isArray(summary?.expenses) ? summary.expenses : [];
+      currentActualExpenses = nextExpenses;
+      renderBudgetView(currentTrip, nextExpenses);
+    }
+  });
 
   function parseDigits(val) {
     const cleaned = String(val || '').replace(/\D/g, '').slice(0, 12);
@@ -550,11 +572,16 @@ function initBudgetPage() {
   // ---------------------------------------------------------------------------
   // 4. Master Render for Entire Budget Page
   // ---------------------------------------------------------------------------
-  function renderBudgetView(trip) {
+  function renderBudgetView(trip, explicitActualExpenses = null) {
     if (!trip) return;
     currentTrip = trip;
 
-    const actualExpenses = readActualExpensesForTrip(trip.trip_id);
+    const actualExpenses = Array.isArray(explicitActualExpenses)
+      ? explicitActualExpenses
+      : currentActualExpenses.length > 0
+        ? currentActualExpenses
+        : readActualExpensesForTrip(trip.trip_id);
+    currentActualExpenses = actualExpenses;
     const data = normalizeBudgetData(trip, actualExpenses);
     currentNormalized = data;
 
@@ -575,7 +602,6 @@ function initBudgetPage() {
     const tidQs = trip.trip_id ? `?trip_id=${encodeURIComponent(trip.trip_id)}` : '';
     if (tabItineraryLink) tabItineraryLink.href = `../trip/itinerary.html${tidQs}`;
     if (tabBudgetLink) tabBudgetLink.href = `budget.html${tidQs}`;
-    if (btnOpenSpendingLink) btnOpenSpendingLink.href = `spending.html${tidQs}`;
 
     // Meta Strip & Main Card
     if (elParticipantsText) elParticipantsText.textContent = `${data.numPeople} người`;
@@ -625,15 +651,22 @@ function initBudgetPage() {
       }
     }
 
-    // 6-Category Detailed List
+    // 6-Category Detailed List + Count Badge (không gắn con số vào tiêu đề)
+    if (elCategoriesCountBadge) {
+      elCategoriesCountBadge.textContent = `${data.categories.length} hạng mục`;
+    }
     renderCategoriesBreakdown(data);
 
-    // Summary Card (Total Estimated + Actual Spent + Remaining Badge)
+    // Summary Card (Total Estimated + Actual Spent + Per-Person Actual Fallback + Remaining Badge)
     if (elSummaryTotalVal) {
       elSummaryTotalVal.textContent = formatVnd(data.estimatedTotal);
     }
     if (elSummaryActualVal) {
       elSummaryActualVal.textContent = formatVnd(data.actualSpentTotal);
+    }
+    if (elActualPerPersonVal && (!expensesController || !actualExpenses.length)) {
+      const perPersonActual = data.numPeople > 0 ? Math.round(data.actualSpentTotal / data.numPeople) : data.actualSpentTotal;
+      elActualPerPersonVal.textContent = formatVnd(perPersonActual);
     }
     if (elSummaryRemainPill) {
       if (data.remainingBudget >= 0) {
@@ -803,6 +836,22 @@ function initBudgetPage() {
     showToast('Đã cập nhật ngân sách & phân bổ 6 hạng mục thành công!', 'success');
   });
 
+  // Collapse / Expand Phân bổ nhóm chi inside Breakdown Card
+  let isCategoriesCollapsed = false;
+  btnToggleCategoriesCollapse?.addEventListener('click', () => {
+    isCategoriesCollapsed = !isCategoriesCollapsed;
+    elCategoriesCard?.classList.toggle('is-collapsed', isCategoriesCollapsed);
+    btnToggleCategoriesCollapse.setAttribute('aria-expanded', isCategoriesCollapsed ? 'false' : 'true');
+    btnToggleCategoriesCollapse.setAttribute(
+      'title',
+      isCategoriesCollapsed ? 'Mở rộng phân bổ nhóm chi' : 'Thu gọn phân bổ nhóm chi'
+    );
+    btnToggleCategoriesCollapse.setAttribute(
+      'aria-label',
+      isCategoriesCollapsed ? 'Mở rộng phân bổ nhóm chi' : 'Thu gọn phân bổ nhóm chi'
+    );
+  });
+
   // ---------------------------------------------------------------------------
   // 6. Trip Switcher Change & Live Cross-Screen Events
   // ---------------------------------------------------------------------------
@@ -866,7 +915,25 @@ function initBudgetPage() {
         return;
       }
 
-      renderBudgetView(trip);
+      // Đồng bộ số liệu thực chi (actual_spent) trực tiếp từ GET /api/v1/trips/{id}/expenses
+      let expSummary = null;
+      let syncedExpenses = [];
+      try {
+        expSummary = await expensesService.fetchTripExpenses(trip.trip_id);
+        syncedExpenses = Array.isArray(expSummary?.expenses) ? expSummary.expenses : [];
+      } catch (expErr) {
+        console.warn('[budget.js] Không thể đồng bộ thực chi từ API:', expErr?.message || expErr);
+        syncedExpenses = readActualExpensesForTrip(trip.trip_id);
+        showToast(
+          expErr?.message || 'Chưa thể đồng bộ tổng thực chi mới nhất từ máy chủ.',
+          'warning',
+          3200
+        );
+      }
+
+      currentActualExpenses = syncedExpenses;
+      renderBudgetView(trip, syncedExpenses);
+      expensesController.setTripAndSummary(trip.trip_id, expSummary);
     } catch (err) {
       const msg = err?.message || 'Không thể tải dữ liệu ngân sách lúc này. Vui lòng thử lại.';
       showToast(msg, 'error');

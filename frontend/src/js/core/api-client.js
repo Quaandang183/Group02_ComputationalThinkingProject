@@ -141,6 +141,15 @@ function normalizeHttpError(status, payload) {
     });
   }
 
+  if (status === 405) {
+    return new ApiError({
+      status: 405,
+      code: 'METHOD_NOT_ALLOWED',
+      message: serverMessage || 'Máy chủ hiện chưa hỗ trợ thao tác này (HTTP 405).',
+      details
+    });
+  }
+
   if (status === 429) {
     const retryAfter = payload?.error?.retry_after ?? payload?.retry_after ?? null;
     const suffix = retryAfter ? ` (${retryAfter} giây).` : ' ít giây.';

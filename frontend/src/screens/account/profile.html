@@ -146,24 +146,24 @@
 
         <!-- Name, Email & Bio (Node 1376:3359) -->
         <div class="profile-identity-block">
-          <h1 class="profile-full-name">Linh Nguyễn</h1>
-          <p class="profile-email-text" id="profileEmailText">linh.nguyen@tripwise.vn</p>
-          <p class="profile-bio-text">Yêu thiên nhiên và văn hóa</p>
+          <h1 class="profile-full-name">Đang tải...</h1>
+          <p class="profile-email-text" id="profileEmailText"></p>
+          <p class="profile-bio-text"></p>
           <div class="profile-status-pill">Luôn tò mò. Không ngừng khám phá.</div>
         </div>
 
         <!-- Travel Statistics Card (Node 1376:3364: Cao 68px, Nền trắng bo góc 20px, 3 cột) -->
         <div class="profile-stats-card">
           <div class="profile-stat-col" id="btnStatTrips" title="Xem lịch sử chuyến đi" role="button" tabindex="0" aria-label="Xem danh sách chuyến đi trong lịch sử">
-            <span class="profile-stat-num" id="statTripsCount">5</span>
+            <span class="profile-stat-num" id="statTripsCount">0</span>
             <span class="profile-stat-lbl">Chuyến đi</span>
           </div>
           <div class="profile-stat-col" id="btnStatLoved" title="Xem địa điểm yêu thích" role="button" tabindex="0" aria-label="Xem địa điểm yêu thích">
-            <span class="profile-stat-num" id="statLovedCount">4</span>
+            <span class="profile-stat-num" id="statLovedCount">0</span>
             <span class="profile-stat-lbl">Yêu thích</span>
           </div>
           <div class="profile-stat-col" id="btnStatCheckins" role="button" tabindex="0" aria-label="Số điểm đã check-in">
-            <span class="profile-stat-num" id="statCheckinsCount">6</span>
+            <span class="profile-stat-num" id="statCheckinsCount">0</span>
             <span class="profile-stat-lbl">Check-in</span>
           </div>
         </div>
@@ -195,7 +195,7 @@
             </div>
             <div class="profile-menu-text-wrap">
               <span class="profile-menu-text-title">Lịch sử chuyến đi</span>
-              <span class="profile-menu-text-desc" id="profileHistoryDesc">Bạn đã thực hiện 5 chuyến đi</span>
+              <span class="profile-menu-text-desc" id="profileHistoryDesc">Đang tải lịch sử chuyến đi...</span>
             </div>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#75816F" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
           </button>
@@ -291,21 +291,21 @@
           <div class="profile-field-group">
             <label class="profile-field-label" for="inputProfileEmail">Email</label>
             <div class="profile-input-wrap">
-              <input type="email" id="inputProfileEmail" class="profile-input-field" value="linh.nguyen@tripwise.vn" required aria-label="Địa chỉ Email">
+              <input type="email" id="inputProfileEmail" class="profile-input-field" placeholder="Nhập địa chỉ email" required aria-label="Địa chỉ Email">
             </div>
           </div>
 
           <div class="profile-field-group">
             <label class="profile-field-label" for="inputProfileFullName">Họ và tên</label>
             <div class="profile-input-wrap">
-              <input type="text" id="inputProfileFullName" class="profile-input-field" value="Linh Nguyễn" required aria-label="Họ và tên">
+              <input type="text" id="inputProfileFullName" class="profile-input-field" placeholder="Nhập họ và tên" required aria-label="Họ và tên">
             </div>
           </div>
 
           <div class="profile-field-group">
             <label class="profile-field-label" for="inputProfileBio">Mô tả</label>
             <div class="profile-textarea-wrap">
-              <textarea id="inputProfileBio" class="profile-textarea-field" rows="2" aria-label="Mô tả bản thân">Yêu thiên nhiên và văn hóa</textarea>
+              <textarea id="inputProfileBio" class="profile-textarea-field" rows="2" placeholder="Nhập mô tả ngắn về bạn" aria-label="Mô tả bản thân"></textarea>
             </div>
           </div>
 
@@ -326,13 +326,9 @@
          ========================================================================== -->
     <div class="modal-backdrop-layer" id="modalHistory" role="dialog" aria-modal="true" aria-label="Lịch sử chuyến đi">
       <div class="history-dialog-box" style="background: #FFFFFF !important;">
-        <div class="modal-header-row" style="margin-bottom: 2px;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <button type="button" class="btn-modal-close" data-close="modalHistory" aria-label="Quay lại" style="width: 40px; height: 40px; border-radius: 50%; border: 1px solid #DFE4D8; background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
-            </button>
-            <h3 class="modal-title-h3" style="font-size: 17px;">Lịch sử chuyến đi</h3>
-          </div>
+        <div class="change-profile-header">
+          <h3 class="change-profile-title">Lịch sử chuyến đi</h3>
+          <button type="button" class="btn-circle-close" data-close="modalHistory" aria-label="Đóng popup">✕</button>
         </div>
 
         <!-- Filter & Sort Bar (Node 1376:3650: Bộ lọc Tháng/Năm bên trái + Segment Sắp xếp bên phải) -->
@@ -388,12 +384,12 @@
     <div class="modal-backdrop-layer" id="modalLovedPlaces" role="dialog" aria-modal="true" aria-label="Địa điểm yêu thích">
       <div class="loved-places-dialog" style="background: #FFFFFF !important;">
         <div class="loved-dialog-header">
-          <button type="button" class="btn-modal-close" data-close="modalLovedPlaces" aria-label="Đóng popup" style="width: 36px; height: 36px; border-radius: 50%; border: 1px solid #DFE4D8; background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; color: #1E3F20;">✕</button>
           <div class="loved-header-pill">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="#D6455D"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
             <span>Yêu thích</span>
             <span class="loved-header-count">12</span>
           </div>
+          <button type="button" class="btn-circle-close" data-close="modalLovedPlaces" aria-label="Đóng popup">✕</button>
         </div>
 
         <!-- Filter tabs -->
@@ -508,9 +504,9 @@
          ========================================================================== -->
     <div class="modal-backdrop-layer" id="modalPreferences" role="dialog" aria-modal="true" aria-label="Gu du lịch của tôi">
       <div class="modal-dialog-box" style="background: #FFFFFF !important;">
-        <div class="modal-header-row">
-          <h3 class="modal-title-h3">Gu du lịch của tôi</h3>
-          <button type="button" class="btn-modal-close" data-close="modalPreferences" aria-label="Đóng popup">✕</button>
+        <div class="change-profile-header">
+          <h3 class="change-profile-title">Gu du lịch của tôi</h3>
+          <button type="button" class="btn-circle-close" data-close="modalPreferences" aria-label="Đóng popup">✕</button>
         </div>
         <p style="font-size: 13px; color: var(--c-text-muted); line-height: 1.4;">
           Chọn các phong cách du lịch yêu thích để TripWise cá nhân hóa gợi ý lịch trình:
@@ -533,9 +529,9 @@
          ========================================================================== -->
     <div class="modal-backdrop-layer" id="modalLanguage" role="dialog" aria-modal="true" aria-label="Ngôn ngữ & Tiền tệ">
       <div class="modal-dialog-box" style="background: #FFFFFF !important;">
-        <div class="modal-header-row">
-          <h3 class="modal-title-h3">Ngôn ngữ & Tiền tệ</h3>
-          <button type="button" class="btn-modal-close" data-close="modalLanguage" aria-label="Đóng popup">✕</button>
+        <div class="change-profile-header">
+          <h3 class="change-profile-title">Ngôn ngữ &amp; Tiền tệ</h3>
+          <button type="button" class="btn-circle-close" data-close="modalLanguage" aria-label="Đóng popup">✕</button>
         </div>
         <div style="display: flex; flex-direction: column; gap: 14px;">
           <div>

@@ -154,30 +154,13 @@
           <div class="page-heading-row">
             <h1 class="page-main-title">Lịch trình</h1>
             <div class="page-heading-actions">
-              <!-- Nút xuất PDF lịch trình -->
-              <button type="button" class="btn-heading-pdf" id="btnExportPdf" title="Xuất lịch trình PDF" aria-label="Xuất lịch trình PDF">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                  <polyline points="14 2 14 8 20 8"></polyline>
-                  <path d="M12 18v-6"></path>
-                  <path d="m9 15 3 3 3-3"></path>
-                </svg>
-                <span>Xuất PDF</span>
-              </button>
-              <!-- Nút chỉnh sửa -->
-              <button type="button" class="btn-heading-action" id="btnEditItinerary" title="Chỉnh sửa lịch trình" aria-label="Chỉnh sửa lịch trình" onclick="window.location.href='edit_plan.html?tab=manual';">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 20h9"></path>
-                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-                </svg>
+              <!-- Nút Áp dụng vào Google Calendar (Chỉ hiển thị icon cuốn lịch, không hiển thị chữ) -->
+              <button type="button" class="btn-heading-action btn-heading-calendar" id="btn-sync-google-calendar" title="Áp dụng vào Google Calendar" aria-label="Áp dụng vào Google Calendar">
+                <img src="../../images/icons/icon-ggcalendar.svg" alt="" width="18" height="18" aria-hidden="true">
               </button>
             </div>
           </div>
 
-          <!-- Tên chuyến đi đồng bộ trực tiếp bên dưới chữ "Lịch trình" -->
-          <div class="trip-title-subbar">
-            <span class="trip-name-txt" id="itineraryTripName">Trốn phố về rừng Đà Lạt</span>
-          </div>
 
           <!-- Bộ chọn nhanh chuyến đi (đồng bộ 100% với budget.html & toàn hệ thống) -->
           <div class="itin-trip-switcher-wrap" id="itineraryTripSwitcherWrap" style="display: none;">
@@ -200,13 +183,16 @@
           <div class="itin-group-bar" id="itineraryGroupBar">
             <div class="itin-group-left">
               <div class="itin-group-avatars" id="itineraryGroupAvatars"></div>
-              <span class="itin-group-count" id="itineraryGroupCountLabel">3 thành viên</span>
+              <span class="itin-group-count" id="itineraryGroupCountLabel">Thành viên nhóm</span>
             </div>
             <button type="button" class="btn-itin-invite-group" id="btnOpenGroupInvite" aria-label="Chia sẻ & mời bạn đồng hành">
               <span>+ Mời</span>
             </button>
           </div>
         </div>
+
+        <!-- Thông tin toàn chuyến đi: Điểm tập trung, Chặng đi/về, Lưu trú, Booking & Chi phí nhóm -->
+        <section class="tw-logistics-card" id="itineraryLogisticsSection" style="display: none;" aria-label="Hành trình toàn chuyến đi"></section>
 
         <!-- Month Selector -->
         <div class="month-selector-bar">
@@ -247,17 +233,25 @@
 
         <!-- Day Overview & Weather -->
         <div class="day-weather-bar">
-          <span class="day-heading-txt">Thứ Bảy - 24 Tháng 10, 2026</span>
+          <div class="day-heading-wrap">
+            <span class="day-heading-txt">Thứ Bảy - 24 Tháng 10, 2026</span>
+            <button type="button" class="btn-day-edit" id="btnEditItinerary" title="Chỉnh sửa lịch trình ngày này" aria-label="Chỉnh sửa lịch trình ngày này" onclick="window.location.href='edit_plan.html?tab=manual';">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+            </button>
+          </div>
           <div class="weather-badge-box">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 2v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="M20 12h2"></path><path d="m19.07 4.93-1.41 1.41"></path><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"></path><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"></path>
             </svg>
-            <span>24°</span>
+            <span>Chưa có dự báo</span>
           </div>
         </div>
 
-        <!-- QA Mock GPS Toolbar Slot (chỉ hiển thị khi USE_MOCK_API = true) & Check-in Toast -->
-        <div id="itineraryMockGpsSlot" class="itin-mock-gps-slot" style="display: none;"></div>
+        <!-- Tạm ẩn QA Mock GPS Toolbar Slot (Giả lập GPS Mock Mode) -->
+        <!-- <div id="itineraryMockGpsSlot" class="itin-mock-gps-slot" style="display: none;"></div> -->
         <div id="itineraryCheckinToast" class="itin-checkin-toast" role="status" aria-live="polite"></div>
 
         <!-- Vertical Timeline Track (Render động theo ngày) -->
@@ -338,32 +332,47 @@
 
         <!-- Smart Re-planning Suggestions Box -->
         <section class="ai-replanning-box" id="aiReplanningBox">
-          <div class="ai-replanning-title" id="aiReplanningTitle">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="#0B8457">
-              <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
-            </svg>
-            <span id="aiReplanningTitleText">Đề xuất chỉnh sửa</span>
+          <div class="ai-replanning-head">
+            <div class="ai-replanning-title" id="aiReplanningTitle">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="#0B8457" aria-hidden="true">
+                <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
+              </svg>
+              <span id="aiReplanningTitleText">Khám phá thêm địa điểm</span>
+            </div>
+            <a href="suggestion.html" class="btn-ai-pill-green" id="btnAiPillGreen">
+              <span>Khám phá</span>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
+            </a>
           </div>
           <p class="ai-replanning-desc" id="aiReplanningDesc">
-            Dự báo mưa sau 15:00. Bạn có thể đổi sang điểm trong nhà như Ga Đà Lạt hoặc Bảo tàng Lâm Đồng.
+            Khám phá và thêm vào chuyến đi
           </p>
-          <div class="ai-replanning-actions">
-            <a href="suggestion.html" class="btn-ai-pill-green" id="btnAiPillGreen">
-              <span>Xem phương án</span>
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
-            </a>
-            <button type="button" class="btn-ai-pill-white" id="btnManualEditItinerary" onclick="window.location.href='edit_plan.html?tab=manual';" title="Tùy chỉnh lịch trình thủ công">
-              <span>Chỉnh sửa thủ công</span>
-            </button>
-          </div>
         </section>
 
-        <!-- Checklist vật dụng chuẩn bị (Lưu trạng thái đã tick vào localStorage) -->
+        <!-- Checklist vật dụng chuẩn bị (Lưu trạng thái đã tick & mục tự thêm vào localStorage) -->
         <section class="itin-checklist-card" id="itineraryChecklistSection" aria-label="Checklist vật dụng cần chuẩn bị">
           <div class="itin-checklist-header">
             <h3 class="itin-checklist-title">Checklist chuẩn bị chuyến đi</h3>
-            <span class="itin-checklist-count" id="itineraryChecklistCount">0/0</span>
+            <button type="button" class="itin-checklist-collapse-btn" id="btnToggleChecklistCollapse" aria-expanded="true" aria-controls="itineraryChecklistList" title="Thu gọn danh sách" aria-label="Thu gọn danh sách checklist">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="18 15 12 9 6 15"></polyline>
+              </svg>
+            </button>
           </div>
+          <div class="itin-checklist-subrow">
+            <span class="itin-checklist-count" id="itineraryChecklistCount">0/0 đã chuẩn bị</span>
+            <button type="button" class="itin-checklist-add-btn" id="btnAddChecklistItem" title="Thêm vật dụng mới" aria-label="Thêm vật dụng mới vào checklist" aria-expanded="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+          </div>
+          <form class="itin-checklist-add-form" id="itineraryChecklistAddForm" style="display: none;" novalidate>
+            <input type="text" id="inputNewChecklistLabel" class="itin-checklist-add-input" placeholder="Nhập vật dụng cần chuẩn bị..." maxlength="80" autocomplete="off" aria-label="Tên vật dụng cần chuẩn bị">
+            <button type="submit" class="itin-checklist-add-submit" id="btnConfirmAddChecklist">Thêm</button>
+            <button type="button" class="itin-checklist-add-cancel" id="btnCancelAddChecklist" aria-label="Hủy thêm vật dụng" title="Hủy">✕</button>
+          </form>
           <div class="itin-checklist-list" id="itineraryChecklistList"></div>
         </section>
 
@@ -668,9 +677,10 @@
     }
   </script>
   <script type="module" src="../../js/features/trips/itinerary.js"></script>
-  <script type="module" src="../../js/features/trips/export.js"></script>
+  <script type="module" src="../../js/features/trips/calendar-sync.js"></script>
   <script type="module" src="../../js/features/trips/group-invite.js"></script>
   <script type="module" src="../../js/features/trips/checkin.js"></script>
+  <script type="module" src="../../js/features/trips/assistant.js"></script>
   <script type="module" src="../../js/features/notifications/notice.js"></script>
 </body>
 </html>

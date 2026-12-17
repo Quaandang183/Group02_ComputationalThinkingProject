@@ -65,8 +65,20 @@
 
           <div class="explore-feedback-banner" id="exploreFeedbackBanner" role="alert" style="display: none;"></div>
 
+          <!-- Results Summary Bar (total / showing) -->
+          <div class="explore-results-meta" id="exploreResultsMeta" style="display: none;">
+            <span id="exploreResultsCount">0 địa điểm</span>
+          </div>
+
           <!-- Dynamic Places List -->
           <div class="explore-places-list" id="explorePlacesList" role="radiogroup" aria-label="Danh sách địa điểm"></div>
+
+          <!-- Pagination: Tải thêm (ẩn tự động khi has_more === false) -->
+          <div class="explore-load-more-wrap" id="exploreLoadMoreWrap" style="display: none;">
+            <button type="button" class="btn-explore-load-more" id="btnExploreLoadMore">
+              <span>Tải thêm địa điểm</span>
+            </button>
+          </div>
 
         </main>
 

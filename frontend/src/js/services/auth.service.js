@@ -1,6 +1,6 @@
 /**
  * // Đường dẫn: frontend/src/js/services/auth.service.js
- * TripWise - Authentication Service (Hỗ trợ cả Mock API & FastAPI thật)
+ * TripWise - Authentication Service (Cô lập dữ liệu theo tài khoản, chuẩn hóa Real API Mode)
  */
 
 import { apiRequest, ApiError } from '../core/api-client.js';
@@ -11,30 +11,64 @@ import {
   setAuthSession,
   updateStoredUser,
   clearAuthSession,
-  isAuthenticated
+  clearUserDataCache,
+  isAuthenticated,
+  sanitizeImageUrl
 } from '../core/auth-storage.js';
 import { MOCK_USER, MOCK_AUTH_RESPONSE } from './mock-data.js';
 import { groupService } from './group.service.js';
 
-function normalizeUserProfile(rawUser = {}) {
-  const userId = rawUser.user_id || rawUser.id || MOCK_USER.user_id;
+const DEFAULT_AVATAR_URL = '../../images/avatars/avatar.png';
+
+function normalizeUserProfile(rawUser = {}, { useMockDefaults = isMockApiEnabled() } = {}) {
+  const safeRaw = rawUser && typeof rawUser === 'object' ? rawUser : {};
+
+  if (!useMockDefaults) {
+    const userId = String(safeRaw.user_id || safeRaw.id || '').trim();
+    const email = String(safeRaw.email || '').trim();
+    const fullName = String(safeRaw.full_name || safeRaw.name || '').trim();
+    return {
+      ...safeRaw,
+      user_id: userId,
+      id: userId,
+      full_name: fullName,
+      email,
+      bio: typeof safeRaw.bio === 'string' ? safeRaw.bio : '',
+      avatar_url: sanitizeImageUrl(safeRaw.avatar_url, DEFAULT_AVATAR_URL),
+      preferences: safeRaw.preferences && typeof safeRaw.preferences === 'object' ? { ...safeRaw.preferences } : {},
+      stats: safeRaw.stats && typeof safeRaw.stats === 'object' ? { ...safeRaw.stats } : {}
+    };
+  }
+
+  const userId = safeRaw.user_id || safeRaw.id || MOCK_USER.user_id;
   return {
     ...MOCK_USER,
-    ...rawUser,
+    ...safeRaw,
     user_id: userId,
     id: userId,
-    full_name: rawUser.full_name || rawUser.name || MOCK_USER.full_name,
-    email: rawUser.email || MOCK_USER.email,
-    avatar_url: rawUser.avatar_url || MOCK_USER.avatar_url,
+    full_name: safeRaw.full_name || safeRaw.name || MOCK_USER.full_name,
+    email: safeRaw.email || MOCK_USER.email,
+    avatar_url: sanitizeImageUrl(safeRaw.avatar_url || MOCK_USER.avatar_url, DEFAULT_AVATAR_URL),
     preferences: {
       ...(MOCK_USER.preferences || {}),
-      ...(rawUser.preferences || {})
+      ...(safeRaw.preferences || {})
     },
     stats: {
       ...(MOCK_USER.stats || {}),
-      ...(rawUser.stats || {})
+      ...(safeRaw.stats || {})
     }
   };
+}
+
+function markEmptyTripsForNewMockAccount() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('tripwise_trips_empty', 'true');
+      localStorage.setItem('tripwise_trips_history', '[]');
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function simulateDelay(ms = 320) {
@@ -60,7 +94,6 @@ export const authService = {
     if (isMockApiEnabled()) {
       await simulateDelay(320);
 
-      // Cho phép test nhanh case sai mật khẩu ở chế độ Mock
       if (cleanPassword === 'wrong' || cleanPassword === '000000') {
         throw new ApiError({
           status: 401,
@@ -70,25 +103,48 @@ export const authService = {
       }
 
       const existing = getCurrentUser();
-      const isSameEmail = existing && existing.email && existing.email.toLowerCase() === cleanEmail.toLowerCase();
+      const isSameEmail = Boolean(
+        existing && existing.email && existing.email.toLowerCase() === cleanEmail.toLowerCase()
+      );
+      const isDefaultDemoEmail = cleanEmail.toLowerCase() === MOCK_USER.email.toLowerCase();
+
       const derivedName = isSameEmail
         ? existing.full_name
-        : (cleanEmail.includes('@') ? MOCK_USER.full_name : cleanEmail);
+        : isDefaultDemoEmail
+          ? MOCK_USER.full_name
+          : (cleanEmail.includes('@') ? cleanEmail.split('@')[0] : cleanEmail);
 
-      const user = {
-        ...MOCK_USER,
-        ...(isSameEmail ? existing : {}),
-        email: cleanEmail.includes('@') ? cleanEmail : MOCK_USER.email,
-        full_name: derivedName
-      };
+      const user = isDefaultDemoEmail
+        ? {
+            ...MOCK_USER,
+            ...(isSameEmail ? existing : {}),
+            email: MOCK_USER.email,
+            full_name: derivedName
+          }
+        : {
+            user_id: isSameEmail && existing.user_id ? existing.user_id : `usr_${cleanEmail.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
+            id: isSameEmail && existing.user_id ? existing.user_id : `usr_${cleanEmail.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
+            email: cleanEmail,
+            full_name: derivedName,
+            bio: isSameEmail && existing.bio ? existing.bio : '',
+            avatar_url: DEFAULT_AVATAR_URL,
+            created_at: new Date().toISOString(),
+            preferences: isSameEmail && existing.preferences ? existing.preferences : { travel_styles: [] },
+            stats: isSameEmail && existing.stats ? existing.stats : { total_trips: 0, active_trips: 0, saved_places: 0, checkins: 0 }
+          };
 
       const session = {
         ...MOCK_AUTH_RESPONSE,
+        access_token: `${MOCK_AUTH_RESPONSE.access_token}_${Date.now()}`,
         user
       };
 
-      setAuthSession(session);
-      groupService.syncOwnerFromUser(user);
+      setAuthSession({ ...session, forceResetCache: !isSameEmail });
+      if (!isDefaultDemoEmail && !isSameEmail) {
+        markEmptyTripsForNewMockAccount();
+      } else if (isDefaultDemoEmail) {
+        groupService.syncOwnerFromUser(user);
+      }
       return session;
     }
 
@@ -99,8 +155,7 @@ export const authService = {
     });
 
     if (response?.user) {
-      response.user = normalizeUserProfile(response.user);
-      groupService.syncOwnerFromUser(response.user);
+      response.user = normalizeUserProfile(response.user, { useMockDefaults: false });
     }
     setAuthSession(response);
     return response;
@@ -108,6 +163,7 @@ export const authService = {
 
   /**
    * Đăng ký tài khoản mới (POST /api/v1/auth/register)
+   * Luôn xóa sạch cache của tài khoản cũ để tài khoản mới bắt đầu trắng 0 chuyến đi demo.
    */
   async register({ full_name, email, password, bio = '' } = {}) {
     const cleanName = String(full_name || '').trim();
@@ -126,13 +182,26 @@ export const authService = {
     if (isMockApiEnabled()) {
       await simulateDelay(360);
 
+      const newUserId = `usr_${Date.now()}`;
       const user = {
-        ...MOCK_USER,
-        user_id: `usr_${Date.now()}`,
+        user_id: newUserId,
+        id: newUserId,
         full_name: cleanName,
         email: cleanEmail,
-        bio: cleanBio || 'Yêu thiên nhiên và văn hóa',
-        created_at: new Date().toISOString()
+        bio: cleanBio,
+        avatar_url: DEFAULT_AVATAR_URL,
+        created_at: new Date().toISOString(),
+        preferences: {
+          travel_styles: [],
+          language: 'vi-VN',
+          currency: 'VND'
+        },
+        stats: {
+          total_trips: 0,
+          active_trips: 0,
+          saved_places: 0,
+          checkins: 0
+        }
       };
 
       const session = {
@@ -141,8 +210,8 @@ export const authService = {
         user
       };
 
-      setAuthSession(session);
-      groupService.syncOwnerFromUser(user);
+      setAuthSession({ ...session, forceResetCache: true });
+      markEmptyTripsForNewMockAccount();
       return session;
     }
 
@@ -157,36 +226,43 @@ export const authService = {
     });
 
     if (response?.user) {
-      response.user = normalizeUserProfile({
-        ...response.user,
-        ...(cleanBio ? { bio: cleanBio } : {})
-      });
-      groupService.syncOwnerFromUser(response.user);
+      response.user = normalizeUserProfile(
+        {
+          ...response.user,
+          ...(cleanBio ? { bio: cleanBio } : {})
+        },
+        { useMockDefaults: false }
+      );
     }
 
-    setAuthSession(response);
+    setAuthSession({ ...response, forceResetCache: true });
     return response;
   },
 
   /**
    * Đồng bộ thông tin user hiện tại (GET /api/v1/auth/me)
+   * Real API Mode: không tự fallback sang MOCK_USER khi thiếu token hoặc API lỗi.
    */
   async fetchMe() {
     const cachedUser = getCurrentUser();
 
     if (isMockApiEnabled()) {
-      const mergedUser = {
-        ...MOCK_USER,
-        ...(cachedUser || {})
-      };
-      if (isAuthenticated()) {
-        updateStoredUser(mergedUser);
+      if (cachedUser) {
+        const mergedUser = normalizeUserProfile(cachedUser, { useMockDefaults: false });
+        if (isAuthenticated()) {
+          updateStoredUser(mergedUser);
+        }
+        return mergedUser;
       }
-      return mergedUser;
+      return normalizeUserProfile(MOCK_USER, { useMockDefaults: true });
     }
 
     if (!getToken()) {
-      return cachedUser;
+      throw new ApiError({
+        status: 401,
+        code: 'UNAUTHORIZED',
+        message: 'Phiên đăng nhập chưa hợp lệ. Vui lòng đăng nhập lại.'
+      });
     }
 
     const user = await apiRequest('/api/v1/auth/me', {
@@ -195,16 +271,24 @@ export const authService = {
     });
 
     if (user && typeof user === 'object') {
-      const normalized = normalizeUserProfile(user);
+      const normalized = normalizeUserProfile(user, { useMockDefaults: false });
+      const prev = getCurrentUser();
+      if (
+        prev &&
+        ((prev.user_id && normalized.user_id && prev.user_id !== normalized.user_id) ||
+          (prev.email && normalized.email && prev.email.toLowerCase() !== normalized.email.toLowerCase()))
+      ) {
+        clearUserDataCache();
+      }
       updateStoredUser(normalized);
       return normalized;
     }
-    return user;
+    return null;
   },
 
   /**
    * Cập nhật thông tin hồ sơ & sở thích du lịch (PUT /api/v1/auth/me)
-   * Hỗ trợ cả Real API (với fallback cục bộ nếu Backend chưa mở route PUT /me) lẫn Mock Mode.
+   * Real API Mode: TUYỆT ĐỐI không fallback cục bộ hay báo thành công giả khi Backend trả 401/403/404/405/422 hoặc lỗi mạng.
    */
   async updateProfile(payload = {}) {
     const patch = {};
@@ -218,7 +302,7 @@ export const authService = {
       patch.bio = payload.bio.trim();
     }
     if (typeof payload.avatar_url === 'string' && payload.avatar_url.trim()) {
-      patch.avatar_url = payload.avatar_url.trim();
+      patch.avatar_url = sanitizeImageUrl(payload.avatar_url.trim(), DEFAULT_AVATAR_URL);
     }
     if (payload.preferences && typeof payload.preferences === 'object') {
       patch.preferences = payload.preferences;
@@ -232,38 +316,57 @@ export const authService = {
       });
     }
 
-    if (!isMockApiEnabled() && getToken()) {
+    if (!isMockApiEnabled()) {
+      if (!getToken()) {
+        throw new ApiError({
+          status: 401,
+          code: 'UNAUTHORIZED',
+          message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+        });
+      }
+
       try {
         const remote = await apiRequest('/api/v1/auth/me', {
           method: 'PUT',
           body: patch,
           auth: true
         });
-        const merged = normalizeUserProfile({ ...(remote || {}), ...patch });
+        const merged = normalizeUserProfile({ ...(remote || {}), ...patch }, { useMockDefaults: false });
         updateStoredUser(merged);
-        groupService.syncOwnerFromUser(merged);
         return merged;
       } catch (err) {
-        // Fallback cục bộ nếu Backend chưa triển khai PUT /api/v1/auth/me (404/405)
-        if (err?.status !== 404 && err?.status !== 405) {
-          throw err;
+        if (err?.status === 404 || err?.status === 405) {
+          throw new ApiError({
+            status: err.status,
+            code: err.code || 'METHOD_NOT_ALLOWED',
+            message: 'Máy chủ hiện chưa hỗ trợ cập nhật hồ sơ (PUT /api/v1/auth/me). Thay đổi chưa được lưu.'
+          });
         }
+        throw err;
       }
-    } else {
-      await simulateDelay(240);
     }
 
-    const updated = normalizeUserProfile(updateStoredUser(patch));
+    await simulateDelay(240);
+    const updated = normalizeUserProfile(updateStoredUser(patch), { useMockDefaults: false });
     updateStoredUser(updated);
     groupService.syncOwnerFromUser(updated);
     return updated;
   },
 
   /**
-   * Xóa tài khoản & toàn bộ dữ liệu chuyến đi cục bộ (DELETE /api/v1/auth/me)
+   * Xóa tài khoản vĩnh viễn (DELETE /api/v1/auth/me)
+   * Real API Mode: TUYỆT ĐỐI không xóa cache/chuyển trang giả nếu Backend trả 401/403/404/405/422 hoặc lỗi mạng.
    */
   async deleteAccount(payload = {}) {
-    if (!isMockApiEnabled() && getToken()) {
+    if (!isMockApiEnabled()) {
+      if (!getToken()) {
+        throw new ApiError({
+          status: 401,
+          code: 'UNAUTHORIZED',
+          message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+        });
+      }
+
       try {
         await apiRequest('/api/v1/auth/me', {
           method: 'DELETE',
@@ -274,38 +377,26 @@ export const authService = {
           auth: true
         });
       } catch (err) {
-        if (err?.status !== 404 && err?.status !== 405) {
-          throw err;
+        if (err?.status === 404 || err?.status === 405) {
+          throw new ApiError({
+            status: err.status,
+            code: err.code || 'METHOD_NOT_ALLOWED',
+            message: 'Máy chủ hiện chưa hỗ trợ xóa tài khoản (DELETE /api/v1/auth/me). Tài khoản chưa bị xóa.'
+          });
         }
+        throw err;
       }
     } else {
       await simulateDelay(320);
     }
 
+    // Chỉ xóa phiên & cache dữ liệu người dùng sau khi API thành công (giữ nguyên cấu hình kết nối)
     clearAuthSession();
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const keysToRemove = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith('tripwise_')) {
-            keysToRemove.push(k);
-          }
-        }
-        keysToRemove.forEach((k) => localStorage.removeItem(k));
-      }
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.clear();
-      }
-    } catch {
-      // Ignore storage errors
-    }
-
     return { deleted: true };
   },
 
   /**
-   * Đăng xuất & xóa sạch session local
+   * Đăng xuất & xóa sạch toàn bộ phiên + cache dữ liệu tài khoản cũ (giữ nguyên cấu hình kết nối)
    */
   logout() {
     clearAuthSession();
@@ -313,7 +404,6 @@ export const authService = {
   }
 };
 
-// Giữ class alias tương thích ngược với code cũ nếu có
 export class AuthService {
   static login(email, password) {
     return authService.login(email, password);

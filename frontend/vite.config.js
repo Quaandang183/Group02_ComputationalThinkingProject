@@ -72,9 +72,8 @@ module.exports = defineConfig({
         tripSuggestion: resolve(__dirname, 'src/screens/trip/suggestion.html'),
         tripMap: resolve(__dirname, 'src/screens/trip/map.html'),
 
-        // Finance screens (2)
+        // Finance screens (1)
         financeBudget: resolve(__dirname, 'src/screens/finance/budget.html'),
-        financeSpending: resolve(__dirname, 'src/screens/finance/spending.html'),
 
         // Account screens (2)
         accountProfile: resolve(__dirname, 'src/screens/account/profile.html'),

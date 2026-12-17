@@ -16,11 +16,13 @@ function getCapacitorFilesystemPlugin() {
   return window.Capacitor?.Plugins?.Filesystem || null;
 }
 
-function sanitizePdfFilename(filename) {
-  const raw = String(filename || 'TripWise_Lich_Trinh.pdf').trim();
+function sanitizeDownloadFilename(filename, defaultFilename = 'TripWise_File', requiredExt = '.pdf') {
+  const raw = String(filename || defaultFilename).trim();
   const cleaned = raw.replace(/[<>:"/\\|?*\x00-\x1F]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
-  const base = cleaned || 'TripWise_Lich_Trinh';
-  return base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
+  const base = cleaned || defaultFilename;
+  const lowerExt = String(requiredExt || '').toLowerCase();
+  if (!lowerExt) return base;
+  return base.toLowerCase().endsWith(lowerExt) ? base : `${base}${lowerExt}`;
 }
 
 function blobToBase64(blob) {
@@ -172,28 +174,19 @@ export function openExternalMapDirections(lat, lng, placeName = '') {
   return mapsUrl;
 }
 
-/**
- * Tải xuống hoặc chia sẻ tệp PDF lịch trình mượt mà trên cả Web và Capacitor Android.
- * - Trên Capacitor Android: ưu tiên lưu tệp qua Filesystem plugin và mở hộp thoại chia sẻ native (`Share.share`),
- *   hoặc dùng Web Share API (File), cuối cùng fallback sang tải blob / mở preview sạch.
- * - Trên trình duyệt Web: kích hoạt tải file trực tiếp `TripWise_<TenChuyenDi>.pdf`.
- *
- * @param {Blob} blob - Dữ liệu tệp PDF hợp lệ (`application/pdf`, size > 0)
- * @param {string} filename - Tên tệp xuất ra (ví dụ `TripWise_Da_Lat.pdf`)
- * @param {{ title?: string, text?: string }} [options]
- * @returns {Promise<{ method: string, success: boolean, filename: string, size: number, uri?: string }>}
- */
-export async function shareOrDownloadPdf(blob, filename = 'TripWise_Lich_Trinh.pdf', options = {}) {
+async function shareOrDownloadFileBlob(blob, filename, options = {}) {
+  const mimeType = String(options.mimeType || blob?.type || 'application/octet-stream');
+  const ext = String(options.extension || '').trim();
+  const defaultFilename = String(options.defaultFilename || `TripWise_File${ext}`).trim();
   if (!(blob instanceof Blob) || blob.size === 0) {
-    throw new Error('Tệp PDF không hợp lệ hoặc bị rỗng.');
+    throw new Error('Dữ liệu tệp xuất ra không hợp lệ hoặc bị rỗng.');
   }
 
-  const safeFilename = sanitizePdfFilename(filename);
+  const safeFilename = sanitizeDownloadFilename(filename, defaultFilename, ext);
   const shareTitle = String(options.title || 'Lịch trình chuyến đi TripWise').trim();
-  const shareText = String(options.text || `Chia sẻ lịch trình PDF: ${safeFilename}`).trim();
+  const shareText = String(options.text || `Chia sẻ tệp TripWise: ${safeFilename}`).trim();
   const nativeAndroid = isNativeAndroid();
 
-  // 1. Trên Capacitor Android Native: lưu file tạm bằng Filesystem + mở Share Sheet native
   if (nativeAndroid) {
     const capFs = getCapacitorFilesystemPlugin();
     const capShare = getCapacitorSharePlugin();
@@ -255,15 +248,14 @@ export async function shareOrDownloadPdf(blob, filename = 'TripWise_Lich_Trinh.p
       }
     }
 
-    // 1b. Web Share API với File (hỗ trợ trên Android WebView / Chrome Mobile hiện đại)
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
       try {
-        const pdfFile = new File([blob], safeFilename, { type: 'application/pdf' });
-        if (!navigator.canShare || navigator.canShare({ files: [pdfFile] })) {
+        const sharedFile = new File([blob], safeFilename, { type: mimeType });
+        if (!navigator.canShare || navigator.canShare({ files: [sharedFile] })) {
           await navigator.share({
             title: shareTitle,
             text: shareText,
-            files: [pdfFile]
+            files: [sharedFile]
           });
           return {
             method: 'web-share-file',
@@ -285,7 +277,6 @@ export async function shareOrDownloadPdf(blob, filename = 'TripWise_Lich_Trinh.p
     }
   }
 
-  // 2. Trình duyệt Web (và fallback an toàn cho Android WebView không có native plugin)
   const downloaded = triggerWebBlobDownload(blob, safeFilename);
   return {
     method: downloaded ? 'download' : 'blob',
@@ -293,4 +284,41 @@ export async function shareOrDownloadPdf(blob, filename = 'TripWise_Lich_Trinh.p
     filename: safeFilename,
     size: blob.size
   };
+}
+
+/**
+ * Tải xuống hoặc chia sẻ tệp PDF lịch trình mượt mà trên cả Web và Capacitor Android.
+ * @param {Blob} blob
+ * @param {string} filename
+ * @param {{ title?: string, text?: string }} [options]
+ */
+export async function shareOrDownloadPdf(blob, filename = 'TripWise_Lich_Trinh.pdf', options = {}) {
+  return shareOrDownloadFileBlob(blob, filename, {
+    ...options,
+    mimeType: 'application/pdf',
+    extension: '.pdf',
+    defaultFilename: 'TripWise_Lich_Trinh.pdf',
+    text: options.text || `Chia sẻ lịch trình PDF: ${filename}`
+  });
+}
+
+/**
+ * Tải xuống hoặc mở tệp lịch chuẩn Google Calendar (.ics) trên cả Web và Capacitor Android.
+ * @param {string|Blob} icsContentOrBlob
+ * @param {string} filename
+ * @param {{ title?: string, text?: string }} [options]
+ */
+export async function shareOrDownloadCalendarFile(icsContentOrBlob, filename = 'TripWise_Lich_Trinh.ics', options = {}) {
+  const blob =
+    icsContentOrBlob instanceof Blob
+      ? icsContentOrBlob
+      : new Blob([String(icsContentOrBlob || '')], { type: 'text/calendar;charset=utf-8' });
+  return shareOrDownloadFileBlob(blob, filename, {
+    ...options,
+    mimeType: 'text/calendar',
+    extension: '.ics',
+    defaultFilename: 'TripWise_Lich_Trinh.ics',
+    title: options.title || 'Đồng bộ Google Calendar - TripWise',
+    text: options.text || `Nhập tệp lịch trình vào Google Calendar: ${filename}`
+  });
 }

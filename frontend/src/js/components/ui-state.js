@@ -5,14 +5,9 @@
  * Toast, Button Loading Lock, Offline/Online Banner & Mobile Keyboard Overlap Guard.
  */
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { escapeHtml, sanitizeImageUrl } from '../core/auth-storage.js';
+
+export { escapeHtml, sanitizeImageUrl };
 
 const ICONS = {
   compass:

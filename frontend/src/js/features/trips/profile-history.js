@@ -5,6 +5,7 @@
  * để tên chuyến đi khớp 100% với itinerary.html và budget.html.
  */
 
+import { isMockApiEnabled } from '../../core/config.js';
 import { tripsService } from '../../services/trips.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
 import {
@@ -33,7 +34,7 @@ function escapeHtml(str) {
 }
 
 function buildSyncedHistoryList() {
-  const active = tripsService.getActiveTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+  const active = tripsService.getActiveTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
   const rawHistory = tripsService.getTripsHistory();
   const seen = new Set();
   const combined = [];

@@ -5,7 +5,9 @@
  * và truyền trip_id xuyên suốt các liên kết điều hướng (map, edit_plan, budget, suggestion).
  */
 
-import { tripsService } from '../../services/trips.service.js';
+import { requireAuth, escapeHtml, sanitizeImageUrl } from '../../core/auth-storage.js';
+import { tripsService, formatTripCost, renderTrustBadgeHtml } from '../../services/trips.service.js';
+import { renderTripLogisticsCard, buildDayLogisticsMilestones } from './logistics-renderer.js';
 import '../auth/session-sync.js';
 import {
   renderLoadingState,
@@ -28,17 +30,8 @@ const WEEKDAYS_VN = [
   'Thứ Bảy'
 ];
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function formatVnd(amount) {
-  const num = Math.round(Number(amount) || 0);
-  return `${num.toLocaleString('vi-VN')} đ`;
+  return formatTripCost(amount);
 }
 
 function parseIsoDate(isoStr) {
@@ -58,6 +51,7 @@ function formatDateVN(isoStr) {
 
 function initItineraryPage() {
   initGlobalNetworkAndKeyboardGuard();
+  if (!requireAuth()) return;
   const tripNameEl = document.querySelector('.trip-name-txt');
   const tripSwitcherWrap = document.getElementById('itineraryTripSwitcherWrap');
   const tripSwitcherSelect = document.getElementById('itineraryTripSwitcher');
@@ -72,7 +66,6 @@ function initItineraryPage() {
   const aiBox = document.getElementById('aiReplanningBox');
   const aiDescEl = document.getElementById('aiReplanningDesc');
   const btnAiSuggestion = document.getElementById('btnAiPillGreen');
-  const btnManualEdit = document.getElementById('btnManualEditItinerary');
   const btnHeaderEdit = document.getElementById('btnEditItinerary');
   const tabBudgetLink = document.getElementById('tabBudgetLink');
   const tabItineraryLink = document.getElementById('tabItineraryLink');
@@ -81,12 +74,46 @@ function initItineraryPage() {
   const checklistSection = document.getElementById('itineraryChecklistSection');
   const checklistCountEl = document.getElementById('itineraryChecklistCount');
   const checklistListEl = document.getElementById('itineraryChecklistList');
+  const logisticsSection = document.getElementById('itineraryLogisticsSection');
+  const btnToggleChecklistCollapse = document.getElementById('btnToggleChecklistCollapse');
+  const btnAddChecklistItem = document.getElementById('btnAddChecklistItem');
+  const checklistAddForm = document.getElementById('itineraryChecklistAddForm');
+  const inputNewChecklistLabel = document.getElementById('inputNewChecklistLabel');
+  const btnCancelAddChecklist = document.getElementById('btnCancelAddChecklist');
 
   const btnPrevDay = document.getElementById('btnItineraryPrevDay');
   const btnNextDay = document.getElementById('btnItineraryNextDay');
 
   let activeTrip = null;
   let activeDayIndex = 0;
+  let isChecklistCollapsed = false;
+  let isChecklistSyncing = false;
+
+  async function handleBookingStatusChange(target, nextStatus, prevStatus, selectEl) {
+    if (!activeTrip?.trip_id || !target) return;
+    if (selectEl) selectEl.disabled = true;
+    try {
+      const res = await tripsService.updateTripBookingStatus(activeTrip.trip_id, target, nextStatus);
+      if (res?.trip) {
+        activeTrip = res.trip;
+      }
+      renderTripLogisticsCard(logisticsSection, activeTrip, {
+        editableBooking: true,
+        onBookingChange: handleBookingStatusChange
+      });
+      showToast('Đã cập nhật trạng thái đặt vé/phòng.', 'success', 2200);
+    } catch (err) {
+      if (selectEl) {
+        selectEl.value = prevStatus;
+        selectEl.disabled = false;
+      }
+      renderTripLogisticsCard(logisticsSection, activeTrip, {
+        editableBooking: true,
+        onBookingChange: handleBookingStatusChange
+      });
+      showToast(err?.message || 'Không thể lưu trạng thái đặt chỗ lên máy chủ. Đã hoàn tác.', 'error', 3600);
+    }
+  }
 
   function wireNavigationLinks(trip) {
     const tid = encodeURIComponent(trip.trip_id || '');
@@ -99,12 +126,11 @@ function initItineraryPage() {
 
     if (btnHeaderEdit) {
       btnHeaderEdit.onclick = () => {
-        window.location.href = `edit_plan.html${suffix ? `${suffix}&tab=manual` : '?tab=manual'}`;
-      };
-    }
-    if (btnManualEdit) {
-      btnManualEdit.onclick = () => {
-        window.location.href = `edit_plan.html${suffix ? `${suffix}&tab=manual` : '?tab=manual'}`;
+        const days = Array.isArray(activeTrip?.days) ? activeTrip.days : [];
+        const currentDay = days[activeDayIndex] || days[0];
+        const dayNum = encodeURIComponent(currentDay?.day_number || activeDayIndex + 1);
+        const dayDate = currentDay?.date ? `&date=${encodeURIComponent(currentDay.date)}` : '';
+        window.location.href = `edit_plan.html${suffix ? `${suffix}&tab=manual&day=${dayNum}${dayDate}` : `?tab=manual&day=${dayNum}${dayDate}`}`;
       };
     }
   }
@@ -158,11 +184,12 @@ function initItineraryPage() {
         ? `${formatDateVN(trip.start_date)} – ${formatDateVN(trip.end_date)}`
         : `${trip.days?.length || 1} ngày`;
       const totalBudget = trip.budget_summary?.total_budget || trip.budget_summary?.total_estimated || 0;
-      const peopleText = `${trip.num_people || 2} người`;
+      const peopleText = `${trip.num_people || 1} người`;
+      const routeText = trip.origin_city ? `${trip.origin_city} → ${trip.destination}` : (trip.destination || '');
       tripMetaBarEl.innerHTML = `
         <div class="itin-meta-row">
           ${statusBadge}
-          <span class="itin-meta-dest">${escapeHtml(trip.destination || '')}</span>
+          <span class="itin-meta-dest">${escapeHtml(routeText)}</span>
           <span class="itin-meta-sep">•</span>
           <span>${escapeHtml(peopleText)}</span>
         </div>
@@ -172,6 +199,10 @@ function initItineraryPage() {
         </div>
       `;
     }
+    renderTripLogisticsCard(logisticsSection, trip, {
+      editableBooking: true,
+      onBookingChange: handleBookingStatusChange
+    });
   }
 
   function renderDayTrack(trip) {
@@ -224,10 +255,16 @@ function initItineraryPage() {
 
     if (weatherSpanEl) {
       const wf = dayObj.weather_forecast;
-      const tempText = wf && typeof wf === 'object' ? `${wf.temp_max_c ?? 24}°` : String(wf || '24°');
-      weatherSpanEl.textContent = tempText;
-      if (wf?.condition) {
-        weatherSpanEl.parentElement?.setAttribute('title', wf.condition);
+      if (wf && typeof wf === 'object' && wf.temp_max_c !== null && wf.temp_max_c !== undefined) {
+        weatherSpanEl.textContent = `${wf.temp_max_c}°C`;
+        if (wf.condition) {
+          weatherSpanEl.parentElement?.setAttribute('title', wf.condition);
+        }
+      } else if (typeof wf === 'string' && wf.trim()) {
+        weatherSpanEl.textContent = wf.trim();
+      } else {
+        weatherSpanEl.textContent = 'Chưa có dự báo';
+        weatherSpanEl.parentElement?.setAttribute('title', 'Chưa có dữ liệu thời tiết cho ngày này');
       }
     }
 
@@ -239,8 +276,9 @@ function initItineraryPage() {
     if (timelineContainer) {
       const items = Array.isArray(dayObj.items) ? dayObj.items : [];
       const tid = encodeURIComponent(trip.trip_id || '');
+      const milestones = buildDayLogisticsMilestones(trip, dayObj.day_number);
 
-      if (items.length === 0) {
+      if (items.length === 0 && !milestones.hasAny) {
         renderEmptyState(timelineContainer, {
           title: `Ngày ${dayObj.day_number} chưa có điểm dừng`,
           description: 'Bạn có thể thêm địa điểm văn hóa, ẩm thực từ mục Khám phá hoặc chỉnh sửa thủ công.',
@@ -259,12 +297,16 @@ function initItineraryPage() {
         return;
       }
 
-      let html = '<div class="timeline-axis-line" aria-hidden="true"></div>';
+      let html = milestones.beforeHtml;
+      if (items.length > 0) {
+        html += '<div class="timeline-axis-line" aria-hidden="true"></div>';
+      }
 
       items.forEach((item, idx) => {
         const isFirst = idx === 0;
-        const costText = item.estimated_cost > 0 ? formatVnd(item.estimated_cost) : 'Miễn phí';
-        const imgSrc = item.image_url || FALLBACK_IMAGE;
+        const costText = formatTripCost(item.estimated_cost);
+        const trustBadge = renderTrustBadgeHtml(item.data_status || (item.estimated_cost !== null && item.estimated_cost !== undefined ? 'verified' : 'unknown'));
+        const imgSrc = sanitizeImageUrl(item.image_url, FALLBACK_IMAGE);
         const warning = warningsByItem.get(item.item_id);
         const mapHref = `map.html?trip_id=${tid}&place_id=${encodeURIComponent(item.place_id || item.item_id || '')}`;
 
@@ -278,7 +320,7 @@ function initItineraryPage() {
             <article class="timeline-card-main ${isFirst ? 'card-active' : ''}">
               <div class="timeline-card-time-row ${isFirst ? 'time-active' : ''}">
                 <span>${escapeHtml(item.start_time)} - ${escapeHtml(item.end_time)}</span>
-                ${item.travel_time_minutes ? `<span class="itin-travel-pill">${item.travel_time_minutes}p di chuyển</span>` : ''}
+                ${Number(item.travel_time_minutes) > 0 ? `<span class="itin-travel-pill">${Number(item.travel_time_minutes)}p di chuyển</span>` : ''}
               </div>
               <div class="timeline-card-dest-row">
                 <div class="itin-card-title-wrap">
@@ -297,6 +339,7 @@ function initItineraryPage() {
                   </svg>
                   <span>${escapeHtml(costText)}</span>
                 </div>
+                ${trustBadge}
                 <a href="${mapHref}" class="timeline-directions-link">
                   <span>Chỉ đường</span>
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
@@ -307,6 +350,7 @@ function initItineraryPage() {
         `;
       });
 
+      html += milestones.afterHtml;
       timelineContainer.innerHTML = html;
       clearLoadingState(timelineContainer);
       document.dispatchEvent(
@@ -316,34 +360,138 @@ function initItineraryPage() {
       );
     }
 
-    // Đồng bộ AI Suggestion Box theo cảnh báo thực tế
+    // Giữ mô tả cố định cho ô Khám phá thêm địa điểm
     if (aiBox && aiDescEl) {
-      const firstWarn = (trip.feasibility_warnings || [])[0];
-      if (firstWarn) {
-        aiDescEl.textContent = `${firstWarn.message} ${firstWarn.suggestion || ''}`.trim();
-      } else {
-        aiDescEl.textContent = `Lịch trình ${trip.destination} đã được tối ưu thời tiết và lộ trình di chuyển. Bạn có thể xem thêm gợi ý AI hoặc tự chỉnh sửa bất kỳ lúc nào.`;
-      }
+      aiDescEl.textContent = 'Khám phá và thêm vào chuyến đi';
     }
   }
+
+  function setChecklistCollapsed(collapsed) {
+    isChecklistCollapsed = Boolean(collapsed);
+    if (checklistSection) {
+      checklistSection.classList.toggle('is-collapsed', isChecklistCollapsed);
+    }
+    if (btnToggleChecklistCollapse) {
+      btnToggleChecklistCollapse.setAttribute('aria-expanded', isChecklistCollapsed ? 'false' : 'true');
+      btnToggleChecklistCollapse.title = isChecklistCollapsed ? 'Mở rộng danh sách' : 'Thu gọn danh sách';
+      btnToggleChecklistCollapse.setAttribute(
+        'aria-label',
+        isChecklistCollapsed ? 'Mở rộng danh sách checklist' : 'Thu gọn danh sách checklist'
+      );
+    }
+  }
+
+  function setChecklistAddFormOpen(open) {
+    const shouldOpen = Boolean(open);
+    if (shouldOpen && isChecklistCollapsed) {
+      setChecklistCollapsed(false);
+    }
+    if (checklistAddForm) {
+      checklistAddForm.style.display = shouldOpen ? 'flex' : 'none';
+    }
+    if (btnAddChecklistItem) {
+      btnAddChecklistItem.classList.toggle('is-active', shouldOpen);
+      btnAddChecklistItem.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    }
+    if (shouldOpen && inputNewChecklistLabel) {
+      inputNewChecklistLabel.focus();
+    } else if (!shouldOpen && inputNewChecklistLabel) {
+      inputNewChecklistLabel.value = '';
+    }
+  }
+
+  btnToggleChecklistCollapse?.addEventListener('click', () => {
+    setChecklistCollapsed(!isChecklistCollapsed);
+  });
+
+  btnAddChecklistItem?.addEventListener('click', () => {
+    const currentlyOpen = checklistAddForm && checklistAddForm.style.display !== 'none';
+    setChecklistAddFormOpen(!currentlyOpen);
+  });
+
+  btnCancelAddChecklist?.addEventListener('click', () => {
+    setChecklistAddFormOpen(false);
+  });
+
+  async function syncChecklistChange(nextChecklist, prevChecklist, successMsg = '') {
+    if (!activeTrip) return false;
+    isChecklistSyncing = true;
+    activeTrip.checklist = nextChecklist;
+    renderChecklist(activeTrip);
+
+    try {
+      const res = await tripsService.updateTripChecklist(activeTrip.trip_id, nextChecklist);
+      if (res?.trip) {
+        activeTrip = res.trip;
+      } else if (Array.isArray(res?.checklist)) {
+        activeTrip.checklist = res.checklist;
+      }
+      isChecklistSyncing = false;
+      renderChecklist(activeTrip);
+      if (successMsg) showToast(successMsg, 'success', 2000);
+      return true;
+    } catch (err) {
+      activeTrip.checklist = prevChecklist;
+      isChecklistSyncing = false;
+      renderChecklist(activeTrip);
+      showToast(
+        err?.message || 'Không thể đồng bộ checklist lên máy chủ. Đã hoàn tác thay đổi.',
+        'error',
+        3600
+      );
+      return false;
+    }
+  }
+
+  checklistAddForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!activeTrip || isChecklistSyncing) return;
+    const rawLabel = (inputNewChecklistLabel?.value || '').trim();
+    if (!rawLabel) {
+      showToast('Vui lòng nhập tên vật dụng cần chuẩn bị.', 'warning', 2000);
+      inputNewChecklistLabel?.focus();
+      return;
+    }
+
+    const prevChecklist = (activeTrip.checklist || []).map((c) => ({ ...c }));
+    const nextChecklist = [
+      ...prevChecklist,
+      {
+        checklist_id: `chk_custom_${Date.now()}`,
+        category: 'Tự thêm',
+        label: rawLabel,
+        reason: '',
+        checked: false,
+        is_custom: true
+      }
+    ];
+
+    const ok = await syncChecklistChange(nextChecklist, prevChecklist, `Đã thêm "${rawLabel}" vào checklist.`);
+    if (ok) {
+      setChecklistAddFormOpen(false);
+    }
+  });
 
   function renderChecklist(trip) {
     if (!checklistSection || !checklistListEl) return;
     const list = Array.isArray(trip.checklist) ? trip.checklist : [];
-    if (list.length === 0) {
-      checklistSection.style.display = 'none';
-      return;
-    }
 
     checklistSection.style.display = 'flex';
+    setChecklistCollapsed(isChecklistCollapsed);
+
     const doneCount = list.filter((c) => c.checked).length;
     if (checklistCountEl) {
       checklistCountEl.textContent = `${doneCount}/${list.length} đã chuẩn bị`;
     }
 
+    if (list.length === 0) {
+      checklistListEl.innerHTML = '<div class="itin-checklist-empty-hint">Chưa có vật dụng nào. Nhấn dấu + để tự thêm vật dụng bạn cần.</div>';
+      return;
+    }
+
     checklistListEl.innerHTML = list.map((item) => `
       <label class="itin-checklist-row ${item.checked ? 'is-checked' : ''}">
-        <input type="checkbox" class="itin-checklist-cb" data-chk-id="${escapeHtml(item.checklist_id)}" ${item.checked ? 'checked' : ''}>
+        <input type="checkbox" class="itin-checklist-cb" data-chk-id="${escapeHtml(item.checklist_id)}" ${item.checked ? 'checked' : ''} ${isChecklistSyncing ? 'disabled' : ''}>
         <div class="itin-checklist-body">
           <div class="itin-checklist-top">
             <span class="itin-checklist-label">${escapeHtml(item.label)}</span>
@@ -351,18 +499,33 @@ function initItineraryPage() {
           </div>
           ${item.reason ? `<div class="itin-checklist-reason">${escapeHtml(item.reason)}</div>` : ''}
         </div>
+        ${item.is_custom || item.category === 'Tự thêm'
+          ? `<button type="button" class="itin-checklist-del-btn" data-del-chk-id="${escapeHtml(item.checklist_id)}" title="Xóa vật dụng này" aria-label="Xóa ${escapeHtml(item.label)}" ${isChecklistSyncing ? 'disabled' : ''}>✕</button>`
+          : ''}
       </label>
     `).join('');
 
     checklistListEl.querySelectorAll('.itin-checklist-cb').forEach((cb) => {
-      cb.addEventListener('change', () => {
+      cb.addEventListener('change', async () => {
+        if (!activeTrip || isChecklistSyncing) return;
         const id = cb.dataset.chkId;
-        const target = (activeTrip.checklist || []).find((c) => c.checklist_id === id);
-        if (target) {
-          target.checked = cb.checked;
-          tripsService.saveActiveTrip(activeTrip);
-          renderChecklist(activeTrip);
-        }
+        const prevChecklist = (activeTrip.checklist || []).map((c) => ({ ...c }));
+        const nextChecklist = prevChecklist.map((c) =>
+          c.checklist_id === id ? { ...c, checked: cb.checked } : c
+        );
+        await syncChecklistChange(nextChecklist, prevChecklist);
+      });
+    });
+
+    checklistListEl.querySelectorAll('.itin-checklist-del-btn').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!activeTrip || isChecklistSyncing) return;
+        const id = btn.dataset.delChkId;
+        const prevChecklist = (activeTrip.checklist || []).map((c) => ({ ...c }));
+        const nextChecklist = prevChecklist.filter((c) => c.checklist_id !== id);
+        await syncChecklistChange(nextChecklist, prevChecklist, 'Đã xóa vật dụng khỏi checklist.');
       });
     });
   }
@@ -457,7 +620,11 @@ function initItineraryPage() {
       }
 
       activeTrip = trip;
-      activeDayIndex = 0;
+      const requestedDayParam = parseInt(params.get('day') || '', 10);
+      const matchedDayIdx = Number.isFinite(requestedDayParam)
+        ? trip.days.findIndex((d) => Number(d.day_number) === requestedDayParam)
+        : -1;
+      activeDayIndex = matchedDayIdx >= 0 ? matchedDayIdx : 0;
       if (tripMetaBarEl) tripMetaBarEl.style.display = '';
       if (aiBox) aiBox.style.display = '';
       wireNavigationLinks(trip);

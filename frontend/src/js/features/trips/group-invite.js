@@ -5,6 +5,8 @@
  */
 
 import QRCode from 'qrcode';
+import { isMockApiEnabled } from '../../core/config.js';
+import { escapeHtml, sanitizeImageUrl } from '../../core/auth-storage.js';
 import { groupService } from '../../services/group.service.js';
 import { tripsService } from '../../services/trips.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
@@ -33,21 +35,13 @@ function renderMemberAvatarHtml(member, className, index = 0) {
   return `<span class="${className} ${className}-initials" style="background:${tone};" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}">${escapeHtml(getMemberInitials(name))}</span>`;
 }
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function getActiveTripContext() {
   const params = new URLSearchParams(window.location.search);
   const urlTripId = params.get('trip_id') || '';
-  const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+  const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
   return {
-    tripId: urlTripId || active.trip_id || MOCK_APPLIED_TRIP_ACTIVE.trip_id,
-    title: active.title || 'Chuyến đi Đà Lạt TripWise'
+    tripId: urlTripId || active?.trip_id || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE.trip_id : ''),
+    title: active?.title || 'Chuyến đi TripWise'
   };
 }
 
@@ -394,17 +388,33 @@ function initGroupInviteFeature() {
     }
   });
 
-  // Initial render of inline member avatars on itinerary.html / budget.html
-  const { tripId } = getActiveTripContext();
-  const initialMembers = groupService.getTripMembers(tripId);
-  renderMemberAvatarsBar(initialMembers);
+  function syncMembersFromTrip(trip) {
+    if (Array.isArray(trip?.members) && trip.members.length > 0) {
+      renderMemberAvatarsBar(trip.members);
+      return;
+    }
+    const targetTripId = trip?.trip_id || getActiveTripContext().tripId;
+    if (!targetTripId) {
+      renderMemberAvatarsBar([]);
+      return;
+    }
+    const members = groupService.getTripMembers(targetTripId);
+    renderMemberAvatarsBar(members);
+  }
 
-  // Sync member avatars immediately when user switches trips ("Chọn chuyến đi:")
+  // Initial render of inline member avatars on itinerary.html / budget.html
+  const activeTripOnInit = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
+  syncMembersFromTrip(activeTripOnInit);
+
+  // Sync member avatars immediately when itinerary renders or user switches trips
+  document.addEventListener('tripwise:itinerary-rendered', (e) => {
+    if (e.detail?.trip) {
+      syncMembersFromTrip(e.detail.trip);
+    }
+  });
+
   document.addEventListener('tripwise:trip-updated', (e) => {
-    const nextTripId = e.detail?.trip?.trip_id || getActiveTripContext().tripId;
-    if (!nextTripId) return;
-    const nextMembers = groupService.getTripMembers(nextTripId);
-    renderMemberAvatarsBar(nextMembers);
+    syncMembersFromTrip(e.detail?.trip);
   });
 
   // Auto-detect ?join_code=... deep link on home.html / itinerary.html

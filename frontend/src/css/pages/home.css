@@ -105,20 +105,27 @@
   border-color: var(--c-forest-deep);
 }
 
-/* Hero Feature Card (Khớp 100% Hình 2) */
 .hero-feature-card {
   width: 100%;
   border-radius: 24px;
   background: var(--c-forest-deep);
   position: relative;
   overflow: hidden;
-  padding: 20px 20px 22px 20px;
+  padding: 26px 20px 32px 20px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
   min-height: 306px;
   box-shadow: 0 10px 30px rgba(18, 38, 24, 0.12);
+}
+
+.hero-feature-inner {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
 }
 
 .hero-feature-bg-img {
@@ -137,17 +144,8 @@
 .hero-feature-overlay {
   position: absolute;
   inset: 0;
-  /* Lớp phủ chuyển sắc mờ nhẹ ở trên và đậm dần về đáy để chữ nổi bật chuẩn Hình 2 */
   background: linear-gradient(180deg, rgba(20, 36, 24, 0.22) 0%, rgba(18, 38, 22, 0.45) 45%, rgba(11, 28, 17, 0.94) 85%, #0b1f13 100%);
   z-index: 2;
-}
-
-.hero-feature-inner {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 
 .badge-tag-assistant {
@@ -174,29 +172,29 @@
 
 .hero-feature-title {
   font-family: var(--font-serif);
-  font-size: 33px;
+  font-size: 31px;
   font-weight: 500;
   line-height: 40px;
   color: #ffffff;
   letter-spacing: -0.3px;
-  margin: 4px 0 0 0;
+  margin: auto 0 0 0;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
 .hero-feature-desc {
   font-family: var(--font-main);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 400;
   color: rgba(255, 255, 255, 0.92);
   line-height: 17px;
   max-width: 95%;
-  margin: 0;
+  margin: 10px 0 auto 0;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
 .hero-action-container {
   width: 100%;
-  margin-top: 6px;
+  margin-top: 18px;
 }
 
 /* Nút Lập kế hoạch chuyến đi (Oval Pill chuẩn Hình 2) */
@@ -720,13 +718,11 @@
 }
 
 .hero-feature-overlay {
-  background: linear-gradient(
-    180deg,
-    rgba(24, 78, 52, 0.14) 0%,
-    rgba(22, 74, 49, 0.36) 45%,
-    rgba(22, 82, 54, 0.84) 85%,
-    #1A6241 100%
-  ) !important;
+  background: linear-gradient(180deg,
+      rgba(24, 78, 52, 0.14) 0%,
+      rgba(22, 74, 49, 0.36) 45%,
+      rgba(22, 82, 54, 0.84) 85%,
+      #1A6241 100%) !important;
 }
 
 .dest-scroll-overlay {

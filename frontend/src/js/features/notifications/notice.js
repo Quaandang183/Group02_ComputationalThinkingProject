@@ -5,8 +5,9 @@
  * đổi màu thẻ Chưa đọc -> Đã đọc tức thì, và nút "Chấp nhận đổi điểm đến".
  */
 
+import { escapeHtml, getCurrentUser } from '../../core/auth-storage.js';
 import { notificationsService } from '../../services/notifications.service.js';
-import { tripsService } from '../../services/trips.service.js';
+import { tripsService, canManageTrip, formatTripCost } from '../../services/trips.service.js';
 import {
   renderLoadingState,
   renderEmptyState,
@@ -16,12 +17,60 @@ import {
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function findTripItemById(trip, itemId) {
+  if (!trip || !itemId || !Array.isArray(trip.days)) return null;
+  for (const day of trip.days) {
+    const found = (day.items || []).find((it) => it.item_id === itemId);
+    if (found) return found;
+  }
+  return null;
+}
+
+function buildConflictDeltaInfo(notification, activeTrip) {
+  const payload = notification?.conflict_payload || {};
+  const suggested = payload.suggested_place || {};
+  const currentItem = findTripItemById(activeTrip, payload.item_id);
+
+  let timeDeltaText = '';
+  if (payload.time_diff_label) {
+    timeDeltaText = String(payload.time_diff_label);
+  } else if (payload.time_delta_minutes !== undefined && payload.time_delta_minutes !== null && Number.isFinite(Number(payload.time_delta_minutes))) {
+    const mins = Number(payload.time_delta_minutes);
+    timeDeltaText = mins === 0 ? 'Thời gian: không đổi' : `Thời gian: ${mins > 0 ? `+${mins}` : mins} phút`;
+  } else if (suggested.travel_time_minutes !== undefined && suggested.travel_time_minutes !== null) {
+    timeDeltaText = `Di chuyển dự kiến: ~${Number(suggested.travel_time_minutes)} phút`;
+  }
+
+  let costDeltaText = '';
+  if (payload.cost_diff_label) {
+    costDeltaText = String(payload.cost_diff_label);
+  } else if (payload.cost_delta_vnd !== undefined && payload.cost_delta_vnd !== null && Number.isFinite(Number(payload.cost_delta_vnd))) {
+    const diff = Number(payload.cost_delta_vnd);
+    if (diff === 0) {
+      costDeltaText = 'Chi phí: không đổi';
+    } else {
+      const sign = diff > 0 ? '+' : '-';
+      costDeltaText = `Chi phí: ${sign}${formatTripCost(Math.abs(diff))}`;
+    }
+  } else if (suggested.estimated_cost !== undefined && suggested.estimated_cost !== null) {
+    if (currentItem && currentItem.estimated_cost !== undefined && currentItem.estimated_cost !== null) {
+      const diff = Number(suggested.estimated_cost) - Number(currentItem.estimated_cost);
+      if (Number.isFinite(diff)) {
+        costDeltaText =
+          diff === 0
+            ? 'Chi phí: không đổi'
+            : `Chi phí: ${diff > 0 ? '+' : '-'}${formatTripCost(Math.abs(diff))}`;
+      }
+    } else {
+      costDeltaText = `Chi phí điểm mới: ${formatTripCost(suggested.estimated_cost)}`;
+    }
+  }
+
+  const reasonText =
+    payload.reason_label ||
+    (payload.reason ? `Cảnh báo: ${payload.reason}` : '');
+
+  return { reasonText, timeDeltaText, costDeltaText };
 }
 
 function formatNotifTime(isoStr) {
@@ -136,7 +185,13 @@ export function initSmartNotice() {
                   const meta = getTypeMeta(n.type);
                   const stateClass = n.is_read ? 'is-read' : 'is-unread';
                   const suggested = n.conflict_payload?.suggested_place;
-                  const canResolve = Boolean(n.action_required && suggested && !n.resolved);
+                  const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
+                  const isConflictActive = Boolean(n.action_required && suggested && !n.resolved && !n.dismissed);
+                  const isManager =
+                    typeof n.can_resolve === 'boolean'
+                      ? n.can_resolve
+                      : canManageTrip(activeTrip, getCurrentUser());
+                  const deltaInfo = isConflictActive ? buildConflictDeltaInfo(n, activeTrip) : null;
 
                   return `
                     <article
@@ -160,24 +215,55 @@ export function initSmartNotice() {
                       <p class="sn-card-desc">${escapeHtml(n.message)}</p>
 
                       ${
-                        canResolve
+                        isConflictActive
                           ? `
-                        <div class="sn-conflict-box">
-                          <div class="sn-suggested-label">Đề xuất thay thế: <strong>${escapeHtml(suggested.place_name)}</strong></div>
-                          <button
-                            type="button"
-                            class="btn-sn-resolve"
-                            data-resolve-notif="${escapeHtml(n.notification_id)}"
-                            data-resolve-item="${escapeHtml(n.conflict_payload?.item_id || '')}"
-                          >
-                            <span>Chấp nhận đổi điểm đến</span>
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                          </button>
+                        <div class="sn-conflict-box" data-conflict-box="${escapeHtml(n.notification_id)}">
+                          ${
+                            deltaInfo?.reasonText
+                              ? `<div class="sn-conflict-reason">Lý do: ${escapeHtml(deltaInfo.reasonText)}</div>`
+                              : ''
+                          }
+                          <div class="sn-suggested-label">Phương án thay thế: <strong>${escapeHtml(suggested.place_name)}</strong></div>
+                          ${
+                            deltaInfo?.timeDeltaText || deltaInfo?.costDeltaText
+                              ? `<div class="sn-conflict-deltas">
+                                  ${deltaInfo.timeDeltaText ? `<span class="sn-delta-pill">${escapeHtml(deltaInfo.timeDeltaText)}</span>` : ''}
+                                  ${deltaInfo.costDeltaText ? `<span class="sn-delta-pill">${escapeHtml(deltaInfo.costDeltaText)}</span>` : ''}
+                                </div>`
+                              : ''
+                          }
+                          ${
+                            isManager
+                              ? `<div class="sn-conflict-actions">
+                                  <button
+                                    type="button"
+                                    class="btn-sn-resolve"
+                                    data-resolve-notif="${escapeHtml(n.notification_id)}"
+                                    data-resolve-item="${escapeHtml(n.conflict_payload?.item_id || '')}"
+                                    data-resolve-accept="true"
+                                  >
+                                    <span>Chấp nhận đổi điểm</span>
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="btn-sn-reject"
+                                    data-resolve-notif="${escapeHtml(n.notification_id)}"
+                                    data-resolve-item="${escapeHtml(n.conflict_payload?.item_id || '')}"
+                                    data-resolve-accept="false"
+                                  >
+                                    Từ chối
+                                  </button>
+                                </div>`
+                              : `<div class="sn-rbac-readonly" data-rbac-readonly="true">Chỉ xem · Chỉ Trưởng nhóm (OWNER) được xác nhận hoặc từ chối thay đổi lịch chung.</div>`
+                          }
                         </div>
                       `
                           : n.resolved
                             ? '<div class="sn-resolved-pill">✓ Đã cập nhật lịch trình bằng điểm thay thế</div>'
-                            : ''
+                            : n.dismissed
+                              ? '<div class="sn-dismissed-pill">✕ Đã từ chối đề xuất thay đổi (giữ lịch trình cũ)</div>'
+                              : ''
                       }
                     </article>
                   `;
@@ -255,48 +341,66 @@ export function initSmartNotice() {
     // Bind card click -> mark as read immediately (Chưa đọc -> Đã đọc)
     panel.querySelectorAll('.sn-card').forEach((card) => {
       card.addEventListener('click', async (e) => {
-        if (e.target.closest('.btn-sn-resolve')) return;
+        if (e.target.closest('.btn-sn-resolve') || e.target.closest('.btn-sn-reject')) return;
         e.stopPropagation();
-        const id = card.dataset.notifId;
+        const id = String(card.dataset.notifId || '').trim();
+        if (!id || id === 'undefined' || id === 'null') return;
         const item = notifications.find((n) => n.notification_id === id);
         if (!item || item.is_read) return;
 
-        const res = await notificationsService.markAsRead(id);
-        if (res) {
-          notifications = res.notifications || notifications;
-          updateHeaderBadge(res.unread_count);
-          renderPanel();
+        try {
+          const res = await notificationsService.markAsRead(id);
+          if (res) {
+            notifications = res.notifications || notifications;
+            updateHeaderBadge(res.unread_count);
+            renderPanel();
+          }
+        } catch (err) {
+          showToast(err?.message || 'Không thể đánh dấu đã đọc lúc này.', 'error');
         }
       });
     });
 
-    // Bind "Chấp nhận đổi điểm đến" button -> resolve conflict + live re-render trip
-    panel.querySelectorAll('.btn-sn-resolve').forEach((btn) => {
+    // Bind "Chấp nhận đổi điểm" & "Từ chối" buttons (chỉ hiển thị cho OWNER/quản trị chuyến đi)
+    panel.querySelectorAll('.btn-sn-resolve, .btn-sn-reject').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (btn.disabled) return;
-        const notifId = btn.dataset.resolveNotif;
-        const itemId = btn.dataset.resolveItem;
+        const notifId = String(btn.dataset.resolveNotif || '').trim();
+        const itemId = String(btn.dataset.resolveItem || '').trim();
+        const acceptAlternative = btn.dataset.resolveAccept !== 'false';
+        if (!notifId || notifId === 'undefined' || notifId === 'null') {
+          showToast('Thiếu mã thông báo hợp lệ để xử lý.', 'error');
+          return;
+        }
 
-        setButtonLoading(btn, true, 'Đang cập nhật lịch trình...');
+        const siblingBtns = btn.closest('.sn-conflict-actions')?.querySelectorAll('button') || [btn];
+        siblingBtns.forEach((b) => {
+          b.disabled = true;
+        });
+        setButtonLoading(btn, true, acceptAlternative ? 'Đang cập nhật...' : 'Đang từ chối...');
 
         try {
-          const activeTrip = tripsService.getActiveTrip();
+          const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
           const res = await notificationsService.resolveScheduleConflict({
             trip_id: activeTrip?.trip_id,
             notification_id: notifId,
             item_id: itemId,
-            accept_alternative: true
+            accept_alternative: acceptAlternative
           });
 
           notifications = res.notifications || notifications;
-          statusNoticeText = res.summary || 'Đã cập nhật địa điểm thay thế vào lịch trình!';
+          statusNoticeText =
+            res.summary ||
+            (acceptAlternative
+              ? 'Đã cập nhật địa điểm thay thế vào lịch trình!'
+              : 'Đã từ chối đề xuất thay đổi, giữ nguyên lịch trình hiện tại.');
           updateHeaderBadge(res.unread_count);
           renderPanel();
-          showToast(statusNoticeText, 'success');
+          showToast(statusNoticeText, acceptAlternative ? 'success' : 'info');
 
-          // Phát sự kiện để itinerary.html & map.html cập nhật UI tức thì
-          if (res.updated_trip) {
+          // Chỉ cập nhật lịch trình chung sau khi API xác nhận thành công (accept_alternative === true)
+          if (acceptAlternative && res.updated_trip) {
             document.dispatchEvent(
               new CustomEvent('tripwise:trip-updated', {
                 detail: { trip: res.updated_trip, source: 'smart-notice', replacedItemId: res.replaced_item_id }
@@ -305,7 +409,10 @@ export function initSmartNotice() {
           }
         } catch (err) {
           setButtonLoading(btn, false);
-          statusNoticeText = err?.message || 'Không thể đổi điểm đến lúc này.';
+          siblingBtns.forEach((b) => {
+            b.disabled = false;
+          });
+          statusNoticeText = err?.message || 'Không thể xử lý cảnh báo lịch trình lúc này.';
           showToast(statusNoticeText, 'error');
           renderPanel();
         }
@@ -357,6 +464,14 @@ export function initSmartNotice() {
       panel.classList.remove('open');
       bellBtn.classList.remove('active');
     }
+  });
+
+  document.addEventListener('tripwise:itinerary-rendered', () => {
+    if (notifications.length > 0) renderPanel();
+  });
+
+  document.addEventListener('tripwise:trip-updated', () => {
+    if (notifications.length > 0) renderPanel();
   });
 
   refreshNotifications();

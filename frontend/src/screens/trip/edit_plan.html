@@ -34,13 +34,13 @@
         <!-- Tiêu đề trang -->
         <h1 class="edit-plan-title">Tinh chỉnh kế hoạch</h1>
 
-        <!-- Segmented Tab Switch: Tinh chỉnh thông minh vs Tự chỉnh sửa -->
+        <!-- Segmented Tab Switch: Tự chỉnh sửa vs Tinh chỉnh thông minh -->
         <div class="edit-tab-switch" role="tablist" aria-label="Phương thức tinh chỉnh">
-          <button type="button" class="edit-tab-btn active" id="tabSmartBtn" role="tab" aria-selected="true" aria-controls="smartPanel">
-            Tinh chỉnh thông minh
-          </button>
-          <button type="button" class="edit-tab-btn" id="tabManualBtn" role="tab" aria-selected="false" aria-controls="manualPanel">
+          <button type="button" class="edit-tab-btn active" id="tabManualBtn" role="tab" aria-selected="true" aria-controls="manualPanel">
             Tự chỉnh sửa
+          </button>
+          <button type="button" class="edit-tab-btn" id="tabSmartBtn" role="tab" aria-selected="false" aria-controls="smartPanel">
+            Tinh chỉnh thông minh
           </button>
         </div>
 
@@ -50,7 +50,7 @@
         <!-- ===================================================================
              TAB 1: TINH CHỈNH THÔNG MINH (AI REPLANNING)
              =================================================================== -->
-        <section class="edit-tab-panel active" id="smartPanel" role="tabpanel" aria-labelledby="tabSmartBtn">
+        <section class="edit-tab-panel" id="smartPanel" role="tabpanel" aria-labelledby="tabSmartBtn">
 
           <!-- Phụ đề hướng dẫn -->
           <div class="edit-section-subhead">
@@ -145,6 +145,12 @@
               </div>
             </div>
 
+            <!-- Chọn điểm cụ thể muốn AI thay thế (rejected_item_ids) -->
+            <div class="feedback-group" id="smartRejectStopsGroup" style="display: none;">
+              <div class="feedback-group-label">Chọn điểm cụ thể muốn AI thay thế (tùy chọn)</div>
+              <div class="edit-reject-stops-list" id="smartRejectStopsList"></div>
+            </div>
+
             <!-- Input thêm ý kiến -->
             <div class="feedback-input-box">
               <textarea class="feedback-textarea" id="customFeedbackInput" placeholder="Nhập thêm mong muốn khác của bạn..." rows="2"></textarea>
@@ -156,10 +162,13 @@
         <!-- ===================================================================
              TAB 2: TỰ CHỈNH SỬA (MANUAL REORDER & EDIT)
              =================================================================== -->
-        <section class="edit-tab-panel" id="manualPanel" role="tabpanel" aria-labelledby="tabManualBtn">
+        <section class="edit-tab-panel active" id="manualPanel" role="tabpanel" aria-labelledby="tabManualBtn">
 
-          <!-- Tiêu đề & Thanh chọn ngày -->
-          <div class="manual-section-title">Lịch trình của bạn</div>
+          <!-- Tiêu đề, Ngày tháng & Thanh chọn ngày -->
+          <div class="manual-section-header">
+            <div class="manual-section-title">Lịch trình của bạn</div>
+            <div class="manual-section-date" id="manualActiveDayDate"></div>
+          </div>
           <div class="manual-day-tabs" id="manualDayTabs" role="tablist" aria-label="Chọn ngày chỉnh sửa"></div>
           <div class="edit-feedback-banner" id="editPlanFeedbackBanner" role="status" aria-live="polite" style="display: none;"></div>
 
@@ -192,12 +201,12 @@
       <!-- Fixed Bottom Action Bar -->
       <footer class="edit-bottom-bar" role="toolbar">
         <!-- Nút cho Tab Tinh chỉnh thông minh -->
-        <button type="button" class="btn-edit-submit" id="btnSmartSubmit">
+        <button type="button" class="btn-edit-submit" id="btnSmartSubmit" style="display: none;">
           <span>Tạo lại kế hoạch mới</span>
         </button>
 
         <!-- Nút cho Tab Tự chỉnh sửa -->
-        <button type="button" class="btn-edit-submit" id="btnManualSubmit" style="display: none;">
+        <button type="button" class="btn-edit-submit" id="btnManualSubmit">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>

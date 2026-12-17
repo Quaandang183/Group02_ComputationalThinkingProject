@@ -440,6 +440,13 @@
   transform: translateY(0);
 }
 
+.budget-main-amount-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .budget-main-amount {
   font-family: var(--font-main);
   font-size: 34px;
@@ -447,6 +454,40 @@
   color: #ffffff;
   line-height: 1.1;
   letter-spacing: -0.5px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.btn-budget-card-edit {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease, border-color 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-budget-card-edit:hover {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.48);
+  transform: scale(1.05);
+}
+
+.btn-budget-card-edit:active {
+  transform: scale(0.94);
+}
+
+@media (max-width: 375px) {
+  .budget-main-amount {
+    font-size: 29px;
+  }
 }
 
 /* White Donut Breakdown Card */
@@ -606,7 +647,7 @@
   font-weight: 700;
 }
 
-/* Summary Estimated Total Card */
+/* Summary Estimated Total Card (Cuối trang nên margin-bottom: 0 để khớp gap 12px tới BottomBar) */
 .summary-card {
   background: rgba(255, 255, 255, 0.85);
   backdrop-filter: blur(12px);
@@ -615,7 +656,7 @@
   border: 1px solid rgba(223, 228, 216, 0.85);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
   padding: 16px 20px;
-  margin: 0 16px 14px 16px;
+  margin: 0 16px 0 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -636,10 +677,14 @@
   letter-spacing: -0.5px;
 }
 
+.subpage-container .subpage-scroll-content {
+  padding-bottom: 12px;
+}
+
 /* Action Button: Tính tổng chi tiêu (Kiểu thiết kế & màu sắc giống nút Lập kế hoạch chuyến đi, icon cũ, đã xóa mũi tên) */
 .btn-actual-calc {
   width: calc(100% - 32px);
-  margin: 0 16px 20px 16px;
+  margin: 0 16px 0 16px;
   height: 54px;
   border-radius: 999px;
   background: var(--c-emerald);
@@ -1166,7 +1211,7 @@
    ========================================================================= */
 .budget-edit-dialog {
   max-width: 356px;
-  background: #FAF8F2 !important;
+  background: #FFFFFF !important;
   border-radius: 24px;
   padding: 22px 20px 20px 20px;
 }
@@ -1413,18 +1458,22 @@
   background: #FCA5A5;
 }
 
-/* 6-Category Detailed Breakdown Card */
-.budget-categories-card {
-  background: #FFFFFF;
-  border-radius: 22px;
-  border: 1px solid rgba(223, 228, 216, 0.85);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
-  padding: 18px 16px;
-  margin: 0 16px 14px 16px;
+/* Phân bổ nhóm chi tích hợp bên dưới biểu đồ & phía trên đường ngăn cách màu xám */
+.budget-categories-inline {
+  margin-top: 16px;
+  padding-top: 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   box-sizing: border-box;
+}
+
+.budget-categories-inline.is-collapsed .budget-categories-list {
+  display: none;
+}
+
+.budget-categories-inline.is-collapsed .summary-collapse-btn svg {
+  transform: rotate(180deg);
 }
 
 .budget-categories-head {
@@ -1432,6 +1481,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.budget-categories-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .budget-categories-title {
@@ -1597,39 +1654,313 @@
   .donut-chart-row {
     gap: 10px;
   }
+
   .donut-container,
   .donut-svg {
     width: 114px;
     height: 114px;
   }
+
   .donut-num-main {
     font-size: 18px;
   }
+
   .donut-legend-col {
     gap: 6px;
     min-width: 0;
   }
+
   .legend-item {
     font-size: 11.5px;
   }
+
   .legend-dot {
     margin-right: 6px;
   }
+
   .legend-name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
   .legend-pct {
     margin-left: 4px;
     flex-shrink: 0;
   }
+
   .budget-main-amount {
     font-size: 28px;
   }
-  .summary-total-val {
+
+  .summary-total-val,
+  .summary-actual-val-lg {
     font-size: 22px;
   }
+}
+
+/* Integrated Actual Expenses inside Summary Card (Image 1) */
+.summary-actual-section {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #ECEEEA;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.summary-actual-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.summary-actual-label {
+  font-family: var(--font-main);
+  font-size: 13px;
+  font-weight: 500;
+  color: #5D705F;
+}
+
+.summary-collapse-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid #DDE7DC;
+  background: #F6FAF5;
+  color: #1E3F20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.summary-collapse-btn:hover {
+  background: #EAF5ED;
+  border-color: #0B8457;
+  color: #0B8457;
+}
+
+.summary-collapse-btn svg {
+  transition: transform 0.22s ease;
+}
+
+.summary-actual-section.is-collapsed .summary-collapse-btn svg {
+  transform: rotate(180deg);
+}
+
+.summary-actual-amount-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.summary-actual-val-lg {
+  font-family: var(--font-main);
+  font-size: 26px;
+  font-weight: 700;
+  color: #1E3F20;
+  letter-spacing: -0.5px;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.summary-add-expense-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid #CBE5D6;
+  background: #EAF5ED;
+  color: #0B8457;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.18s ease, border-color 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.summary-add-expense-btn:hover {
+  background: #0B8457;
+  border-color: #0B8457;
+  color: #FFFFFF;
+}
+
+.summary-add-expense-btn:active {
+  transform: scale(0.94);
+}
+
+.summary-actual-collapsible {
+  margin-top: 6px;
+}
+
+.summary-actual-section.is-collapsed .summary-actual-collapsible {
+  display: none;
+}
+
+.summary-actual-meta-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0 8px 0;
+}
+
+.summary-actual-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.summary-actual-meta-text {
+  font-family: var(--font-main);
+  font-size: 13px;
+  font-weight: 500;
+  color: #5D705F;
+  line-height: 1.35;
+}
+
+.summary-actual-meta-text strong {
+  color: #1E3F20;
+  font-weight: 700;
+}
+
+.btn-summary-detail-dots {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid #DDE7DC;
+  background: #F6FAF5;
+  color: #1E3F20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-summary-detail-dots:hover {
+  background: #EAF5ED;
+  border-color: #0B8457;
+  color: #0B8457;
+}
+
+/* Modal Popup: Chi tiết số tiền phải trả mỗi người (Image 1) */
+.split-detail-dialog {
+  width: 100%;
+  max-width: 360px;
+  max-height: min(86dvh, 640px);
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 18px 18px calc(18px + var(--safe-bottom)) 18px;
+  box-shadow: 0 20px 56px rgba(18, 38, 22, 0.26);
+  border: 1px solid #DFE7DC;
+  box-sizing: border-box;
+}
+
+.split-detail-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.split-detail-body {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.summary-recorded-list {
+  gap: 0;
+}
+
+.summary-recorded-list .spending-recorded-item {
+  padding: 12px 0;
+  border-top: 1px solid #EEF2EC;
+  border-bottom: none;
+}
+
+.summary-recorded-list .spending-recorded-item:last-child {
+  padding-bottom: 2px;
+}
+
+.budget-split-section {
+  margin: 0 16px 0 16px;
+}
+
+/* Modal Popup: Thêm khoản chi mới & Chi tiết chia tiền (luôn căn giữa khung nhìn viewport) */
+.app-container > #modalAddExpense.modal-backdrop-layer,
+.app-container > #modalSplitDetail.modal-backdrop-layer {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 16px 12px !important;
+  border-radius: 0 !important;
+  box-sizing: border-box;
+}
+
+.add-expense-dialog {
+  width: 100%;
+  max-width: 360px;
+  max-height: min(88dvh, 660px);
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 18px 18px calc(18px + var(--safe-bottom)) 18px;
+  box-shadow: 0 20px 56px rgba(18, 38, 22, 0.26);
+  border: 1px solid #DFE7DC;
+  box-sizing: border-box;
+}
+
+.add-expense-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.add-expense-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #14301C;
+}
+
+.add-expense-form-body {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+}
+
+.add-expense-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.spending-amount-input {
+  min-width: 0;
+  width: 100%;
+}
+
+.add-expense-submit-btn {
+  height: 46px;
+  font-size: 14.5px;
+  margin-top: 6px;
 }
 
 /* ==========================================================================
@@ -1957,22 +2288,34 @@
   flex-shrink: 0;
 }
 
-.spending-split-section {
-  margin-bottom: 20px;
+.spending-split-section.budget-split-section {
+  margin: 0 16px 0 16px;
 }
 
 @media (max-width: 375px) {
   .spending-two-col-row {
     grid-template-columns: 1fr;
   }
+
+  .spending-two-col-row.add-expense-two-col {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  }
+
+  .summary-total-val,
+  .summary-actual-val-lg {
+    font-size: 22px;
+  }
+
   .spending-settlement-row {
     flex-wrap: wrap;
   }
+
   .spending-settlement-action {
     width: 100%;
     display: flex;
     justify-content: flex-end;
   }
+
   .spending-person-row {
     flex-wrap: wrap;
     gap: 6px;

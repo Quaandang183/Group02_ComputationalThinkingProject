@@ -523,3 +523,379 @@ body.tw-keyboard-open .tw-group-sheet {
     padding: 8px 14px;
   }
 }
+
+
+/* ==========================================================================
+   FE-02: Trust Status Badges, Full-Trip Logistics Card, Overnight Milestones & Plan Form Controls
+   ========================================================================== */
+
+.plan-label-note {
+  font-size: 11px;
+  font-weight: 500;
+  color: #5f7a6b;
+}
+
+.plan-select-field {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.depart-province-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.depart-province-item.is-unsupported {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: #f6f8f6;
+}
+
+.depart-prov-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.depart-prov-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.depart-prov-badge.is-ready {
+  background: #e6f6ee;
+  color: #0b8457;
+}
+
+.depart-prov-badge.is-locked {
+  background: #ecefed;
+  color: #6b7b70;
+}
+
+.cal-day.is-disabled {
+  color: #bcc6be;
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Trust status pills: verified / estimated / unknown */
+.tw-trust-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.tw-trust-badge.is-verified {
+  background: #e6f6ee;
+  color: #0b8457;
+  border: 1px solid #bce4cf;
+}
+
+.tw-trust-badge.is-estimated {
+  background: #fef6e4;
+  color: #9a6510;
+  border: 1px solid #f5dca4;
+}
+
+.tw-trust-badge.is-unknown {
+  background: #eef1ef;
+  color: #5c6b61;
+  border: 1px solid #d5ddd8;
+}
+
+/* Full-trip Logistics Card (meeting_point, outbound_leg, stay, return_leg, cost_breakdown) */
+.tw-logistics-card {
+  background: #ffffff;
+  border: 1px solid #dce6dc;
+  border-radius: 18px;
+  padding: 14px;
+  margin: 0 0 14px 0;
+  box-shadow: 0 4px 16px rgba(30, 63, 32, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.subpage-scroll-content > .tw-logistics-card {
+  margin: 0 16px 14px 16px;
+}
+
+.tw-logistics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tw-logistics-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #1e3f20;
+}
+
+.tw-logistics-route {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0b8457;
+  background: #eaf5ed;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.tw-logistics-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tw-logistics-row {
+  background: #f8faf6;
+  border: 1px solid #e4ece2;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tw-logistics-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tw-logistics-row-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e3f20;
+}
+
+.tw-logistics-row-main {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #253d27;
+  line-height: 1.4;
+}
+
+.tw-logistics-row-sub {
+  font-size: 11.5px;
+  color: #5b6d5d;
+  line-height: 1.38;
+}
+
+.tw-logistics-row-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.tw-booking-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.tw-booking-pill.is-booked {
+  background: #e6f6ee;
+  color: #0b8457;
+}
+
+.tw-booking-pill.is-pending {
+  background: #fef6e4;
+  color: #9a6510;
+}
+
+.tw-booking-pill.is-unbooked,
+.tw-booking-pill.is-none {
+  background: #f0f3f1;
+  color: #4f6155;
+}
+
+.tw-booking-control-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tw-booking-select {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid #cddcce;
+  background: #ffffff;
+  color: #1e3f20;
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+
+.tw-booking-select:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.tw-overnight-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e9eefc;
+  color: #2c4691;
+}
+
+.tw-lookup-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0b8457;
+  text-decoration: none;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #c6e2d3;
+}
+
+.tw-lookup-link:hover {
+  background: #eaf5ed;
+}
+
+.tw-cost-breakdown-box {
+  border-top: 1px dashed #d7e2d6;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tw-cost-breakdown-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e3f20;
+}
+
+.tw-cost-breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.tw-cost-breakdown-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  color: #364b38;
+}
+
+.tw-cost-breakdown-amt {
+  font-weight: 700;
+  color: #1e3f20;
+  white-space: nowrap;
+}
+
+/* Inline Day Logistics Milestone (Tập trung / Chặng qua đêm / Đến nơi / Check-in / Check-out / Chặng về) */
+.tw-day-milestone {
+  background: #f3f8f4;
+  border: 1px solid #cfe3d5;
+  border-left: 4px solid #0b8457;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tw-day-milestone.is-overnight {
+  background: #f2f5fc;
+  border-color: #cfd9f2;
+  border-left-color: #3352a6;
+}
+
+.tw-day-milestone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tw-day-milestone-time {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0b8457;
+}
+
+.tw-day-milestone.is-overnight .tw-day-milestone-time {
+  color: #2c4691;
+}
+
+.tw-day-milestone-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e3f20;
+}
+
+.tw-day-milestone-desc {
+  font-size: 11.5px;
+  color: #546656;
+  line-height: 1.38;
+}
+
+/* Edit-plan selectable rejected stops checklist inside Smart Replan */
+.edit-reject-stops-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.edit-reject-stop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #f8faf6;
+  border: 1px solid #e1eae0;
+  font-size: 12px;
+  color: #1e3f20;
+  cursor: pointer;
+}
+
+.edit-reject-stop-row input {
+  accent-color: #0b8457;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}

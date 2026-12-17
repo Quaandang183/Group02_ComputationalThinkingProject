@@ -9,7 +9,7 @@ class AppBottomBar extends HTMLElement {
     const path = window.location.pathname.toLowerCase();
     let activeTab = this.getAttribute('active');
     if (!activeTab) {
-      if (path.includes('itinerary.html') || path.includes('budget.html') || path.includes('spending.html') || path.includes('suggestion.html')) {
+      if (path.includes('itinerary.html') || path.includes('budget.html') || path.includes('suggestion.html')) {
         activeTab = 'itinerary';
       } else if (path.includes('map.html')) {
         activeTab = 'map';

@@ -28,7 +28,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: calc(16px + var(--safe-top)) 16px 20px 16px;
+  padding: calc(16px + var(--safe-top)) 16px 12px 16px;
   box-sizing: border-box;
   overflow-y: auto;
   scrollbar-width: none;
@@ -247,7 +247,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  margin-bottom: 24px;
+  margin-bottom: 0;
 }
 
 .edit-feedback-title {
@@ -333,12 +333,27 @@
 }
 
 /* Manual List Section */
+.manual-section-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
 .manual-section-title {
   font-family: var(--font-main);
   font-size: 18px;
   font-weight: 800;
   color: #1E3F20;
-  margin-bottom: 14px;
+  margin-bottom: 0;
+}
+
+.manual-section-date {
+  font-family: var(--font-main);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0B8457;
+  line-height: 1.35;
 }
 
 .manual-stops-list {
@@ -517,7 +532,7 @@
   font-weight: 500;
   color: #5C725E;
   line-height: 1.45;
-  margin-bottom: 24px;
+  margin-bottom: 0;
 }
 
 .manual-note-row svg {
@@ -617,7 +632,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding-bottom: 96px;
+  padding-bottom: 12px;
 }
 
 /* Header */
@@ -897,7 +912,7 @@
 /* Sticky Action Footer */
 .suggestion-apply-footer {
   margin-top: 14px;
-  padding: 12px 20px 16px 20px;
+  padding: 12px 20px 0 20px;
   border-top: 1px solid #DFE3D7;
   display: flex;
   flex-direction: column;
@@ -1297,13 +1312,58 @@
   white-space: nowrap;
 }
 
-/* Guarantee CTA footer is never covered by BottomBar on 360x800 */
+/* Standardized 12px gap between upper content and bottom nav bar */
 .suggestion-content-wrap {
-  padding-bottom: calc(88px + var(--safe-bottom)) !important;
+  padding-bottom: 12px !important;
 }
 
 .explore-apply-footer {
   margin-top: 14px;
   position: relative;
   z-index: 5;
+}
+
+/* FE-04: Explore results summary & Load More pagination */
+.explore-results-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: #546656;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+
+.explore-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.btn-explore-load-more {
+  width: 100%;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid #0B8457;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0B8457;
+  font-family: var(--font-main);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.15s ease;
+}
+
+.btn-explore-load-more:hover:not(:disabled) {
+  background: #E8F4EC;
+}
+
+.btn-explore-load-more:disabled {
+  opacity: 0.65;
+  cursor: wait;
 }

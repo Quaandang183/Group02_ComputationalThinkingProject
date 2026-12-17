@@ -6,6 +6,7 @@
  */
 
 import { authService } from '../../services/auth.service.js';
+import { requireAuth } from '../../core/auth-storage.js';
 import {
   showToast,
   setButtonLoading,
@@ -27,6 +28,7 @@ function isValidConfirmKeyword(raw) {
 
 function initDeleteAccountPage() {
   initGlobalNetworkAndKeyboardGuard();
+  if (!requireAuth()) return;
 
   const form = document.getElementById('deleteAccountForm');
   const reasonInputs = Array.from(document.querySelectorAll('input[name="delete_reason"]'));

@@ -44,9 +44,39 @@
           </div>
         </div>
 
-        <!-- Trường 2: Điểm đến (Chữ xám placeholder, Realtime Search & Danh sách tỉnh thành A-Z, Tự động kiểm tra & xóa nếu không hợp lệ) -->
+        <!-- Trường 2A: Điểm xuất phát (origin_city & origin_address) -->
+        <div class="plan-field-group">
+          <label class="plan-label" for="planOriginCity">Điểm xuất phát</label>
+          <div class="plan-input-container" id="originCityContainer">
+            <span class="plan-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </span>
+            <select id="planOriginCity" class="plan-input-field plan-select-field" aria-label="Thành phố xuất phát" required>
+              <option value="TP. Hồ Chí Minh" selected>TP. Hồ Chí Minh</option>
+              <option value="Hà Nội">Hà Nội</option>
+              <option value="Đà Nẵng">Đà Nẵng</option>
+              <option value="Cần Thơ">Cần Thơ</option>
+              <option value="Biên Hòa, Đồng Nai">Biên Hòa, Đồng Nai</option>
+              <option value="Nha Trang, Khánh Hòa">Nha Trang, Khánh Hòa</option>
+            </select>
+          </div>
+          <div class="plan-input-container" style="margin-top: 8px;">
+            <span class="plan-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F7A6B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 10.5 12 3l9 7.5"></path>
+                <path d="M5 10v10h14V10"></path>
+              </svg>
+            </span>
+            <input type="text" id="planOriginAddress" class="plan-input-field" placeholder="Điểm đón / Bến xe / Sân bay (VD: Bến xe Miền Đông mới)" value="" autocomplete="off">
+          </div>
+        </div>
+
+        <!-- Trường 2B: Điểm đến (Chỉ cho chọn điểm đến đã có dữ liệu trong hệ thống) -->
         <div class="plan-field-group" style="position: relative;">
-          <label class="plan-label" for="planDestination">Điểm đến</label>
+          <label class="plan-label" for="planDestination">Điểm đến <span class="plan-label-note">(chỉ chọn nơi đã có dữ liệu)</span></label>
           <div class="plan-input-container" id="destInputContainer">
             <span class="plan-icon">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -54,7 +84,7 @@
                 <circle cx="12" cy="10" r="3"></circle>
               </svg>
             </span>
-            <input type="text" id="planDestination" class="plan-input-field" placeholder="Tìm kiếm tỉnh/thành phố..." value="" autocomplete="off" required>
+            <input type="text" id="planDestination" class="plan-input-field" placeholder="Chọn điểm đến có dữ liệu (VD: Đà Lạt, Lâm Đồng)" value="Đà Lạt, Lâm Đồng" autocomplete="off" required>
           </div>
 
           <!-- Destination suggestion frame -->
@@ -64,15 +94,60 @@
                 <circle cx="11" cy="11" r="8"></circle>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               </svg>
-              <input type="text" id="destinationSearchInput" class="depart-search-input" placeholder="Tìm kiếm tỉnh/thành phố..." autocomplete="off">
+              <input type="text" id="destinationSearchInput" class="depart-search-input" placeholder="Tìm điểm đến hỗ trợ..." autocomplete="off">
             </div>
             <div class="depart-provinces-list" id="departProvincesList">
-              <!-- Render tỉnh thành A-Z có icon định vị -->
+              <!-- Render điểm đến có dữ liệu trước, các tỉnh khác gắn nhãn Chưa hỗ trợ -->
             </div>
           </div>
         </div>
 
-        <!-- Trường 3: Thời gian chuyến đi (Chữ xám placeholder, khi nhập thì biến mất) -->
+        <!-- Trường 3: Phương tiện di chuyển & Giờ khởi hành dự kiến -->
+        <div class="plan-dual-row">
+          <div class="plan-field-group">
+            <label class="plan-label" for="planTransportMode">Phương tiện đi lại</label>
+            <div class="plan-input-container" id="transportModeContainer">
+              <select id="planTransportMode" class="plan-input-field plan-select-field" aria-label="Phương tiện di chuyển chính">
+                <option value="bus_sleeper" selected>Xe khách giường nằm</option>
+                <option value="bus_day">Xe khách ghế ngồi</option>
+                <option value="flight">Máy bay</option>
+                <option value="car">Ô tô cá nhân</option>
+                <option value="motorbike">Xe máy</option>
+              </select>
+            </div>
+          </div>
+          <div class="plan-field-group">
+            <label class="plan-label" for="planDepartureTime">Giờ khởi hành</label>
+            <div class="plan-input-container">
+              <input type="time" id="planDepartureTime" class="plan-input-field" value="22:00" aria-label="Giờ khởi hành chặng đi">
+            </div>
+          </div>
+        </div>
+
+        <!-- Trường 4: Lựa chọn lưu trú & Số phòng -->
+        <div class="plan-dual-row">
+          <div class="plan-field-group">
+            <label class="plan-label" for="planStayType">Lưu trú</label>
+            <div class="plan-input-container">
+              <select id="planStayType" class="plan-input-field plan-select-field" aria-label="Loại hình lưu trú">
+                <option value="Khách sạn" selected>Khách sạn</option>
+                <option value="Homestay">Homestay</option>
+                <option value="Resort">Resort</option>
+                <option value="Không cần lưu trú">Không cần lưu trú</option>
+              </select>
+            </div>
+          </div>
+          <div class="plan-field-group">
+            <label class="plan-label" for="planStayRooms">Số phòng</label>
+            <div class="plan-input-container plan-stepper-container" id="stayRoomsContainer">
+              <button type="button" class="plan-stepper-btn" id="btnRoomsMinus" aria-label="Giảm số phòng">−</button>
+              <input type="number" id="planStayRooms" class="plan-input-field" min="1" max="15" value="1" inputmode="numeric">
+              <button type="button" class="plan-stepper-btn" id="btnRoomsPlus" aria-label="Tăng số phòng">+</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Trường 5: Thời gian chuyến đi (Khởi tạo tự động từ ngày hiện tại, khóa ngày quá khứ) -->
         <div class="plan-field-group" style="position: relative;">
           <label class="plan-label" for="planDates">Thời gian chuyến đi</label>
           <div class="plan-input-container" id="datesInputContainer" style="cursor: pointer;">
@@ -91,7 +166,7 @@
           <div class="calendar-popover" id="calendarPopover">
             <div class="calendar-popover-header">
               <button type="button" class="btn-cal-prev" id="btnCalPrev" aria-label="Tháng trước">‹</button>
-              <span class="cal-month-title" id="calMonthTitle">Tháng 10, 2026</span>
+              <span class="cal-month-title" id="calMonthTitle">Đang tải lịch...</span>
               <button type="button" class="btn-cal-next" id="btnCalNext" aria-label="Tháng sau">›</button>
             </div>
             <div class="calendar-weekdays">

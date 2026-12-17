@@ -257,9 +257,9 @@ export function calculateMinimalSettlements(expenses = [], members = [], settled
 }
 
 function getResolvedTripContext(explicitTripId = '') {
-  const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
-  const tripId = explicitTripId || active?.trip_id || MOCK_APPLIED_TRIP_ACTIVE.trip_id;
-  const members = groupService.getTripMembers(tripId);
+  const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+  const tripId = explicitTripId || active?.trip_id || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE.trip_id : '');
+  const members = tripId ? groupService.getTripMembers(tripId) : [];
   return { tripId, trip: active, members };
 }
 
@@ -314,25 +314,93 @@ export const expensesService = {
       };
     }
 
+    if (!tripId) {
+      return {
+        trip_id: '',
+        currency: 'VND',
+        total_budget: 0,
+        remaining_budget: 0,
+        expenses: [],
+        members: [],
+        ...calculateMinimalSettlements([], [], {})
+      };
+    }
+
     const remote = await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/expenses`, { method: 'GET' });
     const remoteMembers = Array.isArray(remote?.members) && remote.members.length > 0 ? remote.members : members;
     const expenses = (Array.isArray(remote?.expenses) ? remote.expenses : [])
       .map((e) => normalizeExpenseRecord(e, remoteMembers, tripId))
       .filter(Boolean);
 
-    // Cache cục bộ để budget.html hiển thị actual_spent tức thì
-    writeLocalJson(getExpensesKey(tripId), expenses);
+    // Đồng bộ trạng thái đã thanh toán (settlements) trực tiếp từ server (nếu API trả về)
+    const serverSettledMap = {};
+    let hasServerSettlementFlags = false;
+    const serverTransferList = Array.isArray(remote?.settlements)
+      ? remote.settlements
+      : Array.isArray(remote?.transfers)
+        ? remote.transfers
+        : [];
 
-    const calc = calculateMinimalSettlements(expenses, remoteMembers, settledMap);
+    serverTransferList.forEach((tr) => {
+      if (!tr || typeof tr !== 'object') return;
+      const fromId = tr.from_user_id || tr.from_user || '';
+      const toId = tr.to_user_id || tr.to_user || '';
+      const sid = tr.settlement_id || tr.id || (fromId && toId ? `stl_${fromId}__${toId}` : '');
+      if (typeof tr.is_settled === 'boolean') {
+        hasServerSettlementFlags = true;
+      }
+      if (sid && tr.is_settled) {
+        serverSettledMap[sid] = {
+          settled_at: tr.settled_at || new Date().toISOString(),
+          settled_amount: Math.max(0, Math.round(Number(tr.amount) || 0))
+        };
+      }
+    });
+
+    const effectiveSettledMap = hasServerSettlementFlags ? serverSettledMap : settledMap;
+    writeLocalJson(getExpensesKey(tripId), expenses);
+    if (hasServerSettlementFlags) {
+      writeLocalJson(getSettlementsKey(tripId), serverSettledMap);
+    }
+
+    const calc = calculateMinimalSettlements(expenses, remoteMembers, effectiveSettledMap);
+
+    // Nếu server trả về danh sách transfers kèm settlement_id riêng -> ánh xạ lại ID & trạng thái chính xác
+    if (serverTransferList.length > 0) {
+      const serverByPair = new Map();
+      serverTransferList.forEach((tr) => {
+        const pairKey = `${tr.from_user_id || tr.from_user}__${tr.to_user_id || tr.to_user}`;
+        serverByPair.set(pairKey, tr);
+      });
+      calc.transfers = calc.transfers.map((t) => {
+        const matched = serverByPair.get(`${t.from_user_id}__${t.to_user_id}`);
+        if (!matched) return t;
+        const resolvedId = String(matched.settlement_id || matched.id || t.settlement_id);
+        const resolvedSettled = typeof matched.is_settled === 'boolean' ? matched.is_settled : t.is_settled;
+        return {
+          ...t,
+          settlement_id: resolvedId,
+          is_settled: resolvedSettled,
+          settled_at: resolvedSettled ? (matched.settled_at || t.settled_at) : null
+        };
+      });
+      calc.unsettled_count = calc.transfers.filter((t) => !t.is_settled).length;
+      calc.settled_count = calc.transfers.filter((t) => t.is_settled).length;
+    }
+
     const totalBudget = Number(remote?.total_budget ?? trip?.budget_summary?.total_budget) || 0;
+    const totalExpenses = Number.isFinite(Number(remote?.total_expenses))
+      ? Math.max(0, Math.round(Number(remote.total_expenses)))
+      : calc.total_expenses;
     return {
       trip_id: tripId,
       currency: remote?.currency || 'VND',
       total_budget: totalBudget,
-      remaining_budget: totalBudget - calc.total_expenses,
+      remaining_budget: totalBudget - totalExpenses,
       expenses,
       members: remoteMembers,
-      ...calc
+      ...calc,
+      total_expenses: totalExpenses
     };
   },
 
@@ -407,14 +475,24 @@ export const expensesService = {
   async deleteTripExpense(explicitTripId, expenseId) {
     const { tripId, members } = getResolvedTripContext(explicitTripId);
     if (!isMockApiEnabled()) {
+      if (!tripId) {
+        throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Không tìm thấy chuyến đi để xóa khoản chi.' });
+      }
       try {
         await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/expenses/${encodeURIComponent(expenseId)}`, {
           method: 'DELETE'
         });
       } catch (err) {
-        // Fallback cục bộ nếu Backend chưa mở route DELETE
-        if (err?.status !== 404 && err?.status !== 405) throw err;
+        if (err?.status === 404 || err?.status === 405) {
+          throw new ApiError({
+            status: err.status,
+            code: err.code || 'METHOD_NOT_ALLOWED',
+            message: 'Máy chủ hiện chưa hỗ trợ xóa khoản chi này. Khoản chi chưa bị xóa.'
+          });
+        }
+        throw err;
       }
+      return this.fetchTripExpenses(tripId);
     }
 
     const existing = ensureLocalExpenses(tripId, members);
@@ -424,23 +502,43 @@ export const expensesService = {
   },
 
   /**
-   * Đánh dấu cặp công nợ đã thanh toán (Settle) — bền vững qua reload
+   * Đánh dấu cặp công nợ đã thanh toán (Settle) — chờ API xác nhận thành công trước khi cập nhật UI
    */
-  async settleDebt(explicitTripId, settlementId, transferAmount = 0) {
+  async settleDebt(explicitTripId, settlementId, transferAmount = 0, meta = {}) {
     const { tripId } = getResolvedTripContext(explicitTripId);
     const settledMap = readSettledMap(tripId);
 
     if (!isMockApiEnabled()) {
+      if (!tripId) {
+        throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Không tìm thấy chuyến đi để tất toán công nợ.' });
+      }
       try {
         await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/settlements/${encodeURIComponent(settlementId)}`, {
           method: 'PATCH',
-          body: { is_settled: true, amount: transferAmount }
+          body: {
+            is_settled: true,
+            amount: Math.max(0, Math.round(Number(transferAmount) || 0)),
+            ...(meta?.from_user_id ? { from_user_id: meta.from_user_id } : {}),
+            ...(meta?.to_user_id ? { to_user_id: meta.to_user_id } : {})
+          }
         });
       } catch (err) {
-        if (err?.status !== 404 && err?.status !== 405) {
-          console.warn('[expenses.service] Fallback local settle:', err?.message || err);
+        if (err?.status === 404 || err?.status === 405) {
+          throw new ApiError({
+            status: err.status,
+            code: err.code || 'METHOD_NOT_ALLOWED',
+            message: 'Máy chủ hiện chưa hỗ trợ xác nhận tất toán công nợ (PATCH /settlements).'
+          });
         }
+        throw err;
       }
+      // Chỉ cập nhật cache & đọc lại trạng thái chính thức sau khi API trả về 2xx
+      settledMap[settlementId] = {
+        settled_at: new Date().toISOString(),
+        settled_amount: Math.max(0, Math.round(Number(transferAmount) || 0))
+      };
+      writeLocalJson(getSettlementsKey(tripId), settledMap);
+      return this.fetchTripExpenses(tripId);
     }
 
     settledMap[settlementId] = {

@@ -624,7 +624,7 @@
 .intro-login-prompt-row {
   margin-top: 2px;
   font-family: var(--font-main), 'Inter', sans-serif;
-  font-size: 13px;
+  font-size: 15px;
   color: rgba(255, 255, 255, 0.88);
   text-align: center;
 }

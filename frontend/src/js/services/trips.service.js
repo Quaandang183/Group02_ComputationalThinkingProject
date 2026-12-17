@@ -6,7 +6,7 @@
 
 import { apiRequest, ApiError } from '../core/api-client.js';
 import { AI_TIMEOUT_MS, isMockApiEnabled } from '../core/config.js';
-import { getCurrentUser } from '../core/auth-storage.js';
+import { getCurrentUser, sanitizeImageUrl, escapeHtml } from '../core/auth-storage.js';
 import { calculateHaversineMeters } from '../native/geolocation.js';
 import {
   MOCK_GENERATED_TRIP_DRAFT,
@@ -25,6 +25,187 @@ export const TRIP_STORAGE_KEYS = {
 };
 
 export const CHECKIN_MAX_RADIUS_METERS = 300;
+
+export const TRUST_STATUS_META = {
+  verified: { key: 'verified', label: 'Đã xác minh', className: 'is-verified' },
+  estimated: { key: 'estimated', label: 'Ước tính tham khảo', className: 'is-estimated' },
+  unknown: { key: 'unknown', label: 'Chưa có dữ liệu', className: 'is-unknown' }
+};
+
+export function normalizeTrustStatus(rawStatus, hasValue = true) {
+  const s = String(rawStatus || '').trim().toLowerCase();
+  if (s === 'verified' || s === 'confirmed' || s === 'exact') return 'verified';
+  if (s === 'estimated' || s === 'approx' || s === 'reference') return 'estimated';
+  if (s === 'unknown' || s === 'missing' || s === 'unavailable') return 'unknown';
+  return hasValue ? 'estimated' : 'unknown';
+}
+
+export function renderTrustBadgeHtml(rawStatus, customLabel = '') {
+  const key = normalizeTrustStatus(rawStatus, rawStatus !== null && rawStatus !== undefined);
+  const meta = TRUST_STATUS_META[key] || TRUST_STATUS_META.unknown;
+  const label = customLabel || meta.label;
+  return `<span class="tw-trust-badge ${meta.className}" data-trust-status="${meta.key}">${escapeHtml(label)}</span>`;
+}
+
+/**
+ * Định dạng chi phí chuẩn BE-01/FE-02:
+ * - null / undefined / NaN -> "Chưa rõ giá / Cần tra cứu" (TUYỆT ĐỐI không hiện "Miễn phí" hay "0 ₫")
+ * - 0 -> "Miễn phí"
+ * - > 0 -> "80.000 ₫"
+ */
+export function formatTripCost(amount, { prefix = '' } = {}) {
+  if (amount === null || amount === undefined || amount === '') {
+    return 'Chưa rõ giá / Cần tra cứu';
+  }
+  const num = Number(amount);
+  if (!Number.isFinite(num) || num < 0) {
+    return 'Chưa rõ giá / Cần tra cứu';
+  }
+  if (num === 0) {
+    return 'Miễn phí';
+  }
+  return `${prefix}${Math.round(num).toLocaleString('vi-VN')} ₫`;
+}
+
+export function parseTimeToMinutes(hhmm) {
+  const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+export function formatMinutesToHHMM(totalMins) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMins)));
+  const h = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const m = String(clamped % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+export function normalizeBookingStatus(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'booked' || s === 'confirmed' || s === 'paid') {
+    return { code: 'booked', label: 'Đã đặt', className: 'is-booked' };
+  }
+  if (s === 'pending' || s === 'holding') {
+    return { code: 'pending', label: 'Đang giữ chỗ', className: 'is-pending' };
+  }
+  if (s === 'not_required' || s === 'none') {
+    return { code: 'not_required', label: 'Không cần đặt', className: 'is-none' };
+  }
+  return { code: 'not_booked', label: 'Chưa đặt · Cần tra cứu', className: 'is-unbooked' };
+}
+
+/**
+ * Kiểm tra quyền quản lý chuyến đi (Trưởng nhóm OWNER / người được cấp quyền).
+ * Dùng cho phân quyền xác nhận Smart Notice và cập nhật lịch chung.
+ */
+export function canManageTrip(trip, user = null) {
+  const currentUser = user || getCurrentUser();
+  if (!trip || typeof trip !== 'object') return false;
+  if (typeof trip.can_manage === 'boolean') return trip.can_manage;
+
+  const userRole = String(trip.user_role || trip.current_user_role || '').toUpperCase();
+  if (userRole === 'OWNER' || userRole === 'ADMIN') return true;
+  if (userRole === 'MEMBER' || userRole === 'VIEWER') return false;
+
+  if (!currentUser) return isMockApiEnabled();
+
+  const uid = String(currentUser.user_id || currentUser.id || '').trim();
+  const uEmail = String(currentUser.email || '').trim().toLowerCase();
+
+  if (trip.owner_id && uid && String(trip.owner_id).trim() === uid) {
+    return true;
+  }
+
+  if (Array.isArray(trip.members) && trip.members.length > 0) {
+    const matched = trip.members.find((m) => {
+      const mid = String(m?.user_id || m?.id || '').trim();
+      const mEmail = String(m?.email || '').trim().toLowerCase();
+      return (uid && mid && mid === uid) || (uEmail && mEmail && mEmail === uEmail);
+    });
+    if (matched) {
+      const role = String(matched.role || '').toUpperCase();
+      return role === 'OWNER' || role === 'ADMIN' || matched.can_manage === true;
+    }
+    // Nếu chuyến đi có owner_id rõ ràng và user không phải owner -> chỉ xem
+    if (trip.owner_id) return false;
+  }
+
+  return isMockApiEnabled();
+}
+
+export function buildExternalLookupUrl(type, { originCity = '', destination = '', startDate = '', endDate = '', stayName = '', transportMode = '' } = {}) {
+  const orig = String(originCity || 'TP. Hồ Chí Minh').trim();
+  const dest = String(destination || 'Đà Lạt').split(',')[0].trim();
+  if (type === 'stay') {
+    const q = encodeURIComponent(`${stayName || 'Khách sạn'} ${dest} ${startDate || ''}`.trim());
+    return `https://www.google.com/travel/search?q=${q}`;
+  }
+  if (transportMode === 'flight') {
+    const q = encodeURIComponent(`vé máy bay ${orig} đi ${dest} ${startDate || ''}`.trim());
+    return `https://www.google.com/travel/flights?q=${q}`;
+  }
+  const q = encodeURIComponent(`vé xe khách ${orig} đi ${dest} ${startDate || ''}`.trim());
+  return `https://www.google.com/search?q=${q}`;
+}
+
+/**
+ * Chuẩn hóa chặng qua đêm (ví dụ 22:00 Ngày 1 -> 06:00 Ngày 2):
+ * - Gắn cờ is_overnight, departure_day, arrival_day, arrival_time rõ ràng.
+ * - Đảm bảo không có hoạt động tham quan nào trên ngày đến (arrival_day) bắt đầu trước giờ đến nơi!
+ */
+export function alignOvernightTimeline(trip) {
+  if (!trip || !Array.isArray(trip.days) || trip.days.length === 0) return trip;
+
+  const outLeg = trip.outbound_leg;
+  if (outLeg && typeof outLeg === 'object') {
+    const depMin = parseTimeToMinutes(outLeg.departure_time);
+    const arrMin = parseTimeToMinutes(outLeg.arrival_time);
+    const depDay = Number(outLeg.departure_day) || 1;
+    let arrDay = Number(outLeg.arrival_day);
+    if (!Number.isFinite(arrDay) || arrDay < depDay) {
+      arrDay = depMin !== null && arrMin !== null && arrMin <= depMin ? depDay + 1 : depDay;
+    }
+    const isOvernight = Boolean(outLeg.is_overnight || arrDay > depDay || (depMin !== null && arrMin !== null && arrMin <= depMin));
+    outLeg.departure_day = depDay;
+    outLeg.arrival_day = isOvernight ? Math.max(depDay + 1, arrDay) : arrDay;
+    outLeg.is_overnight = isOvernight;
+
+    // Nếu là chặng qua đêm (khởi hành tối Ngày 1 -> đến sáng Ngày 2):
+    // 1. Đảm bảo không có điểm tham quan trước giờ đến nơi trên arrival_day
+    if (arrMin !== null) {
+      const arrivalDayObj = trip.days.find((d) => Number(d.day_number) === outLeg.arrival_day);
+      if (arrivalDayObj && Array.isArray(arrivalDayObj.items)) {
+        let cursorMin = arrMin + 30; // 30 phút nghỉ/vệ sinh/di chuyển từ bến
+        arrivalDayObj.items = arrivalDayObj.items
+          .map((item) => {
+            const sMin = parseTimeToMinutes(item.start_time);
+            const eMin = parseTimeToMinutes(item.end_time);
+            const dur = sMin !== null && eMin !== null && eMin > sMin ? eMin - sMin : Number(item.duration_minutes) || 90;
+            if (sMin !== null && sMin < arrMin) {
+              const shiftedStart = Math.max(cursorMin, arrMin + 30);
+              const shiftedEnd = Math.min(22 * 60 + 30, shiftedStart + dur);
+              cursorMin = shiftedEnd + 15;
+              return {
+                ...item,
+                start_time: formatMinutesToHHMM(shiftedStart),
+                end_time: formatMinutesToHHMM(shiftedEnd)
+              };
+            }
+            if (eMin !== null) {
+              cursorMin = Math.max(cursorMin, eMin + 15);
+            }
+            return item;
+          })
+          .sort((a, b) => (parseTimeToMinutes(a.start_time) ?? 0) - (parseTimeToMinutes(b.start_time) ?? 0));
+      }
+    }
+  }
+
+  return trip;
+}
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -179,6 +360,105 @@ function hydrateMockDraftFromPayload(payload) {
   draft.applied_at = null;
   draft.budget_summary = buildScaledBudgetSummary(totalBudget, numPeople, draft.budget_summary);
 
+  // Bổ sung đầy đủ thông tin toàn chuyến đi chuẩn BE-01 / FE-02 (tập trung -> chặng đi -> lưu trú -> tham quan -> chặng về)
+  const originCity = String(payload.origin_city || payload.origin || 'TP. Hồ Chí Minh').trim();
+  const transportMode = String(payload.transport_mode || 'bus_sleeper').trim();
+  const isFlight = transportMode === 'flight';
+  const isSleeper = transportMode === 'bus_sleeper';
+  const isCar = transportMode === 'car' || transportMode === 'motorbike';
+  const originHub = String(payload.origin_address || '').trim() || (
+    isFlight ? 'Sân bay Tân Sơn Nhất (SGN)' : isCar ? `Trung tâm ${originCity}` : `Bến xe Miền Đông mới (${originCity})`
+  );
+  const destHub = isFlight ? 'Sân bay Liên Khương (DLI)' : isCar ? `Trung tâm ${destination.split(',')[0]}` : 'Bến xe Liên tỉnh Đà Lạt';
+  const departureTime = payload.departure_time || (isSleeper ? '22:00' : isFlight ? '07:30' : '06:00');
+  const arrivalTime = payload.arrival_time || (isSleeper ? '06:00' : isFlight ? '08:30' : '12:30');
+  const isOvernight = isSleeper || (parseTimeToMinutes(arrivalTime) ?? 0) <= (parseTimeToMinutes(departureTime) ?? 0);
+  const arrivalDay = isOvernight && dayCount >= 2 ? 2 : 1;
+  const roomsCount = Math.max(1, parseInt(payload.stay?.rooms ?? payload.stay_rooms, 10) || Math.ceil(numPeople / 2));
+  const stayType = String(payload.stay?.type || payload.stay_type || 'Khách sạn / Homestay').trim();
+  const roundTripTicketPerPerson = isFlight ? 1850000 : isCar ? 350000 : 640000;
+  const roundTripTotal = roundTripTicketPerPerson * numPeople;
+  const stayNights = Math.max(1, nights);
+  const stayPerNight = Math.round((draft.budget_summary.categories[0]?.estimated || 1800000) / Math.max(1, stayNights * roomsCount));
+
+  draft.origin_city = originCity;
+  draft.origin_address = originHub;
+  draft.transport_mode = transportMode;
+  draft.booking_status = 'not_booked';
+  draft.meeting_point = {
+    location: originHub,
+    time: isSleeper ? '21:15' : isFlight ? '06:00' : '05:30',
+    day_number: 1,
+    date: startDate,
+    note: isFlight ? 'Có mặt trước giờ bay 90 phút để làm thủ tục.' : 'Tập trung trước giờ xe chạy 45 phút để nhận vé & gửi hành lý.',
+    data_status: 'estimated'
+  };
+  draft.outbound_leg = {
+    mode: transportMode,
+    mode_label: isFlight ? 'Máy bay' : isSleeper ? 'Xe khách giường nằm' : transportMode === 'bus_day' ? 'Xe khách ghế ngồi' : transportMode === 'motorbike' ? 'Xe máy' : 'Ô tô cá nhân',
+    from_station: originHub,
+    to_station: destHub,
+    departure_day: 1,
+    departure_date: startDate,
+    departure_time: departureTime,
+    arrival_day: arrivalDay,
+    arrival_date: addDaysIso(startDate, arrivalDay - 1),
+    arrival_time: arrivalTime,
+    is_overnight: isOvernight && arrivalDay > 1,
+    estimated_cost: Math.round(roundTripTotal / 2),
+    booking_status: 'not_booked',
+    data_status: 'estimated',
+    lookup_url: buildExternalLookupUrl('transport', { originCity, destination, startDate, transportMode })
+  };
+  draft.return_leg = {
+    mode: transportMode,
+    mode_label: draft.outbound_leg.mode_label,
+    from_station: destHub,
+    to_station: originHub,
+    departure_day: dayCount,
+    departure_date: endDate,
+    departure_time: isFlight ? '17:30' : '14:00',
+    arrival_day: dayCount,
+    arrival_date: endDate,
+    arrival_time: isFlight ? '18:30' : '21:30',
+    is_overnight: false,
+    estimated_cost: Math.round(roundTripTotal / 2),
+    booking_status: 'not_booked',
+    data_status: 'estimated',
+    lookup_url: buildExternalLookupUrl('transport', { originCity: destination, destination: originCity, startDate: endDate, transportMode })
+  };
+  draft.stay = stayType === 'Không cần lưu trú'
+    ? null
+    : {
+        name: `Lưu trú ${stayType} trung tâm ${destination.split(',')[0]}`,
+        type: stayType,
+        address: `Khu vực trung tâm ${destination}`,
+        rooms: roomsCount,
+        nights: stayNights,
+        check_in_day: arrivalDay,
+        check_in_date: addDaysIso(startDate, arrivalDay - 1),
+        check_in_time: '14:00',
+        check_out_day: dayCount,
+        check_out_date: endDate,
+        check_out_time: '12:00',
+        price_per_night: stayPerNight,
+        estimated_cost: stayPerNight * stayNights * roomsCount,
+        booking_status: 'not_booked',
+        data_status: 'estimated',
+        lookup_url: buildExternalLookupUrl('stay', { destination, startDate, endDate, stayName: stayType })
+      };
+
+  const bCats = draft.budget_summary.categories || [];
+  const catEst = (k) => bCats.find((c) => c.key === k)?.estimated ?? null;
+  draft.cost_breakdown = [
+    { key: 'round_trip_transport', label: 'Vé khứ hồi / Di chuyển liên tỉnh', amount: roundTripTotal, note: `${draft.outbound_leg.mode_label} (${numPeople} người)`, data_status: 'estimated' },
+    { key: 'accommodation', label: `Lưu trú (${stayNights} đêm · ${roomsCount} phòng)`, amount: draft.stay ? draft.stay.estimated_cost : 0, note: draft.stay ? `${stayPerNight.toLocaleString('vi-VN')} ₫/đêm/phòng` : 'Không cần lưu trú', data_status: draft.stay ? 'estimated' : 'verified' },
+    { key: 'food', label: 'Ăn uống', amount: catEst('food'), note: 'Các bữa chính & đặc sản địa phương', data_status: 'estimated' },
+    { key: 'tickets', label: 'Vé tham quan', amount: catEst('tickets'), note: 'Vé vào cổng các điểm có giá niêm yết', data_status: 'verified' },
+    { key: 'local_transport', label: 'Di chuyển địa phương', amount: catEst('transport'), note: 'Thuê xe / taxi nội thành', data_status: 'estimated' },
+    { key: 'contingency', label: 'Dự phòng', amount: catEst('contingency'), note: 'Chi phí phát sinh', data_status: 'estimated' }
+  ];
+
   // Điều chỉnh danh sách ngày theo đúng start_date -> end_date
   const templateDays = draft.days;
   const generatedDays = [];
@@ -186,15 +466,22 @@ function hydrateMockDraftFromPayload(payload) {
     const tpl = deepClone(templateDays[i % templateDays.length]);
     tpl.day_number = i + 1;
     tpl.date = addDaysIso(startDate, i);
-    tpl.items = tpl.items.map((item, idx) => ({
-      ...item,
-      item_id: `item_d${i + 1}_${String(idx + 1).padStart(2, '0')}`
-    }));
+    // Nếu khởi hành qua đêm 22:00 Ngày 1 -> Ngày 1 chỉ tập trung & lên xe, không xếp điểm tham quan Đà Lạt vào Ngày 1
+    if (draft.outbound_leg.is_overnight && i === 0 && dayCount >= 2) {
+      tpl.theme = `Tập trung & Khởi hành qua đêm từ ${originCity}`;
+      tpl.items = [];
+    } else {
+      tpl.items = tpl.items.map((item, idx) => ({
+        ...item,
+        item_id: `item_d${i + 1}_${String(idx + 1).padStart(2, '0')}`,
+        data_status: item.data_status || (item.estimated_cost !== null && item.estimated_cost !== undefined ? 'verified' : 'unknown')
+      }));
+    }
     generatedDays.push(tpl);
   }
   draft.days = generatedDays;
 
-  return draft;
+  return alignOvernightTimeline(draft);
 }
 
 const DEFAULT_BUDGET_CATEGORIES = [
@@ -250,12 +537,14 @@ function sumItemCostsByBudgetKey(days = []) {
 function normalizeTripData(rawTrip) {
   if (!rawTrip || typeof rawTrip !== 'object') return rawTrip;
   const trip = deepClone(rawTrip);
-  trip.trip_id = trip.trip_id || trip.id || MOCK_APPLIED_TRIP_ACTIVE.trip_id;
+  const mockEnabled = isMockApiEnabled();
+  trip.trip_id = trip.trip_id || trip.id || (mockEnabled ? MOCK_APPLIED_TRIP_ACTIVE.trip_id : '');
   trip.status = trip.status || 'ACTIVE';
-  trip.destination = trip.destination || 'Đà Lạt, Lâm Đồng';
-  trip.title = trip.title || `Khám phá ${trip.destination}`;
-  trip.cover_image_url = trip.cover_image_url || pickCoverImage(trip.destination);
-  trip.num_people = Math.max(1, parseInt(trip.num_people, 10) || 2);
+  trip.destination = trip.destination || (mockEnabled ? 'Đà Lạt, Lâm Đồng' : '');
+  trip.title = trip.title || (trip.destination ? `Khám phá ${trip.destination}` : 'Chuyến đi của bạn');
+  const defaultCover = pickCoverImage(trip.destination);
+  trip.cover_image_url = sanitizeImageUrl(trip.cover_image_url, defaultCover);
+  trip.num_people = Math.max(1, parseInt(trip.num_people, 10) || 1);
   trip.revision = Math.max(1, parseInt(trip.revision, 10) || 1);
   trip.travel_style = Array.isArray(trip.travel_style) ? trip.travel_style : [];
   trip.preferences = Array.isArray(trip.preferences) ? trip.preferences : [];
@@ -268,16 +557,42 @@ function normalizeTripData(rawTrip) {
     day_number: Number(day?.day_number) || dIdx + 1,
     date: day?.date || (trip.start_date ? addDaysIso(trip.start_date, dIdx) : ''),
     theme: day?.theme || `Ngày ${dIdx + 1}`,
-    items: (Array.isArray(day?.items) ? day.items : []).map((item, iIdx) => ({
-      ...item,
-      item_id: item?.item_id || `item_d${dIdx + 1}_${String(iIdx + 1).padStart(2, '0')}`,
-      place_id: item?.place_id || `plc_d${dIdx + 1}_${iIdx + 1}`,
-      place_name: item?.place_name || 'Địa điểm tham quan',
-      category: item?.category || 'tickets',
-      estimated_cost: Number.isFinite(Number(item?.estimated_cost)) ? Number(item.estimated_cost) : 0,
-      image_url: item?.image_url || pickCoverImage(trip.destination)
-    }))
+    items: (Array.isArray(day?.items) ? day.items : []).map((item, iIdx) => {
+      const hasExplicitCost =
+        item?.estimated_cost !== null &&
+        item?.estimated_cost !== undefined &&
+        item?.estimated_cost !== '' &&
+        Number.isFinite(Number(item.estimated_cost));
+      const normalizedCost = hasExplicitCost ? Number(item.estimated_cost) : null;
+      const inferredStatus = normalizeTrustStatus(
+        item?.data_status || item?.trust_status || item?.verification_status || item?.price_status,
+        hasExplicitCost
+      );
+      return {
+        ...item,
+        item_id: item?.item_id || `item_d${dIdx + 1}_${String(iIdx + 1).padStart(2, '0')}`,
+        place_id: item?.place_id || `plc_d${dIdx + 1}_${iIdx + 1}`,
+        place_name: item?.place_name || 'Địa điểm tham quan',
+        category: item?.category || 'tickets',
+        estimated_cost: normalizedCost,
+        data_status: inferredStatus,
+        image_url: sanitizeImageUrl(item?.image_url, defaultCover)
+      };
+    })
   }));
+
+  // Bảo toàn toàn bộ trường hành trình toàn chuyến chuẩn BE-01 (origin, outbound_leg, return_leg, stay, booking_status, cost_breakdown)
+  if (rawTrip.origin_city !== undefined) trip.origin_city = rawTrip.origin_city;
+  if (rawTrip.origin_address !== undefined) trip.origin_address = rawTrip.origin_address;
+  if (rawTrip.meeting_point !== undefined) trip.meeting_point = rawTrip.meeting_point;
+  if (rawTrip.transport_mode !== undefined) trip.transport_mode = rawTrip.transport_mode;
+  if (rawTrip.outbound_leg !== undefined) trip.outbound_leg = rawTrip.outbound_leg;
+  if (rawTrip.return_leg !== undefined) trip.return_leg = rawTrip.return_leg;
+  if (rawTrip.stay !== undefined) trip.stay = rawTrip.stay;
+  if (rawTrip.booking_status !== undefined) trip.booking_status = rawTrip.booking_status;
+  if (Array.isArray(rawTrip.cost_breakdown)) trip.cost_breakdown = rawTrip.cost_breakdown;
+
+  alignOvernightTimeline(trip);
 
   const rawTotalBudgetCandidate = trip.budget_summary?.total_budget ?? trip.total_budget ?? trip.budget;
   const hasExplicitTotalBudget =
@@ -497,6 +812,7 @@ export const tripsService = {
       safeReadJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP) ||
       safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP);
     if (
+      isMockApiEnabled() &&
       trip &&
       trip.trip_id === 'trip_dalat_20261212_01' &&
       (trip.title === 'Đà Lạt Di Sản, Cà Phê Chill & Hoàng Hôn 3N2Đ' || trip.title === 'Đà Lạt Săn Mây & Cà Phê Chill 3N2Đ')
@@ -508,9 +824,27 @@ export const tripsService = {
     return trip;
   },
 
+  clearActiveTrip() {
+    safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP, null);
+    safeWriteJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, TRIP_STORAGE_KEYS.ACTIVE_TRIP, null);
+  },
+
   getTripsHistory() {
     const cached = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.TRIPS_HISTORY);
-    if (Array.isArray(cached) && cached.length > 0) {
+    if (!isMockApiEnabled()) {
+      return Array.isArray(cached) ? cached : [];
+    }
+
+    const isExplicitlyEmpty = (() => {
+      try {
+        return typeof localStorage !== 'undefined' && localStorage.getItem('tripwise_trips_empty') === 'true';
+      } catch {
+        return false;
+      }
+    })();
+
+    if (Array.isArray(cached)) {
+      if (cached.length === 0) return [];
       const hasLegacySeed = cached.some(
         (item) => item?.trip_id === 'trip_hoian_20270118_02' || item?.trip_id === 'trip_ninhbinh_20261010_03'
       );
@@ -519,6 +853,7 @@ export const tripsService = {
       this.saveTripsHistory(fresh);
       return fresh;
     }
+    if (isExplicitlyEmpty) return [];
     return deepClone(MOCK_TRIPS_LIST.items);
   },
 
@@ -533,6 +868,11 @@ export const tripsService = {
    * @param {object} options - { mockDelayMs }
    */
   async generateTripPlan(payload, options = {}) {
+    const originCity = String(payload.origin_city || payload.origin || '').trim();
+    const originAddress = String(payload.origin_address || '').trim();
+    const transportMode = String(payload.transport_mode || '').trim();
+    const stayObj = payload.stay && typeof payload.stay === 'object' ? payload.stay : null;
+
     const contractPayload = {
       destination: String(payload.destination || '').trim(),
       start_date: payload.start_date,
@@ -540,6 +880,11 @@ export const tripsService = {
       budget: Math.round(Number(payload.budget)),
       num_people: parseInt(payload.num_people, 10),
       ...(payload.title && String(payload.title).trim() ? { title: String(payload.title).trim() } : {}),
+      ...(originCity ? { origin_city: originCity } : {}),
+      ...(originAddress ? { origin_address: originAddress } : {}),
+      ...(transportMode ? { transport_mode: transportMode } : {}),
+      ...(payload.departure_time ? { departure_time: payload.departure_time } : {}),
+      ...(stayObj ? { stay: stayObj } : {}),
       travel_style: Array.isArray(payload.travel_style) ? payload.travel_style : [],
       preferences: Array.isArray(payload.preferences) ? payload.preferences : [],
       notes: String(payload.notes || '').trim()
@@ -555,7 +900,9 @@ export const tripsService = {
         title: payload.title,
         adults: payload.adults,
         children: payload.children,
-        budget_per_person: payload.budget_per_person
+        budget_per_person: payload.budget_per_person,
+        stay_type: stayObj?.type || payload.stay_type,
+        stay_rooms: stayObj?.rooms || payload.stay_rooms
       });
     } else {
       const remote = await apiRequest('/api/v1/trips/generate', {
@@ -563,7 +910,12 @@ export const tripsService = {
         body: contractPayload,
         timeoutMs: AI_TIMEOUT_MS
       });
-      tripDraft = normalizeTripData(remote);
+      tripDraft = normalizeTripData({
+        ...remote,
+        origin_city: remote?.origin_city ?? originCity,
+        origin_address: remote?.origin_address ?? originAddress,
+        transport_mode: remote?.transport_mode ?? transportMode
+      });
     }
 
     tripDraft = this.saveDraftTrip(tripDraft);
@@ -588,10 +940,18 @@ export const tripsService = {
    * Tạo lại kế hoạch theo phản hồi chê (POST /api/v1/trips/{trip_id}/replan-feedback)
    */
   async replanTripWithFeedback(tripId, feedbackPayload, options = {}) {
+    const selectedCategories = Array.isArray(feedbackPayload.categories)
+      ? feedbackPayload.categories.filter(Boolean)
+      : [];
+    const primaryCategory = String(feedbackPayload.category || selectedCategories[0] || '').trim();
     const body = {
       selected_reasons: Array.isArray(feedbackPayload.selected_reasons) ? feedbackPayload.selected_reasons : [],
       custom_feedback: String(feedbackPayload.custom_feedback || '').trim(),
-      rejected_item_ids: Array.isArray(feedbackPayload.rejected_item_ids) ? feedbackPayload.rejected_item_ids : []
+      rejected_item_ids: Array.isArray(feedbackPayload.rejected_item_ids)
+        ? Array.from(new Set(feedbackPayload.rejected_item_ids.filter(Boolean)))
+        : [],
+      ...(primaryCategory ? { category: primaryCategory } : {}),
+      ...(selectedCategories.length > 0 ? { categories: selectedCategories } : {})
     };
 
     let updatedDraft;
@@ -701,12 +1061,16 @@ export const tripsService = {
       return { trip: draft, isDemoFallback: false };
     }
 
-    if (!isMockApiEnabled() && tripId) {
-      const remoteTrip = normalizeTripData(await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}`, { method: 'GET' }));
-      if (remoteTrip?.status === 'DRAFT') {
-        this.saveDraftTrip(remoteTrip);
+    if (!isMockApiEnabled()) {
+      if (tripId) {
+        const remoteTrip = normalizeTripData(await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}`, { method: 'GET' }));
+        if (remoteTrip?.status === 'DRAFT') {
+          this.saveDraftTrip(remoteTrip);
+        }
+        return { trip: remoteTrip, isDemoFallback: false };
       }
-      return { trip: remoteTrip, isDemoFallback: false };
+      const active = this.getActiveTrip();
+      return { trip: active || null, isDemoFallback: false };
     }
 
     const active = this.getActiveTrip();
@@ -736,21 +1100,27 @@ export const tripsService = {
     })();
 
     const active = this.getActiveTrip();
-    if (active && Object.keys(active).length > 0 && (!tripId || active.trip_id === tripId)) {
-      return { trip: active, isDemoFallback: false };
-    }
 
     if (!isMockApiEnabled()) {
-      if (tripId) {
-        const remoteTrip = normalizeTripData(await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}`, { method: 'GET' }));
-        if (remoteTrip?.status === 'ACTIVE') {
+      const targetId = tripId || active?.trip_id || '';
+      if (targetId) {
+        const remoteTrip = normalizeTripData(await apiRequest(`/api/v1/trips/${encodeURIComponent(targetId)}`, { method: 'GET' }));
+        if (remoteTrip?.status === 'ACTIVE' || !remoteTrip?.status) {
           this.saveActiveTrip(remoteTrip);
         }
         return { trip: remoteTrip, isDemoFallback: false };
       }
       const listRes = await apiRequest('/api/v1/trips', { method: 'GET' });
-      const items = Array.isArray(listRes?.items) ? listRes.items : Array.isArray(listRes) ? listRes : [];
+      const items = Array.isArray(listRes?.items)
+        ? listRes.items
+        : Array.isArray(listRes?.trips)
+          ? listRes.trips
+          : Array.isArray(listRes)
+            ? listRes
+            : [];
+      this.saveTripsHistory(items.map((it) => buildHistorySummaryFromTrip(it)));
       if (items.length === 0) {
+        this.clearActiveTrip();
         return { trip: null, isDemoFallback: false };
       }
       const firstTripId = items[0]?.trip_id || items[0]?.id;
@@ -759,7 +1129,12 @@ export const tripsService = {
         this.saveActiveTrip(detail);
         return { trip: detail, isDemoFallback: false };
       }
+      this.clearActiveTrip();
       return { trip: null, isDemoFallback: false };
+    }
+
+    if (active && Object.keys(active).length > 0 && (!tripId || active.trip_id === tripId)) {
+      return { trip: active, isDemoFallback: false };
     }
 
     if (isExplicitlyEmpty && !tripId) {
@@ -818,7 +1193,19 @@ export const tripsService = {
       return { total: items.length, items };
     }
     const qs = new URLSearchParams(params).toString();
-    return apiRequest(`/api/v1/trips${qs ? `?${qs}` : ''}`, { method: 'GET' });
+    const res = await apiRequest(`/api/v1/trips${qs ? `?${qs}` : ''}`, { method: 'GET' });
+    const rawItems = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+    const normalizedItems = rawItems.map((it) => buildHistorySummaryFromTrip(it));
+    if (!params.status) {
+      this.saveTripsHistory(normalizedItems);
+      if (normalizedItems.length === 0) {
+        this.clearActiveTrip();
+      }
+    }
+    return {
+      total: typeof res?.total === 'number' ? res.total : normalizedItems.length,
+      items: normalizedItems
+    };
   },
 
   /**
@@ -844,8 +1231,8 @@ export const tripsService = {
       };
     }
 
-    // Seed số bạn đồng hành đã đến trước đó (luôn < total để người dùng thấy rõ tăng tiến độ khi check-in)
-    const basePeers = total >= 3 ? total - 1 : Math.max(0, total - 1);
+    // Chỉ seed số bạn đồng hành đã đến ở Mock Mode; ở Real API Mode bắt đầu từ 0
+    const basePeers = isMockApiEnabled() ? (total >= 3 ? total - 1 : Math.max(0, total - 1)) : 0;
     return {
       user_checked_in: false,
       checked_in_count: basePeers,
@@ -1028,10 +1415,17 @@ export const tripsService = {
       });
     }
 
-    const active = this.getActiveTrip() || this.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
-    const resolvedTripId = tripId || active.trip_id;
+    const active = this.getActiveTrip() || this.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+    const resolvedTripId = tripId || active?.trip_id || '';
 
     if (!isMockApiEnabled()) {
+      if (!resolvedTripId) {
+        throw new ApiError({
+          status: 404,
+          code: 'NOT_FOUND',
+          message: 'Không tìm thấy chuyến đi để lưu chỉnh sửa.'
+        });
+      }
       const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/manual-edit`, {
         method: 'PUT',
         body: { days: sanitizeManualEditDays(updatedDays) }
@@ -1095,15 +1489,35 @@ export const tripsService = {
 
   /**
    * Khám phá địa điểm & văn hóa bản địa (GET /api/v1/culture/explore)
+   * Hỗ trợ phân trang đầy đủ (limit, offset, total, has_more) và chế độ Khám phá độc lập.
    */
-  async fetchExplorePlaces({ destination = '', category = 'ALL', query = '' } = {}) {
+  async fetchExplorePlaces({ destination = '', category = 'ALL', query = '', limit = 6, offset = 0 } = {}) {
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 6));
+    const safeOffset = Math.max(0, Number(offset) || 0);
+
     if (!isMockApiEnabled()) {
       const params = new URLSearchParams();
       if (destination) params.set('destination', destination);
       if (category && category !== 'ALL') params.set('category', category);
       if (query) params.set('q', query);
+      params.set('limit', String(safeLimit));
+      params.set('offset', String(safeOffset));
       const qs = params.toString();
-      return apiRequest(`/api/v1/culture/explore${qs ? `?${qs}` : ''}`, { method: 'GET', auth: false });
+      const res = await apiRequest(`/api/v1/culture/explore?${qs}`, { method: 'GET', auth: false });
+      const places = Array.isArray(res?.places) ? res.places : [];
+      const total = Number.isFinite(Number(res?.total)) ? Number(res.total) : safeOffset + places.length;
+      const hasMore =
+        typeof res?.has_more === 'boolean'
+          ? res.has_more
+          : safeOffset + places.length < total;
+      return {
+        destination: res?.destination || destination || 'Đà Lạt',
+        total,
+        limit: safeLimit,
+        offset: safeOffset,
+        has_more: hasMore,
+        places
+      };
     }
 
     const normalize = (str) =>
@@ -1129,10 +1543,15 @@ export const tripsService = {
       });
     }
 
+    const total = places.length;
+    const sliced = places.slice(safeOffset, safeOffset + safeLimit);
     return {
       destination: destination || MOCK_EXPLORE_PLACES.destination,
-      total: places.length,
-      places
+      total,
+      limit: safeLimit,
+      offset: safeOffset,
+      has_more: safeOffset + sliced.length < total,
+      places: sliced
     };
   },
 
@@ -1140,7 +1559,10 @@ export const tripsService = {
    * Thêm mới hoặc thay thế 1 điểm đến từ Explore/Suggestion vào 1 ngày trong chuyến đi
    */
   async applyPlaceToTripDay(tripId, dayNumber = 1, place = {}, replaceItemId = '') {
-    const active = this.getActiveTrip() || this.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+    const active = this.getActiveTrip() || this.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+    if (!active) {
+      throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Chưa có chuyến đi đang hoạt động để thêm địa điểm.' });
+    }
     const updatedTrip = deepClone(active);
     const resolvedTripId = tripId || updatedTrip.trip_id;
     const days = Array.isArray(updatedTrip.days) ? updatedTrip.days : [];
@@ -1214,5 +1636,195 @@ export const tripsService = {
     }
 
     return this.updateTripManualEdit(resolvedTripId, days);
+  },
+
+  /**
+   * Đọc tiến độ Check-in thật từ server (GET /api/v1/trips/{trip_id}/items/{item_id}/checkin)
+   */
+  async fetchItemCheckinProgress(tripId, itemId) {
+    if (!tripId || !itemId) return null;
+    if (isMockApiEnabled()) {
+      return this.getItemCheckinState(tripId, itemId);
+    }
+    const res = await apiRequest(
+      `/api/v1/trips/${encodeURIComponent(tripId)}/items/${encodeURIComponent(itemId)}/checkin`,
+      { method: 'GET' }
+    );
+    if (res && typeof res === 'object') {
+      const store = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS) || {};
+      const user = getCurrentUser();
+      const userKey = user?.user_id || user?.id || user?.email || 'anon';
+      store[`${tripId}::${itemId}::${userKey}`] = {
+        user_checked_in: Boolean(res.user_checked_in),
+        checked_in_count: Number(res.checked_in_count) || 0,
+        total_members: Math.max(1, Number(res.total_members) || 1),
+        checked_in_at: res.checked_in_at || null
+      };
+      safeWriteJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.CHECKINS, store);
+    }
+    return res;
+  },
+
+  /**
+   * Áp dụng các mốc giờ đã tự động dời lịch từ response check-in (schedule_adjusted: true, updated_items)
+   */
+  applyCheckinScheduleAdjustments(trip, updatedItems = []) {
+    if (!trip || !Array.isArray(updatedItems) || updatedItems.length === 0) return trip;
+    const updatedTrip = deepClone(trip);
+    const byId = new Map(updatedItems.map((u) => [String(u.item_id), u]));
+    let mutated = false;
+
+    for (const day of updatedTrip.days || []) {
+      for (const item of day.items || []) {
+        const adj = byId.get(String(item.item_id));
+        if (adj) {
+          if (adj.start_time) item.start_time = adj.start_time;
+          if (adj.end_time) item.end_time = adj.end_time;
+          mutated = true;
+        }
+      }
+    }
+
+    if (mutated) {
+      return this.saveActiveTrip(updatedTrip);
+    }
+    return trip;
+  },
+
+  /**
+   * Đồng bộ Checklist lên server (PATCH /api/v1/trips/{trip_id}/checklist)
+   * Real API Mode: nếu API lỗi -> NÉM LỖI để UI hoàn tác (rollback), tuyệt đối không báo lưu thành công giả.
+   */
+  async updateTripChecklist(tripId, checklistItems = []) {
+    const cleanList = Array.isArray(checklistItems) ? deepClone(checklistItems) : [];
+    const active = this.getActiveTrip() || this.getCurrentDraftTrip();
+    const resolvedTripId = tripId || active?.trip_id || '';
+
+    if (!isMockApiEnabled()) {
+      if (!resolvedTripId) {
+        throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Không tìm thấy chuyến đi để lưu checklist.' });
+      }
+      const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/checklist`, {
+        method: 'PATCH',
+        body: { checklist: cleanList }
+      });
+      const finalChecklist = Array.isArray(res?.checklist)
+        ? res.checklist
+        : Array.isArray(res?.items)
+          ? res.items
+          : cleanList;
+      if (active && active.trip_id === resolvedTripId) {
+        const nextTrip = deepClone(active);
+        nextTrip.checklist = finalChecklist;
+        this.saveActiveTrip(nextTrip);
+      }
+      return { saved: true, checklist: finalChecklist };
+    }
+
+    if (active) {
+      const nextTrip = deepClone(active);
+      nextTrip.checklist = cleanList;
+      this.saveActiveTrip(nextTrip);
+    }
+    return { saved: true, checklist: cleanList };
+  },
+
+  /**
+   * Cập nhật trạng thái đặt vé/phòng (PATCH /api/v1/trips/{trip_id}/booking-status)
+   * Real API Mode: nếu API lỗi -> NÉM LỖI để UI hoàn tác, không báo thành công giả.
+   */
+  async updateTripBookingStatus(tripId, target, bookingStatus) {
+    const active = this.getActiveTrip() || this.getCurrentDraftTrip();
+    const resolvedTripId = tripId || active?.trip_id || '';
+    const allowedTargets = ['outbound_leg', 'return_leg', 'stay', 'trip'];
+    const safeTarget = allowedTargets.includes(target) ? target : 'trip';
+
+    if (!isMockApiEnabled()) {
+      if (!resolvedTripId) {
+        throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Không tìm thấy chuyến đi để cập nhật trạng thái đặt.' });
+      }
+      const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/booking-status`, {
+        method: 'PATCH',
+        body: { target: safeTarget, booking_status: bookingStatus }
+      });
+      if (res?.updated_trip) {
+        const normalized = this.saveActiveTrip(res.updated_trip);
+        return { saved: true, updated_trip: normalized };
+      }
+      if (active && active.trip_id === resolvedTripId) {
+        const nextTrip = deepClone(active);
+        if (safeTarget === 'trip') nextTrip.booking_status = bookingStatus;
+        else if (nextTrip[safeTarget]) nextTrip[safeTarget].booking_status = bookingStatus;
+        const normalized = this.saveActiveTrip(nextTrip);
+        return { saved: true, updated_trip: normalized };
+      }
+      return { saved: true, updated_trip: null };
+    }
+
+    if (active) {
+      const nextTrip = deepClone(active);
+      if (safeTarget === 'trip') nextTrip.booking_status = bookingStatus;
+      else if (nextTrip[safeTarget]) nextTrip[safeTarget].booking_status = bookingStatus;
+      const normalized = this.saveActiveTrip(nextTrip);
+      return { saved: true, updated_trip: normalized };
+    }
+    return { saved: true, updated_trip: null };
+  },
+
+  /**
+   * Gửi câu hỏi tới TripWise AI Assistant theo ngữ cảnh trip_id (POST /api/v1/trips/{trip_id}/assistant)
+   */
+  async askTripAssistant(tripId, message) {
+    const cleanMsg = String(message || '').trim();
+    if (!cleanMsg) {
+      throw new ApiError({ status: 422, code: 'VALIDATION_ERROR', message: 'Vui lòng nhập câu hỏi cho trợ lý TripWise.' });
+    }
+    const active = this.getActiveTrip() || this.getCurrentDraftTrip();
+    const resolvedTripId = tripId || active?.trip_id || '';
+
+    if (!isMockApiEnabled()) {
+      if (!resolvedTripId) {
+        throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Chưa có chuyến đi đang mở để hỏi trợ lý.' });
+      }
+      const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/assistant`, {
+        method: 'POST',
+        body: { message: cleanMsg, question: cleanMsg },
+        timeoutMs: AI_TIMEOUT_MS
+      });
+      return {
+        trip_id: resolvedTripId,
+        reply: String(res?.reply || res?.answer || res?.message || 'Trợ lý đã nhận yêu cầu nhưng chưa có nội dung phản hồi.'),
+        suggestions: Array.isArray(res?.suggestions) ? res.suggestions : []
+      };
+    }
+
+    await simulateDelay(420);
+    const q = normalizeSearch(cleanMsg);
+    const trip = active || MOCK_APPLIED_TRIP_ACTIVE;
+    let reply = '';
+    if (q.includes('checklist') || q.includes('thieu') || q.includes('chuan bi')) {
+      const remaining = (trip.checklist || []).filter((c) => !c.checked).map((c) => `• ${c.label}`);
+      reply = remaining.length > 0
+        ? `Checklist chuyến "${trip.title}" còn ${remaining.length} mục chưa chuẩn bị:\n${remaining.join('\n')}`
+        : `Tuyệt vời! Bạn đã chuẩn bị xong toàn bộ checklist cho chuyến "${trip.title}".`;
+    } else if (q.includes('check-in') || q.includes('checkin') || q.includes('ai chua')) {
+      const day1 = trip.days?.[0];
+      const firstStop = day1?.items?.[0];
+      const membersCount = Array.isArray(trip.members) && trip.members.length > 0 ? trip.members.length : trip.num_people || 1;
+      reply = firstStop
+        ? `Điểm tiếp theo "${firstStop.place_name}" (${firstStop.start_time} - ${firstStop.end_time}) hiện có ${firstStop.checked_in_count || 0}/${membersCount} thành viên đã check-in.`
+        : `Chuyến đi hiện chưa có điểm check-in nào trong ngày đầu tiên.`;
+    } else if (q.includes('ngan sach') || q.includes('chi phi') || q.includes('tien')) {
+      const total = trip.budget_summary?.total_budget || 0;
+      const est = trip.budget_summary?.total_estimated || 0;
+      reply = `Ngân sách chuyến "${trip.title}": ${formatTripCost(total)}. Dự kiến chi tiêu: ${formatTripCost(est)} (còn lại ${formatTripCost(Math.max(0, total - est))}).`;
+    } else {
+      const dayWithStops = (trip.days || []).find((d) => Array.isArray(d.items) && d.items.length > 0) || trip.days?.[0];
+      const lines = (dayWithStops?.items || []).map((it) => `• ${it.start_time}–${it.end_time}: ${it.place_name}`);
+      reply = lines.length > 0
+        ? `Lịch trình Ngày ${dayWithStops.day_number} của chuyến "${trip.title}":\n${lines.join('\n')}`
+        : `Chuyến "${trip.title}" hiện đang ở chặng di chuyển; bạn có thể chuyển sang Ngày 2 để xem các điểm tham quan.`;
+    }
+    return { trip_id: trip.trip_id, reply, suggestions: [] };
   }
 };

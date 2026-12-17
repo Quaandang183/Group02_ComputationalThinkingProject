@@ -88,14 +88,28 @@ export const groupService = {
    * Đồng bộ vai trò trưởng nhóm (OWNER) theo phiên người dùng vừa đăng ký / đăng nhập mới
    */
   syncOwnerFromUser(user) {
+    // Tuyệt đối không seed dữ liệu nhóm mẫu khi chạy Real API Mode
+    if (!isMockApiEnabled()) return;
+
     const ownerMember = buildOwnerMemberFromUser(user);
     if (!ownerMember) return;
 
-    const store = readGroupStore();
-    const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
-    const activeTripId = activeTrip?.trip_id || MOCK_GROUP_INVITE.trip_id;
+    const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
+    const isExplicitlyEmpty = (() => {
+      try {
+        return typeof localStorage !== 'undefined' && localStorage.getItem('tripwise_trips_empty') === 'true';
+      } catch {
+        return false;
+      }
+    })();
 
-    // Đảm bảo trip đang active có record và cập nhật OWNER nếu là chủ mặc định (demo seed)
+    // Không tự chèn chuyến đi mẫu cho tài khoản mới chưa có chuyến đi
+    if (!activeTrip && isExplicitlyEmpty) return;
+
+    const resolvedActive = activeTrip || MOCK_APPLIED_TRIP_ACTIVE;
+    const store = readGroupStore();
+    const activeTripId = resolvedActive?.trip_id || MOCK_GROUP_INVITE.trip_id;
+
     if (!store[activeTripId]) {
       ensureMockGroupRecord(activeTripId);
     }
@@ -122,12 +136,21 @@ export const groupService = {
    * Tạo hoặc lấy thông tin lời mời nhóm (POST /api/v1/trips/{trip_id}/invite)
    */
   async createOrGetInvite(tripId) {
-    const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
-    const resolvedTripId = tripId || activeTrip.trip_id;
+    const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
 
     if (isMockApiEnabled()) {
+      const resolvedTripId = tripId || activeTrip?.trip_id || MOCK_APPLIED_TRIP_ACTIVE.trip_id;
       const record = ensureMockGroupRecord(resolvedTripId);
       return deepClone(record);
+    }
+
+    const resolvedTripId = tripId || activeTrip?.trip_id || '';
+    if (!resolvedTripId) {
+      throw new ApiError({
+        status: 404,
+        code: 'NOT_FOUND',
+        message: 'Chưa có chuyến đi để tạo mã mời thành viên.'
+      });
     }
 
     const data = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/invite`, {
@@ -142,9 +165,22 @@ export const groupService = {
   },
 
   /**
-   * Lấy danh sách thành viên hiện tại của chuyến đi (từ cache localStorage hoặc Mock mặc định)
+   * Lấy danh sách thành viên hiện tại của chuyến đi.
+   * Real API Mode: chỉ đọc từ dữ liệu thực tế của chuyến đi / cache API, tuyệt đối không seed MOCK_GROUP_INVITE.
    */
   getTripMembers(tripId) {
+    if (!isMockApiEnabled()) {
+      const store = readGroupStore();
+      if (tripId && Array.isArray(store[tripId]?.members)) {
+        return deepClone(store[tripId].members);
+      }
+      const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
+      if (activeTrip && (!tripId || activeTrip.trip_id === tripId) && Array.isArray(activeTrip.members)) {
+        return deepClone(activeTrip.members);
+      }
+      return [];
+    }
+
     const record = ensureMockGroupRecord(tripId);
     return deepClone(record.members || []);
   },
