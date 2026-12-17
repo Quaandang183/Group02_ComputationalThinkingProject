@@ -10,6 +10,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.modules.recommendation.reranker import field, normalized, rank_places
+from app.modules.planning.feasibility_checker import replacement_scope
 from app.modules.planning.prompts import NoticeTrigger, PlanDraft, format_replan_notice
 from app.modules.tool_usage.maps_service import haversine_km
 
@@ -52,13 +53,15 @@ def replan_stop(plan: PlanDraft, *, day_number: int, stop_index: int, rejected_p
     if not ranked: return ReplanResult("no_replacement")
     if any(word in normalized(feedback_reason) for word in ("mưa","ngoài trời","rain","outdoor")):
         ranked.sort(key=lambda item:field(item.place,"is_indoor") is not True)
+    empty_days = {d.day_number for d in plan.days if not d.stops}
+    validation_ctx = {"transport_only_days": empty_days} if empty_days else None
     for item in ranked[:max_attempts]:
         data=plan.model_dump(); data["days"][day_number-1]["stops"][stop_index].update(place_id=item.place_id,ai_reason="Địa điểm thay thế theo phản hồi của bạn.")
         try:
-            draft=PlanDraft.model_validate(data); expected=_place_counts(draft)
+            draft=PlanDraft.model_validate(data, context=validation_ctx); expected=_place_counts(draft)
             optimized=optimize_route(draft)
             if optimized is None: continue
-            checked=PlanDraft.model_validate(optimized.model_dump())
+            checked=PlanDraft.model_validate(optimized.model_dump(), context=validation_ctx)
         except ValidationError: continue
         if _place_counts(checked)==expected and _locked_slots(checked,locked)==slots and check_feasible(checked.model_copy(deep=True)) is True:
             return ReplanResult("proposed",checked,item.place_id)
@@ -107,6 +110,18 @@ def suggest_nearby_replan(plan: PlanDraft, *, day_number: int, stop_index: int, 
 
 
 @dataclass(frozen=True)
+class ReplacementEvidence:
+    """A verified replacement with the original full-trip feasibility report."""
+
+    full_trip_report: Any
+    verified: bool = True
+
+    def as_dict(self) -> dict:
+        """Return the Backend's existing full-trip report, including its global flags."""
+        return self.full_trip_report.as_dict()
+
+
+@dataclass(frozen=True)
 class AsyncReplanResult:
     plan: PlanDraft | None
     candidate: Any | None
@@ -127,12 +142,14 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
     day=plan.days[day_number-1]; affected_id=field(affected_place,"id")
     if not 0<=stop_index<len(day.stops) or day.stops[stop_index].place_id!=affected_id: raise ValueError("Stale stop")
     if not 1<=max_attempts<=20: raise ValueError("Invalid attempt limit")
+    if trigger == "traffic" and stop_index == 0:
+        return AsyncReplanResult(None, None, None)
     if not isfinite(verification_timeout_seconds) or verification_timeout_seconds <= 0:
         raise ValueError("Verification timeout must be positive and finite")
     used={stop.place_id for d in plan.days for stop in d.stops}; ranked=[]
     for place in candidates:
         pid=field(place,"id")
-        if not pid or pid in used or field(place,"verification_status","verified")!="verified": continue
+        if not pid or pid in used or field(place,"verification_status")!="verified": continue
         if trigger=="rain" and field(place,"is_indoor") is not True: continue
         dist=float("inf")
         try: dist=haversine_km((float(field(affected_place,"latitude")),float(field(affected_place,"longitude"))), (float(field(place,"latitude")),float(field(place,"longitude"))))
@@ -140,6 +157,8 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
         if radius_km is not None and dist>radius_km: continue
         score=float(field(place,"rating_score",0) or 0)
         ranked.append((dist,-score,str(pid),place))
+    empty_days = {d.day_number for d in plan.days if not d.stops}
+    validation_ctx = {"transport_only_days": empty_days} if empty_days else None
     try:
         async with asyncio.timeout(verification_timeout_seconds):
             for _, _, _, candidate in sorted(ranked, key=lambda item: item[:3])[:max_attempts]:
@@ -149,12 +168,18 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
                     ai_reason="Điểm thay thế phù hợp với lịch trình hiện tại.",
                 )
                 try:
-                    changed = PlanDraft.model_validate(data)
+                    changed = PlanDraft.model_validate(data, context=validation_ctx)
                 except ValidationError:
                     continue
-                report = await check_feasible(changed)
-                if report.feasible and report.verified:
-                    return AsyncReplanResult(changed, candidate, report)
+                with replacement_scope(day_number, stop_index):
+                    report = await check_feasible(changed)
+                scoped_check = getattr(report, "replacement_is_verified", None)
+                verified = (
+                    scoped_check(day_number, stop_index, field(affected_place, "ticket_price"), traffic=trigger == "traffic")
+                    if scoped_check is not None else trigger != "traffic" and report.feasible and report.verified
+                )
+                if verified:
+                    return AsyncReplanResult(changed, candidate, ReplacementEvidence(report))
     except (TimeoutError, httpx.RequestError):
         pass
     except HTTPException as exc:

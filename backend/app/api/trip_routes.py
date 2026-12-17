@@ -1,592 +1,3159 @@
 """TripWise planning, group trips, check-in, conflict resolution and finance APIs."""
 from __future__ import annotations
 
+import datetime as _dt
+import logging
+import math
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
-from sqlalchemy import or_
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.core.security import require_ai_rate_limit
-from app.modules.planning.json_schemas import (CreateTripRequest, GenerateTripRequest, PlanSubmission,
-    ReplanFeedbackRequest, FrontendFeedback, ManualEdit, InviteRequest, CheckinRequest,
-    ResolveConflictRequest, ExpenseRequest, EmptyApply)
-from app.database.connection import get_db
-from app.database.models import ActivityCheckin, Expense, Itinerary, Notification, Place, Trip, TripMember, User
 from app.database import queries as q
-from app.modules.planning.budget_planner import allocate_budget, split_equal, split_custom, calculate_balances, simplify_debts
-from app.modules.planning.feasibility_checker import check_plan_feasibility, propose_delayed_schedule, _minutes
+from app.database.connection import get_db
+from app.database.models import (
+    ActivityCheckin,
+    Expense,
+    Itinerary,
+    Notification,
+    Place,
+    Trip,
+    TripMember,
+    User,
+)
+from app.modules.planning.budget_planner import (
+    allocate_budget,
+    calculate_balances,
+    simplify_debts,
+    split_custom,
+    split_equal,
+)
+from app.modules.planning.feasibility_checker import (
+    FeasibilityReport,
+    _minutes,
+    check_plan_feasibility,
+    propose_delayed_schedule,
+)
+from app.modules.planning.json_schemas import (
+    BookingStatusUpdateRequest,
+    CheckinRequest,
+    CreateTripRequest,
+    EmptyApply,
+    ExpenseRequest,
+    FrontendFeedback,
+    GenerateTripRequest,
+    InviteRequest,
+    ManualEdit,
+    PlanSubmission,
+    ReplanFeedbackRequest,
+    ResolveConflictRequest,
+    TripLogisticsUpdateRequest,
+    TripScheduleUpdateRequest,
+)
+from app.modules.planning.logistics_service import (
+    LOGISTICS_META_KEY,
+    LOGISTICS_META_VERSION,
+    build_assistant_bookings_snapshot,
+    build_bookings_list,
+    build_logistics_fixed_events,
+    compute_logistics_completeness,
+    compute_logistics_transfer_checks,
+    compute_trip_budget_summary,
+    format_accommodation_public,
+    format_transport_public,
+    merge_checklist_items,
+    merge_schedule_fixed_events,
+    normalize_accommodations,
+    normalize_transport_legs,
+    read_logistics_meta,
+    recommend_accommodations,
+    update_single_booking_status,
+)
 from app.modules.planning.planning_service import generate_plan
-from app.modules.planning.prompts import DraftDay, PlanDraft, format_replan_notice
+from app.modules.planning.prompts import PlanDraft, format_replan_notice
 from app.modules.planning.replanning_engine import propose_replacement
-from app.modules.tool_usage.maps_service import calculate_haversine_meters, CHECKIN_RADIUS_METERS, get_route, estimate_route
+from app.modules.planning.schedule_constraints import (
+    SCHEDULE_META_KEY,
+    ResolvedSchedule,
+    check_schedule_change_conflicts,
+    resolve_schedule_from_meta,
+    resolve_trip_schedule,
+    schedule_context_for_ai,
+    validate_plan_against_schedule,
+)
+from app.modules.tool_usage.maps_service import (
+    CHECKIN_RADIUS_METERS,
+    calculate_haversine_meters,
+    estimate_route,
+    get_route,
+)
 from app.modules.tool_usage.weather_service import get_daily_forecast
-from app.utils.exporter import build_invite_links, generate_invite_qr, export_trip_pdf
+from app.utils.exporter import build_invite_links, export_trip_pdf, generate_invite_qr
 
-router=APIRouter()
-LOCAL_TZ=ZoneInfo("Asia/Ho_Chi_Minh")
-BUDGET_LABELS={"accommodation":"Lưu trú","transport":"Di chuyển","food":"Ăn uống","tickets":"Vé tham quan","activities":"Hoạt động / cà phê","contingency":"Dự phòng"}
-FE_BUDGET_KEYS={"activities":"shopping_cafe"}
+logger = logging.getLogger(__name__)
+router = APIRouter()
+LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+BUDGET_LABELS = {
+    "accommodation": "Lưu trú",
+    "transport": "Di chuyển",
+    "food": "Ăn uống",
+    "tickets": "Vé tham quan",
+    "activities": "Hoạt động / cà phê",
+    "contingency": "Dự phòng",
+}
+FE_BUDGET_KEYS = {"activities": "shopping_cafe"}
+ROUTING_PROVIDER_LABELS = {
+    "google_routes": "Google Routes",
+    "tomtom_routes": "TomTom Routing",
+}
 
 
-def _error(status_code:int,message:str,**extra):
-    raise HTTPException(status_code,detail={"message":message,**extra} if extra else message)
+@dataclass(frozen=True)
+class _PlaceSnapshot:
+    """Detached immutable Place copy safe to use outside database transactions."""
+
+    id: str
+    name: str
+    city: str | None
+    category: str | None
+    address: str | None
+    latitude: float | None
+    longitude: float | None
+    open_time: str | None
+    close_time: str | None
+    avg_duration_mins: int | None
+    ticket_price: float | None
+    is_indoor: bool | None
+    cultural_note: str | None
+    tags: tuple[str, ...]
+    image_url: str | None
+    cover_image_url: str | None
+    rating_score: float | None
+    verification_status: str | None
+
+    @classmethod
+    def from_orm(cls, place: Place) -> "_PlaceSnapshot":
+        return cls(
+            id=place.id,
+            name=place.name,
+            city=place.city,
+            category=place.category,
+            address=place.address,
+            latitude=float(place.latitude) if place.latitude is not None else None,
+            longitude=float(place.longitude) if place.longitude is not None else None,
+            open_time=place.open_time,
+            close_time=place.close_time,
+            avg_duration_mins=place.avg_duration_mins,
+            ticket_price=float(place.ticket_price) if place.ticket_price is not None else None,
+            is_indoor=place.is_indoor,
+            cultural_note=place.cultural_note,
+            tags=tuple(place.tags or ()),
+            image_url=place.image_url,
+            cover_image_url=place.cover_image_url,
+            rating_score=float(place.rating_score) if place.rating_score is not None else None,
+            verification_status=place.verification_status,
+        )
 
 
-def _get_trip(db:Session,trip_id:str,user:User,*,lock:bool=False,dates:bool=True)->Trip:
-    if not q.is_user_in_trip(db,user.id,trip_id): _error(404,"Không tìm thấy chuyến đi")
-    trip=q.lock_trip(db,trip_id) if lock else db.get(Trip,trip_id)
-    if trip is None: _error(404,"Không tìm thấy chuyến đi")
-    if dates and (trip.start_date is None or trip.end_date is None): _error(422,"Chuyến đi chưa có ngày hợp lệ")
+@dataclass(frozen=True)
+class _ItinerarySnapshot:
+    """Detached immutable Itinerary row snapshot for external API processing."""
+
+    id: str
+    place_id: str | None
+    day_number: int
+    order_index: int
+    start_time: str | None
+    end_time: str | None
+    status: str | None
+    ai_reason: str | None
+
+    @classmethod
+    def from_orm(cls, row: Itinerary) -> "_ItinerarySnapshot":
+        return cls(
+            id=row.id,
+            place_id=row.place_id,
+            day_number=row.day_number,
+            order_index=row.order_index,
+            start_time=row.start_time,
+            end_time=row.end_time,
+            status=row.status,
+            ai_reason=row.ai_reason,
+        )
+
+
+@dataclass(frozen=True)
+class _NoticeSnapshot:
+    """Detached immutable Notification snapshot for Smart Notice recovery checks."""
+
+    id: int
+    user_id: str
+    type: str
+    action_payload: dict[str, Any]
+
+    @classmethod
+    def from_orm(cls, notice: Notification) -> "_NoticeSnapshot":
+        return cls(
+            id=notice.id,
+            user_id=notice.user_id,
+            type=notice.type,
+            action_payload=dict(notice.action_payload or {}),
+        )
+
+
+def _error(status_code: int, message: str, **extra):
+    raise HTTPException(status_code, detail={"message": message, **extra} if extra else message)
+
+
+def _user_id(user: User | str) -> str:
+    return user if isinstance(user, str) else user.id
+
+
+def _get_trip(db: Session, trip_id: str, user: User | str, *, lock: bool = False, dates: bool = True) -> Trip:
+    uid = _user_id(user)
+    if not q.is_user_in_trip(db, uid, trip_id):
+        _error(404, "Không tìm thấy chuyến đi")
+    trip = q.lock_trip(db, trip_id) if lock else db.get(Trip, trip_id)
+    if trip is None:
+        _error(404, "Không tìm thấy chuyến đi")
+    if dates:
+        _trip_dates(trip)
     return trip
 
 
-def _owner(trip:Trip,user:User):
-    if trip.owner_id!=user.id: _error(403,"Chỉ chủ chuyến đi được thực hiện thao tác này")
+def _owner(trip: Trip, user: User | str):
+    if trip.owner_id != _user_id(user):
+        _error(403, "Chỉ chủ chuyến đi được thực hiện thao tác này")
 
 
-def _editable(trip:Trip):
-    if trip.status=="COMPLETED": _error(409,"Chuyến đi đã kết thúc")
+def _editable(trip: Trip):
+    if trip.status == "COMPLETED":
+        _error(409, "Chuyến đi đã kết thúc")
 
 
-def _as_date(value: date | datetime) -> date:
-    """Normalize PostgreSQL DATE and SQLite datetime values to a calendar date."""
-    return date(value.year, value.month, value.day)
+def _as_date(value: Any) -> date:
+    """Normalize PostgreSQL DATE, SQLite naive datetime, or aware datetime to a Vietnam calendar date."""
+    if isinstance(value, _dt.datetime):
+        if value.tzinfo is not None:
+            return value.astimezone(LOCAL_TZ).date()
+        return value.date()
+    if isinstance(value, _dt.date) and not isinstance(value, bool):
+        return value
+    raise ValueError("Ngày không hợp lệ")
 
 
-def _days_count(trip:Trip)->int:
-    count=(_as_date(trip.end_date)-_as_date(trip.start_date)).days+1
-    if not 1<=count<=30: _error(422,"Chuyến đi phải từ 1 đến 30 ngày")
+def _trip_dates(trip: Trip) -> tuple[date, date]:
+    if trip.start_date is None or trip.end_date is None:
+        _error(422, "Chuyến đi chưa có ngày hợp lệ")
+    try:
+        start = _as_date(trip.start_date)
+        end = _as_date(trip.end_date)
+    except ValueError:
+        _error(422, "Ngày của chuyến đi không hợp lệ")
+    return start, end
+
+
+def _days_count(trip: Trip) -> int:
+    start, end = _trip_dates(trip)
+    return _days_count_from_dates(start, end)
+
+
+def _days_count_from_dates(start: date, end: date) -> int:
+    count = (end - start).days + 1
+    if not 1 <= count <= 30:
+        _error(422, "Chuyến đi phải từ 1 đến 30 ngày")
     return count
 
 
-def _member_ids(db:Session,trip:Trip)->list[str]:
-    return [m["user_id"] for m in q.list_trip_members(db,trip)]
+def _member_ids(db: Session, trip: Trip) -> list[str]:
+    return [m["user_id"] for m in q.list_trip_members(db, trip)]
 
 
-def _meta(trip:Trip)->dict:
+def _meta(trip: Trip) -> dict:
     return dict(trip.budget_breakdown or {})
 
 
-def _party_size(db:Session,trip:Trip,requested:int=1)->int:
-    return max(1,len(_member_ids(db,trip)),int(_meta(trip).get("_party_size",1)),requested)
+def _revision(trip: Trip) -> int:
+    try:
+        return int(_meta(trip).get("_revision", 1))
+    except (TypeError, ValueError):
+        return 1
 
 
-def _store_meta(trip:Trip,**data):
+def _party_size(db: Session, trip: Trip, requested: int = 1) -> int:
+    return max(1, len(_member_ids(db, trip)), int(_meta(trip).get("_party_size", 1)), requested)
+
+
+def _store_meta(trip: Trip, **data):
     # JSON columns are reassigned, not mutated in place (SQLAlchemy change tracking).
-    trip.budget_breakdown={**_meta(trip),**data}
+    trip.budget_breakdown = {**_meta(trip), **data}
 
 
-def _city(city:str)->str:
+def _itinerary_fingerprint(rows: list[Itinerary]) -> tuple[tuple[Any, ...], ...]:
+    return tuple(
+        (r.id, r.place_id, r.day_number, r.order_index, r.start_time, r.end_time, r.status)
+        for r in rows
+    )
+
+
+def _city(city: str) -> str:
     # The catalog is seeded as Đà Lạt while FE sends Đà Lạt, Lâm Đồng.
-    return city.split(",",1)[0].strip()
+    return city.split(",", 1)[0].strip()
 
 
-def _iso(dt:datetime | None)->str | None:
-    if not dt:return None
-    return (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).isoformat()
+def _iso(dt: datetime | date | None) -> str | None:
+    if dt is None:
+        return None
+    if isinstance(dt, _dt.datetime):
+        return (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).isoformat()
+    if isinstance(dt, _dt.date) and not isinstance(dt, bool):
+        return dt.isoformat()
+    raise ValueError("Thời gian không hợp lệ")
 
 
-def _place_category(p:Place)->str:
-    label=(p.category or "").casefold()
-    for patterns,category in [(('hotel','homestay','lưu trú','khách sạn'),'accommodation'),(('cà phê','cafe','coffee','shopping','mua sắm'),'shopping_cafe'),(('food','ẩm thực','nhà hàng'),'food'),(('culture','văn hóa','kiến trúc'),'culture'),(('nature','thiên nhiên'),'nature')]:
-        if any(s in label for s in patterns): return category
+def _routing_provider_label(source: str | None) -> str:
+    return ROUTING_PROVIDER_LABELS.get(source or "", "Dịch vụ bản đồ")
+
+
+def _place_category(p: Place | _PlaceSnapshot) -> str:
+    label = (p.category or "").casefold()
+    for patterns, category in [
+        (("hotel", "homestay", "lưu trú", "khách sạn"), "accommodation"),
+        (("cà phê", "cafe", "coffee", "shopping", "mua sắm"), "shopping_cafe"),
+        (("food", "ẩm thực", "nhà hàng"), "food"),
+        (("culture", "văn hóa", "kiến trúc"), "culture"),
+        (("nature", "thiên nhiên"), "nature"),
+    ]:
+        if any(s in label for s in patterns):
+            return category
     return "tickets"
 
 
-def place_public(p:Place)->dict:
+def place_public(p: Place | _PlaceSnapshot) -> dict:
     """Frontend names plus raw catalog category; never fabricate GPS or cost."""
-    return {"place_id":p.id,"place_name":p.name,"category":_place_category(p),"source_category":p.category,
-        "address":p.address,"latitude":p.latitude,"longitude":p.longitude,
-        "estimated_cost":float(p.ticket_price) if p.ticket_price is not None else None,
-        "opening_hours":f"{p.open_time} - {p.close_time}" if p.open_time and p.close_time else None,
-        "rating":float(p.rating_score) if p.rating_score is not None else None,
-        "is_indoor":p.is_indoor,"cultural_note":p.cultural_note,"image_url":p.cover_image_url or p.image_url}
+    return {
+        "place_id": p.id,
+        "place_name": p.name,
+        "category": _place_category(p),
+        "source_category": p.category,
+        "address": p.address,
+        "latitude": p.latitude,
+        "longitude": p.longitude,
+        "estimated_cost": float(p.ticket_price) if p.ticket_price is not None else None,
+        "opening_hours": f"{p.open_time} - {p.close_time}" if p.open_time and p.close_time else None,
+        "rating": float(p.rating_score) if p.rating_score is not None else None,
+        "is_indoor": p.is_indoor,
+        "cultural_note": p.cultural_note,
+        "image_url": p.cover_image_url or p.image_url,
+    }
 
 
-def _all_places(db:Session,ids:set[str],city:str|None=None,verified:bool=False)->dict[str,Place]:
-    if not ids:return {}
-    query=db.query(Place).filter(Place.id.in_(ids))
-    if verified:query=query.filter(Place.verification_status=="verified")
-    if city:query=query.filter(Place.city.ilike(f"%{_city(city)}%"))
-    return {p.id:p for p in query.all()}
+def _all_places(db: Session, ids: set[str], city: str | None = None, verified: bool = False) -> dict[str, Place]:
+    if not ids:
+        return {}
+    query = db.query(Place).filter(Place.id.in_(ids))
+    if verified:
+        query = query.filter(Place.verification_status == "verified")
+    if city:
+        query = query.filter(Place.city.ilike(f"%{_city(city)}%"))
+    return {p.id: p for p in query.all()}
 
 
-def _get_verified_places(db:Session,place_ids:set[str],city:str)->dict[str,Place]:
-    return _all_places(db,place_ids,city,True)
+def _get_verified_places(db: Session, place_ids: set[str], city: str) -> dict[str, Place]:
+    return _all_places(db, place_ids, city, True)
 
 
-def _plan_days(plan:PlanDraft)->list[list[dict[str,Any]]]:
+def _plan_days(plan: PlanDraft) -> list[list[dict[str, Any]]]:
     return [[s.model_dump() for s in d.stops] for d in plan.days]
 
 
-def _stored_plan(rows:list[Itinerary])->PlanDraft:
-    days={}
+def _trip_schedule(trip: Trip) -> ResolvedSchedule | None:
+    if trip.start_date is None or trip.end_date is None:
+        return None
+    try:
+        start_d, end_d = _trip_dates(trip)
+    except HTTPException:
+        return None
+    try:
+        return resolve_schedule_from_meta(_meta(trip), start_date=start_d, end_date=end_d)
+    except ValueError as exc:
+        _error(422, str(exc))
+
+
+def _schedule_from_create_payload(
+    payload: CreateTripRequest,
+    start_d: date,
+    end_d: date,
+    *,
+    extra_fixed_events: list[dict[str, Any]] | None = None,
+) -> ResolvedSchedule:
+    fixed = [e.model_dump() for e in payload.fixed_events]
+    if extra_fixed_events:
+        fixed = merge_schedule_fixed_events(fixed, extra_fixed_events)
+    try:
+        return resolve_trip_schedule(
+            start_date=start_d,
+            end_date=end_d,
+            origin_city=payload.origin_city,
+            fixed_events=fixed,
+            transport_only_days=payload.transport_only_days,
+            client_activity_windows=payload.activity_windows,
+        )
+    except ValueError as exc:
+        _error(422, str(exc))
+
+
+def _logistics_from_create_payload(
+    db: Session,
+    payload: CreateTripRequest,
+    start_d: date,
+    end_d: date,
+    destination_city: str,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    if not payload.transportation and not payload.accommodations and payload.accommodation_required is None:
+        return None, []
+    place_ids = {a.place_id for a in payload.accommodations if a.place_id}
+    catalog_places = _get_verified_places(db, place_ids, destination_city) if place_ids else {}
+    try:
+        norm_t = normalize_transport_legs(
+            payload.transportation,
+            start_date=start_d,
+            end_date=end_d,
+            default_party_size=payload.num_people,
+        )
+        norm_a = normalize_accommodations(
+            payload.accommodations,
+            start_date=start_d,
+            end_date=end_d,
+            default_party_size=payload.num_people,
+            catalog_places=catalog_places,
+        )
+        logi_events = build_logistics_fixed_events(norm_t, norm_a, start_date=start_d, end_date=end_d)
+    except ValueError as exc:
+        _error(422, str(exc))
+    logistics_meta = {
+        "version": LOGISTICS_META_VERSION,
+        "transportation": norm_t,
+        "accommodations": norm_a,
+        "accommodation_required": payload.accommodation_required,
+    }
+    return logistics_meta, logi_events
+
+
+def _submission_to_plan(payload: PlanSubmission | ManualEdit, schedule: ResolvedSchedule | None) -> PlanDraft:
+    transport = schedule.transport_only_days if (schedule is not None and schedule.has_constraints) else None
+    try:
+        return payload.as_plan(transport_only_days=transport)
+    except ValueError as exc:
+        _error(422, f"Lịch trình không hợp lệ với cấu trúc ngày của chuyến đi: {exc}")
+
+
+def _all_transport_plan(schedule: ResolvedSchedule) -> PlanDraft:
+    return PlanDraft.model_validate(
+        {"days": [{"day_number": d, "stops": []} for d in range(1, schedule.days_count + 1)]},
+        context={"transport_only_days": set(schedule.transport_only_days)},
+    )
+
+
+def _stored_plan(
+    rows: list[Itinerary | _ItinerarySnapshot],
+    *,
+    days_count: int | None = None,
+    transport_only_days: tuple[int, ...] | list[int] | set[int] | None = None,
+    allow_all_transport: bool = False,
+) -> PlanDraft:
+    days: dict[int, list[dict[str, Any]]] = {}
     for row in rows:
-        days.setdefault(row.day_number,[]).append({"place_id":row.place_id,"start_time":row.start_time,"end_time":row.end_time,"ai_reason":row.ai_reason or "Điểm đến đã lưu."})
-    if not days:_error(409,"Chuyến đi chưa có lịch trình")
-    try:return PlanDraft.model_validate({"days":[{"day_number":n,"stops":s} for n,s in sorted(days.items())]})
-    except ValueError:_error(409,"Lịch trình đang lưu không hợp lệ")
+        days.setdefault(row.day_number, []).append({
+            "place_id": row.place_id,
+            "start_time": row.start_time,
+            "end_time": row.end_time,
+            "ai_reason": row.ai_reason or "Điểm đến đã lưu.",
+        })
+    transport_set = set(transport_only_days or ())
+    if transport_set and days_count is not None:
+        all_transport = transport_set == set(range(1, days_count + 1))
+        if not rows and not (allow_all_transport and all_transport):
+            _error(409, "Chuyến đi chưa có lịch trình")
+        payload_days = [
+            {"day_number": n, "stops": days.get(n, [])}
+            for n in range(1, days_count + 1)
+        ]
+        try:
+            return PlanDraft.model_validate(
+                {"days": payload_days},
+                context={"transport_only_days": transport_set},
+            )
+        except ValueError:
+            _error(409, "Lịch trình đang lưu không hợp lệ")
+    if not days:
+        _error(409, "Chuyến đi chưa có lịch trình")
+    try:
+        return PlanDraft.model_validate({"days": [{"day_number": n, "stops": s} for n, s in sorted(days.items())]})
+    except ValueError:
+        _error(409, "Lịch trình đang lưu không hợp lệ")
 
 
-async def _get_forecasts(start_date:date,end_date:date,places:list[Place])->list[dict[str,Any]]:
-    coords=[(float(p.latitude),float(p.longitude)) for p in places if p.latitude is not None and p.longitude is not None]
-    if not coords or (end_date-start_date).days<0:return []
-    end_date=min(end_date,start_date+timedelta(days=15))
-    try:return await get_daily_forecast(sum(x[0] for x in coords)/len(coords),sum(x[1] for x in coords)/len(coords),start_date,end_date)
-    except (HTTPException,ValueError):return []
+def _candidate_payload(p: Place | _PlaceSnapshot) -> dict[str, Any]:
+    d = place_public(p)
+    d.update({
+        "id": p.id,
+        "name": p.name,
+        "city": p.city,
+        "category": p.category,
+        "open_time": p.open_time,
+        "close_time": p.close_time,
+        "ticket_price": p.ticket_price,
+        "avg_duration_mins": p.avg_duration_mins,
+        "tags": list(p.tags or ()),
+        "rating_score": float(p.rating_score) if p.rating_score is not None else None,
+        "verification_status": p.verification_status,
+    })
+    return d
 
 
-async def _check_plan(db:Session,trip:Trip,plan:PlanDraft,party_size:int,*,forecasts=None,incident=False):
-    if len(plan.days)!=_days_count(trip):_error(422,"Số ngày lịch trình không khớp chuyến đi")
-    ids={s.place_id for d in plan.days for s in d.stops}
-    places=_get_verified_places(db,ids,trip.destination_city or "")
-    if forecasts is None:forecasts=await _get_forecasts(_as_date(trip.start_date),_as_date(trip.end_date),list(places.values()))
-    report=await check_plan_feasibility(_plan_days(plan),places,start_date=_as_date(trip.start_date),total_budget=float(trip.total_budget or 0),party_size=party_size,forecasts=forecasts,hard_constraints={"weather_conflicts_are_warnings":incident})
-    return report,places
+def _format_day_weather(forecast: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Format fetched weather data without fabricating missing temperatures or rain probabilities."""
+    if not forecast or not isinstance(forecast, dict):
+        return None
+    if not forecast.get("available"):
+        return {
+            "date": forecast.get("date"),
+            "available": False,
+            "rain_probability_percent": None,
+            "reason": forecast.get("reason"),
+        }
+    return {
+        "date": forecast.get("date"),
+        "available": True,
+        "rain_probability_percent": forecast.get("rain_probability_percent"),
+        "min_temperature_c": forecast.get("min_temperature_c"),
+        "max_temperature_c": forecast.get("max_temperature_c"),
+        "temp_min_c": forecast.get("min_temperature_c"),
+        "temp_max_c": forecast.get("max_temperature_c"),
+        "summary": forecast.get("summary"),
+        "condition": forecast.get("summary"),
+    }
 
 
-def _require_feasible(report):
-    if not report.feasible:_error(409,"Lịch trình không khả thi",issues=report.issues)
+def _make_route_provider(route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None):
+    async def _provider(origin: tuple[float, float], destination: tuple[float, float], mode: str = "driving") -> dict[str, Any]:
+        cache_key = (origin, destination, mode)
+        if route_cache is not None and cache_key in route_cache:
+            return route_cache[cache_key]
+        leg = await get_route(origin, destination, mode)
+        if route_cache is not None:
+            route_cache[cache_key] = leg
+        return leg
+
+    return _provider
 
 
-def _warnings(report)->list[dict]:
-    if report is None:return []
-    return [{"warning_id":f"w{i}","type":"FEASIBILITY","severity":severity,"title":"Kiểm tra lịch trình","message":message,"suggestion":"Kiểm tra lại dữ liệu và điều chỉnh nếu cần."} for i,(severity,message) in enumerate([*(('HIGH',x) for x in report.issues),*(('MEDIUM',x) for x in report.warnings)])]
+async def _get_forecasts(
+    start_date: date,
+    end_date: date,
+    places: list[Any],
+    *,
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
+    try:
+        start = _as_date(start_date)
+        end = _as_date(end_date)
+    except ValueError:
+        return []
+    if (end - start).days < 0:
+        return []
 
+    coords: list[tuple[float, float]] = []
+    for p in places:
+        if p.latitude is None or p.longitude is None:
+            continue
+        try:
+            lat, lng = float(p.latitude), float(p.longitude)
+            if math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180:
+                coords.append((lat, lng))
+        except (TypeError, ValueError):
+            continue
+    if not coords:
+        return []
 
-def _trip_summary(db:Session,trip:Trip,rows:list[Itinerary]|None=None)->dict:
-    rows=q.list_itinerary_rows(db,trip.id) if rows is None else rows
-    return {"trip_id":trip.id,"id":trip.id,"status":trip.status,"title":trip.title,"destination":trip.destination_city,
-        "start_date":_as_date(trip.start_date).isoformat() if trip.start_date else None,"end_date":_as_date(trip.end_date).isoformat() if trip.end_date else None,
-        "num_people":_party_size(db,trip),"member_count":len(_member_ids(db,trip)),"days_count":(_as_date(trip.end_date)-_as_date(trip.start_date)).days+1 if trip.start_date and trip.end_date else 0,
-        "total_budget":float(trip.total_budget or 0),"total_estimated":sum(float(r.estimated_cost or 0) for r in rows),
-        "match_score":None,"cover_image_url":None,"applied_at":_meta(trip).get("_applied_at"),"revision":int(_meta(trip).get("_revision",1))}
+    avg_lat = sum(x[0] for x in coords) / len(coords)
+    avg_lng = sum(x[1] for x in coords) / len(coords)
+    cache_key = (round(avg_lat, 4), round(avg_lng, 4), start, end)
+    if forecast_cache is not None and cache_key in forecast_cache:
+        return forecast_cache[cache_key]
 
+    provider_end = min(end, start + timedelta(days=15))
+    try:
+        fetched = await get_daily_forecast(avg_lat, avg_lng, start, provider_end)
+    except (HTTPException, ValueError):
+        fetched = [
+            {
+                "date": (start + timedelta(days=i)).isoformat(),
+                "available": False,
+                "rain_probability_percent": None,
+                "reason": "OpenWeather hiện không khả dụng",
+            }
+            for i in range((provider_end - start).days + 1)
+        ]
 
-def _trip_detail(db:Session,trip:Trip,rows:list[Itinerary]|None=None,report=None)->dict:
-    rows=q.list_itinerary_rows(db,trip.id) if rows is None else rows
-    places=_all_places(db,{r.place_id for r in rows if r.place_id})
-    result=_trip_summary(db,trip,rows); members=_member_ids(db,trip)
-    counts={}
-    if rows:
-        from sqlalchemy import func
-        counts=dict(db.query(ActivityCheckin.itinerary_id,func.count(ActivityCheckin.id)).filter(ActivityCheckin.itinerary_id.in_([r.id for r in rows]),ActivityCheckin.user_id.in_(members)).group_by(ActivityCheckin.itinerary_id).all())
-    grouped={}; category_est={k:0.0 for k in BUDGET_LABELS}
-    for row in rows:
-        p=places.get(row.place_id); public=place_public(p) if p else {"place_id":row.place_id,"place_name":"Địa điểm không còn trong danh mục","category":"tickets"}
-        try:duration=_minutes(row.end_time)-_minutes(row.start_time)
-        except ValueError:duration=None
-        public.update({"item_id":row.id,"start_time":row.start_time,"end_time":row.end_time,"status":row.status,"duration_minutes":duration,"travel_time_minutes":row.travel_time_mins,"distance_km":row.distance_km,"ai_reason":row.ai_reason,
-            "estimated_cost":float(row.estimated_cost or 0) if p and p.ticket_price is not None else None,
-            "checked_in_count":counts.get(row.id,0),"total_members":len(members)})
-        grouped.setdefault(row.day_number,[]).append(public)
-        category=public.get("category"); key={"shopping_cafe":"activities","culture":"tickets","nature":"tickets"}.get(category,category)
-        if key in category_est and public["estimated_cost"] is not None:category_est[key]+=public["estimated_cost"]
-    days=[{"day_number":n,"date":(_as_date(trip.start_date)+timedelta(days=n-1)).isoformat() if trip.start_date else None,"theme":f"Ngày {n}","weather_forecast":None,"items":items} for n,items in sorted(grouped.items())]
-    total=float(trip.total_budget or 0); estimate=result["total_estimated"]; alloc=allocate_budget(trip.total_budget or 0)
-    result.update({"days":days,"members":q.list_trip_members(db,trip),"budget_summary":{"currency":"VND","total_budget":total,"total_estimated":estimate,"remaining_budget":total-estimate,"per_person_estimated":estimate/result["num_people"],"estimate_scope":"known_ticket_costs_only","categories":[{"key":FE_BUDGET_KEYS.get(k,k),"label":BUDGET_LABELS[k],"allocated":float(v),"estimated":category_est[k],"percentage":round(float(v)/total*100,2) if total else 0} for k,v in alloc.items()]},
-        "checklist":[i if isinstance(i,dict) else {"checklist_id":f"chk_{j+1}","label":str(i),"category":"Chuẩn bị","checked":False} for j,i in enumerate(trip.checklist_items or [])],
-        "travel_style":_meta(trip).get("_travel_style",[]),"preferences":_meta(trip).get("_preferences",[]),"notes":_meta(trip).get("_notes",""),
-        "feasibility_warnings":_warnings(report) if report is not None else _meta(trip).get("_warnings",[]),"rejection_reason_chips":["Quá đông đúc","Không gian chưa chill","Chi phí cao","Di chuyển hơi dày","Muốn thêm điểm văn hóa địa phương"]})
+    result = list(fetched)
+    if end > provider_end:
+        extra_day = provider_end + timedelta(days=1)
+        while extra_day <= end:
+            result.append({
+                "date": extra_day.isoformat(),
+                "available": False,
+                "rain_probability_percent": None,
+                "reason": "Ngày này nằm ngoài khoảng dự báo của nhà cung cấp",
+            })
+            extra_day += timedelta(days=1)
+
+    if forecast_cache is not None:
+        forecast_cache[cache_key] = result
     return result
 
 
-async def _route_between(a:Place|None,b:Place|None)->dict:
-    if a is None or b is None:return {"distance_km":0.0,"duration_mins":0,"verified":False}
+async def _check_plan_snapshot(
+    plan: PlanDraft,
+    places: dict[str, Any],
+    *,
+    start_date: date,
+    end_date: date,
+    total_budget: float,
+    party_size: int,
+    forecasts: list[dict[str, Any]] | None = None,
+    incident: bool = False,
+    schedule: ResolvedSchedule | None = None,
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] | None = None,
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
+):
+    if len(plan.days) != _days_count_from_dates(start_date, end_date):
+        _error(422, "Số ngày lịch trình không khớp chuyến đi")
+    plan_days = _plan_days(plan)
+    if schedule is not None and schedule.is_all_transport_only:
+        schedule_issues = validate_plan_against_schedule(plan_days, schedule)
+        if schedule_issues:
+            return FeasibilityReport(False, False, schedule_issues, [], 0.0, 0.0, 0), []
+        return FeasibilityReport(
+            True,
+            True,
+            [],
+            ["Toàn bộ chuyến đi là lịch di chuyển cố định; chưa có khung giờ trống cho hoạt động tham quan."],
+            0.0,
+            0.0,
+            0,
+        ), []
+    if forecasts is None:
+        forecasts = await _get_forecasts(start_date, end_date, list(places.values()), forecast_cache=forecast_cache)
+    hard_constraints: dict[str, Any] = {"weather_conflicts_are_warnings": incident}
+    if schedule is not None and schedule.has_constraints:
+        hard_constraints["activity_windows"] = schedule.flat_activity_windows()
+    report = await check_plan_feasibility(
+        plan_days,
+        places,
+        start_date=start_date,
+        total_budget=total_budget,
+        party_size=party_size,
+        forecasts=forecasts,
+        route_provider=_make_route_provider(route_cache),
+        hard_constraints=hard_constraints,
+    )
+    if schedule is not None and schedule.has_constraints:
+        schedule_issues = validate_plan_against_schedule(plan_days, schedule)
+        if schedule_issues:
+            report.issues = list(dict.fromkeys([*report.issues, *schedule_issues]))
+            report.feasible = False
+    return report, forecasts
+
+
+async def _check_plan(
+    db: Session,
+    trip: Trip,
+    plan: PlanDraft,
+    party_size: int,
+    *,
+    forecasts=None,
+    incident: bool = False,
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] | None = None,
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
+):
+    start_d, end_d = _trip_dates(trip)
+    if len(plan.days) != _days_count_from_dates(start_d, end_d):
+        _error(422, "Số ngày lịch trình không khớp chuyến đi")
+    ids = {s.place_id for d in plan.days for s in d.stops}
+    places = _get_verified_places(db, ids, trip.destination_city or "")
+    report, _ = await _check_plan_snapshot(
+        plan,
+        places,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=float(trip.total_budget or 0),
+        party_size=party_size,
+        forecasts=forecasts,
+        incident=incident,
+        forecast_cache=forecast_cache,
+        route_cache=route_cache,
+    )
+    return report, places
+
+
+def _require_feasible(report):
+    if not report.feasible:
+        _error(409, "Lịch trình không khả thi", issues=report.issues)
+
+
+def _warnings(report) -> list[dict]:
+    if report is None:
+        return []
+    return [
+        {
+            "warning_id": f"w{i}",
+            "type": "FEASIBILITY",
+            "severity": severity,
+            "title": "Kiểm tra lịch trình",
+            "message": message,
+            "suggestion": "Kiểm tra lại dữ liệu và điều chỉnh nếu cần.",
+        }
+        for i, (severity, message) in enumerate([*(("HIGH", x) for x in report.issues), *(("MEDIUM", x) for x in report.warnings)])
+    ]
+
+
+def _build_checklist(
+    start_date: date,
+    days_count: int,
+    forecasts: list[dict[str, Any]],
+    places: list[Any],
+    destination_city: str | None,
+    *,
+    schedule: ResolvedSchedule | None = None,
+) -> list[str]:
+    from app.modules.planning.checklist_generator import DayForecast, generate_checklist
+
+    if schedule is not None and schedule.has_constraints:
+        active_dates = [start_date + timedelta(days=d - 1) for d in schedule.active_days]
+        active_iso = {d.isoformat() for d in active_dates}
+        scoped_forecasts = [f for f in forecasts if isinstance(f, dict) and f.get("date") in active_iso]
+    else:
+        active_dates = [start_date + timedelta(days=i) for i in range(days_count)]
+        scoped_forecasts = forecasts
+
+    validated_forecasts = [
+        DayForecast.model_validate({k: v for k, v in f.items() if k in DayForecast.model_fields})
+        for f in scoped_forecasts
+        if isinstance(f, dict) and f.get("date")
+    ]
+    return generate_checklist(
+        active_dates,
+        validated_forecasts,
+        places,
+        destination_city=destination_city,
+    )
+
+
+def _trip_summary(db: Session, trip: Trip, rows: list[Itinerary] | None = None) -> dict:
+    rows = q.list_itinerary_rows(db, trip.id) if rows is None else rows
+    start_d = None
+    end_d = None
+    if trip.start_date is not None:
+        try:
+            start_d = _as_date(trip.start_date)
+        except ValueError:
+            _error(422, "Ngày bắt đầu của chuyến đi không hợp lệ")
+    if trip.end_date is not None:
+        try:
+            end_d = _as_date(trip.end_date)
+        except ValueError:
+            _error(422, "Ngày kết thúc của chuyến đi không hợp lệ")
+    days_count = (end_d - start_d).days + 1 if (start_d and end_d and end_d >= start_d) else 0
+    return {
+        "trip_id": trip.id,
+        "id": trip.id,
+        "status": trip.status,
+        "title": trip.title,
+        "destination": trip.destination_city,
+        "start_date": start_d.isoformat() if start_d else None,
+        "end_date": end_d.isoformat() if end_d else None,
+        "num_people": _party_size(db, trip),
+        "member_count": len(_member_ids(db, trip)),
+        "days_count": days_count,
+        "total_budget": float(trip.total_budget or 0),
+        "total_estimated": sum(float(r.estimated_cost) for r in rows if r.estimated_cost is not None),
+        "match_score": None,
+        "cover_image_url": None,
+        "applied_at": _meta(trip).get("_applied_at"),
+        "revision": _revision(trip),
+    }
+
+
+def _trip_detail(
+    db: Session,
+    trip: Trip,
+    rows: list[Itinerary] | None = None,
+    report=None,
+    *,
+    forecasts: list[dict[str, Any]] | None = None,
+) -> dict:
+    rows = q.list_itinerary_rows(db, trip.id) if rows is None else rows
+    places = _all_places(db, {r.place_id for r in rows if r.place_id})
+    result = _trip_summary(db, trip, rows)
+    members = _member_ids(db, trip)
+    counts: dict[str, int] = {}
+    if rows:
+        counts = dict(
+            db.query(ActivityCheckin.itinerary_id, func.count(ActivityCheckin.id))
+            .filter(ActivityCheckin.itinerary_id.in_([r.id for r in rows]), ActivityCheckin.user_id.in_(members))
+            .group_by(ActivityCheckin.itinerary_id)
+            .all()
+        )
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    category_est = {k: 0.0 for k in BUDGET_LABELS}
+    known_total = 0.0
+    unknown_cost_items_count = 0
+    for row in rows:
+        p = places.get(row.place_id)
+        public = place_public(p) if p else {"place_id": row.place_id, "place_name": "Địa điểm không còn trong danh mục", "category": "tickets"}
+        try:
+            duration = _minutes(row.end_time) - _minutes(row.start_time)
+        except ValueError:
+            duration = None
+        if p is not None and p.ticket_price is not None:
+            item_cost: float | None = float(row.estimated_cost) if row.estimated_cost is not None else float(p.ticket_price) * result["num_people"]
+            known_total += item_cost
+        else:
+            item_cost = None
+            unknown_cost_items_count += 1
+        public.update({
+            "item_id": row.id,
+            "start_time": row.start_time,
+            "end_time": row.end_time,
+            "status": row.status,
+            "duration_minutes": duration,
+            "travel_time_minutes": row.travel_time_mins,
+            "distance_km": row.distance_km,
+            "ai_reason": row.ai_reason,
+            "estimated_cost": item_cost,
+            "checked_in_count": counts.get(row.id, 0),
+            "total_members": len(members),
+        })
+        grouped.setdefault(row.day_number, []).append(public)
+        category = public.get("category")
+        key = {"shopping_cafe": "activities", "culture": "tickets", "nature": "tickets"}.get(category, category)
+        if key in category_est and item_cost is not None:
+            category_est[key] += item_cost
+
+    forecast_by_date = {
+        f["date"]: _format_day_weather(f)
+        for f in (forecasts or [])
+        if isinstance(f, dict) and f.get("date")
+    }
+    start_d = _as_date(trip.start_date) if trip.start_date is not None else None
+    end_d = _as_date(trip.end_date) if trip.end_date is not None else None
+    schedule = _trip_schedule(trip)
+    days_count = (end_d - start_d).days + 1 if (start_d and end_d and end_d >= start_d) else 0
+    if rows or (schedule is not None and schedule.has_constraints):
+        day_numbers = sorted(set(range(1, days_count + 1)) | set(grouped.keys())) if days_count > 0 else sorted(grouped.keys())
+    else:
+        day_numbers = sorted(grouped.keys())
+
+    days = []
+    for n in day_numbers:
+        items = grouped.get(n, [])
+        day_iso = (start_d + timedelta(days=n - 1)).isoformat() if start_d else None
+        day_type = schedule.day_type(n) if schedule is not None else "SIGHTSEEING"
+        day_fixed = schedule.day_fixed_events(n) if schedule is not None else []
+        day_windows = schedule.day_activity_windows(n) if (schedule is not None and schedule.has_constraints) else []
+        day_weather = None if day_type == "TRANSPORT_ONLY" else (forecast_by_date.get(day_iso) if day_iso else None)
+        days.append({
+            "day_number": n,
+            "date": day_iso,
+            "theme": f"Ngày {n}",
+            "day_type": day_type,
+            "fixed_events": day_fixed,
+            "activity_windows": day_windows,
+            "weather_forecast": day_weather,
+            "items": items,
+        })
+
+    logistics = read_logistics_meta(_meta(trip))
+    actual_expenses_raw = db.query(func.sum(Expense.amount)).filter(Expense.trip_id == trip.id).scalar()
+    actual_expenses_total = Decimal(str(actual_expenses_raw)) if actual_expenses_raw is not None else Decimal(0)
+    budget_summary = compute_trip_budget_summary(
+        total_budget=trip.total_budget or 0,
+        party_size=result["num_people"],
+        itinerary_rows=rows,
+        places_by_id=places,
+        logistics=logistics,
+        actual_expenses_total=actual_expenses_total,
+    )
+    result["total_estimated"] = budget_summary["known_estimated_total"]
+    scheduling_status = (
+        "TRANSPORT_ONLY_TRIP"
+        if (schedule is not None and schedule.is_all_transport_only)
+        else ("SCHEDULED" if rows else "DRAFT_EMPTY")
+    )
+    bookings_list = build_bookings_list(logistics)
+    assistant_bookings = build_assistant_bookings_snapshot(logistics)
+    logistics_public = {
+        "origin_city": schedule.origin_city if schedule is not None else None,
+        "accommodation_required": logistics.get("accommodation_required"),
+        "transportation": [format_transport_public(leg) for leg in logistics.get("transportation", [])],
+        "accommodations": [format_accommodation_public(stay) for stay in logistics.get("accommodations", [])],
+        "bookings": bookings_list,
+        "completeness": compute_logistics_completeness(schedule, logistics),
+    }
+    result.update({
+        "origin_city": schedule.origin_city if schedule is not None else None,
+        "transport_only_days": list(schedule.transport_only_days) if schedule is not None else [],
+        "fixed_events": schedule.serialized_fixed_events() if schedule is not None else [],
+        "activity_windows": schedule.flat_activity_windows() if schedule is not None else None,
+        "scheduling_status": scheduling_status,
+        "logistics": logistics_public,
+        "bookings": bookings_list,
+        "assistant_bookings_snapshot": assistant_bookings,
+        "days": days,
+        "members": q.list_trip_members(db, trip),
+        "budget_summary": budget_summary,
+        "checklist": [
+            i if isinstance(i, dict) else {"checklist_id": f"chk_{j + 1}", "label": str(i), "category": "Chuẩn bị", "checked": False}
+            for j, i in enumerate(trip.checklist_items or [])
+        ],
+        "travel_style": _meta(trip).get("_travel_style", []),
+        "preferences": _meta(trip).get("_preferences", []),
+        "notes": _meta(trip).get("_notes", ""),
+        "feasibility_warnings": _warnings(report) if report is not None else _meta(trip).get("_warnings", []),
+        "rejection_reason_chips": [
+            "Quá đông đúc",
+            "Không gian chưa chill",
+            "Chi phí cao",
+            "Di chuyển hơi dày",
+            "Muốn thêm điểm văn hóa địa phương",
+        ],
+    })
+    return result
+
+
+async def _route_between(
+    a: Any | None,
+    b: Any | None,
+    *,
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if a is None or b is None:
+        return {
+            "distance_km": 0.0,
+            "duration_mins": 0,
+            "source": "same_coordinates",
+            "verified": False,
+            "traffic_status": "UNKNOWN",
+            "traffic_delay_mins": None,
+        }
     try:
-        origin=(float(a.latitude),float(a.longitude)); dest=(float(b.latitude),float(b.longitude))
-        try:return await get_route(origin,dest,"driving")
-        except HTTPException:return estimate_route(origin,dest)
-    except (TypeError,ValueError):return {"distance_km":0.0,"duration_mins":0,"verified":False}
+        origin = (float(a.latitude), float(a.longitude))
+        dest = (float(b.latitude), float(b.longitude))
+    except (TypeError, ValueError):
+        return {
+            "distance_km": 0.0,
+            "duration_mins": 0,
+            "source": "unavailable",
+            "verified": False,
+            "traffic_status": "UNKNOWN",
+            "traffic_delay_mins": None,
+        }
+    cache_key = (origin, dest, "driving")
+    if route_cache is not None and cache_key in route_cache:
+        return route_cache[cache_key]
+    try:
+        leg = await get_route(origin, dest, "driving")
+    except HTTPException:
+        leg = estimate_route(origin, dest)
+    except ValueError:
+        return {
+            "distance_km": 0.0,
+            "duration_mins": 0,
+            "source": "unavailable",
+            "verified": False,
+            "traffic_status": "UNKNOWN",
+            "traffic_delay_mins": None,
+        }
+    if route_cache is not None:
+        route_cache[cache_key] = leg
+    return leg
 
 
-async def _write_plan(db:Session,trip:Trip,plan:PlanDraft,places:dict[str,Place],party_size:int,*,existing_ids:dict[tuple[int,int],str]|None=None):
-    """Save rows; protect checked-in/visited stops and IDs referenced by expenses."""
-    rows=q.list_itinerary_rows(db,trip.id); byid={r.id:r for r in rows}; used=set()
-    protected={id for (id,) in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_(byid)).distinct().all()}
-    protected|={id for (id,) in db.query(Expense.itinerary_id).filter(Expense.trip_id==trip.id,Expense.itinerary_id.isnot(None)).all()}
-    protected|={r.id for r in rows if r.status not in (None,"PENDING")}
-    result=[]
+async def _compute_plan_legs(
+    plan: PlanDraft,
+    places: dict[str, Any],
+    *,
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
+) -> dict[tuple[int, int], dict[str, Any]]:
+    """Precompute route legs outside database transactions."""
+    legs: dict[tuple[int, int], dict[str, Any]] = {}
     for day in plan.days:
-        previous=None
-        for index,stop in enumerate(day.stops):
-            p=places.get(stop.place_id)
-            if not p:_error(422,"Địa điểm chưa được xác minh")
-            row=byid.get((existing_ids or {}).get((day.day_number,index)))
+        previous = None
+        for index, stop in enumerate(day.stops):
+            p = places.get(stop.place_id)
+            if p is None:
+                _error(422, "Địa điểm chưa được xác minh")
+            legs[(day.day_number, index)] = await _route_between(previous, p, route_cache=route_cache)
+            previous = p
+    return legs
+
+
+def _write_plan_sync(
+    db: Session,
+    trip: Trip,
+    plan: PlanDraft,
+    places: dict[str, Place],
+    party_size: int,
+    *,
+    legs: dict[tuple[int, int], dict[str, Any]],
+    existing_ids: dict[tuple[int, int], str] | None = None,
+) -> list[Itinerary]:
+    """Save itinerary rows synchronously inside a short write transaction; protect checked-in/expense stops."""
+    rows = q.list_itinerary_rows(db, trip.id)
+    byid = {r.id: r for r in rows}
+    used: set[str] = set()
+    protected = {id for (id,) in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_(byid)).distinct().all()} if byid else set()
+    protected |= {id for (id,) in db.query(Expense.itinerary_id).filter(Expense.trip_id == trip.id, Expense.itinerary_id.isnot(None)).all()}
+    protected |= {r.id for r in rows if r.status not in (None, "PENDING")}
+    result: list[Itinerary] = []
+    for day in plan.days:
+        for index, stop in enumerate(day.stops):
+            p = places.get(stop.place_id)
+            if not p:
+                _error(422, "Địa điểm chưa được xác minh")
+            row = byid.get((existing_ids or {}).get((day.day_number, index)))
             if row is not None:
-                if row.id in used:_error(422,"Trùng item_id")
-                if row.id in protected and (row.place_id,row.day_number,row.order_index,row.start_time,row.end_time)!=(p.id,day.day_number,index,stop.start_time,stop.end_time):_error(409,"Không thể sửa điểm đã check-in hoặc có chi phí đã ghi nhận")
+                if row.id in used:
+                    _error(422, "Trùng item_id")
+                if row.id in protected and (
+                    row.place_id,
+                    row.day_number,
+                    row.order_index,
+                    row.start_time,
+                    row.end_time,
+                ) != (p.id, day.day_number, index, stop.start_time, stop.end_time):
+                    _error(409, "Không thể sửa điểm đã check-in hoặc có chi phí đã ghi nhận")
                 used.add(row.id)
-            else:row=Itinerary(trip_id=trip.id,status="PENDING"); db.add(row)
-            leg=await _route_between(previous,p)
-            row.place_id=p.id;row.day_number=day.day_number;row.order_index=index;row.start_time=stop.start_time;row.end_time=stop.end_time;row.ai_reason=stop.ai_reason
-            row.travel_time_mins=leg["duration_mins"];row.distance_km=leg["distance_km"];row.estimated_cost=float(p.ticket_price or 0)*party_size
-            previous=p;result.append(row)
-    if protected-used:_error(409,"Không thể xóa điểm đã check-in hoặc gắn chi phí")
+            else:
+                row = Itinerary(trip_id=trip.id, status="PENDING")
+                db.add(row)
+            leg = legs.get((day.day_number, index), {"distance_km": 0.0, "duration_mins": 0})
+            row.place_id = p.id
+            row.day_number = day.day_number
+            row.order_index = index
+            row.start_time = stop.start_time
+            row.end_time = stop.end_time
+            row.ai_reason = stop.ai_reason
+            row.travel_time_mins = leg["duration_mins"]
+            row.distance_km = leg["distance_km"]
+            row.estimated_cost = float(p.ticket_price) * party_size if p.ticket_price is not None else None
+            result.append(row)
+    if protected - used:
+        _error(409, "Không thể xóa điểm đã check-in hoặc gắn chi phí")
     for old in rows:
-        if old.id not in used:db.delete(old)
+        if old.id not in used:
+            db.delete(old)
     db.flush()
     return result
 
 
-async def _generate(db:Session,trip:Trip,notes:str,party_size:int,*,required_ids:set[str]|None=None,excluded_ids:set[str]|None=None):
-    places=db.query(Place).filter(Place.verification_status=="verified",Place.city.ilike(f"%{_city(trip.destination_city or '')}%")).order_by(Place.rating_score.desc().nullslast(),Place.id).limit(100).all()
-    # Include already selected required locations even if their rating is lower.
-    known={p.id:p for p in places}; known.update(_get_verified_places(db,required_ids or set(),trip.destination_city or ""))
-    if not known:_error(422,"Không có địa điểm đã xác minh cho điểm đến")
-    if (required_ids or set())-known.keys():_error(422,"Điểm bắt buộc không còn hợp lệ")
-    candidates=[]
-    for p in known.values():
-        d=place_public(p);d.update({"id":p.id,"name":p.name,"city":p.city,"category":p.category,"open_time":p.open_time,"close_time":p.close_time,"ticket_price":p.ticket_price,"avg_duration_mins":p.avg_duration_mins,"tags":p.tags or [],"rating_score":float(p.rating_score) if p.rating_score is not None else None});candidates.append(d)
-    response=await generate_plan({"destination_city":trip.destination_city,"start_date":_as_date(trip.start_date).isoformat(),"end_date":_as_date(trip.end_date).isoformat(),"number_of_days":_days_count(trip),"party_size":party_size,"total_budget_vnd":float(trip.total_budget or 0),"budget_breakdown_vnd":{k:float(v) for k,v in allocate_budget(trip.total_budget or 0).items()},"user_notes":notes,"places":candidates},allowed_place_ids=set(known),expected_days=_days_count(trip),required_place_ids=required_ids,excluded_place_ids=excluded_ids)
-    if response.status=="no_plan":_error(422,response.failure.reason)
+async def _write_plan(
+    db: Session,
+    trip: Trip,
+    plan: PlanDraft,
+    places: dict[str, Place],
+    party_size: int,
+    *,
+    existing_ids: dict[tuple[int, int], str] | None = None,
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
+):
+    """Compatibility wrapper for direct callers: precompute legs then persist."""
+    legs = await _compute_plan_legs(plan, places, route_cache=route_cache)
+    return _write_plan_sync(db, trip, plan, places, party_size, legs=legs, existing_ids=existing_ids)
+
+
+def _load_generation_candidates(
+    db: Session,
+    destination_city: str,
+    *,
+    required_ids: set[str] | None = None,
+) -> dict[str, _PlaceSnapshot]:
+    places = (
+        db.query(Place)
+        .filter(Place.verification_status == "verified", Place.city.ilike(f"%{_city(destination_city)}%"))
+        .order_by(Place.rating_score.desc().nullslast(), Place.id)
+        .limit(100)
+        .all()
+    )
+    known = {p.id: _PlaceSnapshot.from_orm(p) for p in places}
+    if required_ids:
+        for pid, p in _get_verified_places(db, required_ids, destination_city).items():
+            known[pid] = _PlaceSnapshot.from_orm(p)
+    if not known:
+        _error(422, "Không có địa điểm đã xác minh cho điểm đến")
+    if (required_ids or set()) - known.keys():
+        _error(422, "Điểm bắt buộc không còn hợp lệ")
+    return known
+
+
+async def _generate_from_snapshot(
+    *,
+    destination_city: str,
+    start_date: date,
+    end_date: date,
+    total_budget: float,
+    party_size: int,
+    notes: str,
+    known_places: dict[str, _PlaceSnapshot],
+    required_ids: set[str] | None = None,
+    excluded_ids: set[str] | None = None,
+    schedule: ResolvedSchedule | None = None,
+) -> PlanDraft:
+    days_count = _days_count_from_dates(start_date, end_date)
+    if schedule is not None and schedule.is_all_transport_only:
+        if required_ids:
+            _error(422, "Chuyến đi chỉ có lịch di chuyển cố định nên không thể xếp địa điểm bắt buộc.")
+        return _all_transport_plan(schedule)
+    candidates = [_candidate_payload(p) for p in known_places.values()]
+    context: dict[str, Any] = {
+        "destination_city": destination_city,
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "number_of_days": days_count,
+        "party_size": party_size,
+        "total_budget_vnd": float(total_budget),
+        "budget_breakdown_vnd": {k: float(v) for k, v in allocate_budget(total_budget).items()},
+        "user_notes": notes,
+        "places": candidates,
+    }
+    if schedule is not None and schedule.has_constraints:
+        context.update(schedule_context_for_ai(schedule))
+    elif schedule is not None and schedule.origin_city is not None:
+        context["origin_city"] = schedule.origin_city
+    try:
+        response = await generate_plan(
+            context,
+            allowed_place_ids=set(known_places),
+            expected_days=days_count,
+            required_place_ids=required_ids,
+            excluded_place_ids=excluded_ids,
+        )
+    except HTTPException as exc:
+        ai_messages = {
+            "GEMINI_API_KEY is not configured": "Dịch vụ AI chưa được cấu hình trên máy chủ.",
+            "Gemini rejected the planning request": "Dịch vụ AI từ chối yêu cầu lập lịch trình. Vui lòng thử lại.",
+            "Gemini service is unavailable": "Dịch vụ AI hiện tạm thời không khả dụng. Vui lòng thử lại sau.",
+            "Gemini returned an invalid itinerary": "AI trả về lịch trình chưa hợp lệ. Vui lòng thử lại.",
+        }
+        if isinstance(exc.detail, str) and exc.detail in ai_messages:
+            _error(exc.status_code, ai_messages[exc.detail])
+        raise
+    if response.status == "no_plan":
+        _error(422, response.failure.reason)
+    if schedule is not None and schedule.has_constraints:
+        schedule_issues = validate_plan_against_schedule(_plan_days(response.plan), schedule)
+        if schedule_issues:
+            _error(502, "AI trả về lịch trình vi phạm khung giờ cố định của chuyến đi.", issues=schedule_issues)
     return response.plan
 
 
-async def _save_draft(db:Session,trip:Trip,plan:PlanDraft,party_size:int):
-    report,places=await _check_plan(db,trip,plan,party_size)
-    if not report.feasible and any(s.place_id not in places for d in plan.days for s in d.stops):_error(422,"AI trả về địa điểm không hợp lệ")
-    await _write_plan(db,trip,plan,places,party_size)
-    _store_meta(trip,_party_size=party_size,_warnings=_warnings(report))
-    from app.modules.planning.checklist_generator import generate_checklist,DayForecast
-    forecasts=await _get_forecasts(_as_date(trip.start_date),_as_date(trip.end_date),list(places.values()))
-    forecasts=[DayForecast.model_validate({k:v for k,v in f.items() if k in DayForecast.model_fields}) for f in forecasts]
-    trip.checklist_items=generate_checklist([_as_date(trip.start_date)+timedelta(days=i) for i in range(_days_count(trip))],forecasts,places.values(),destination_city=trip.destination_city)
+async def _generate(
+    db: Session,
+    trip: Trip,
+    notes: str,
+    party_size: int,
+    *,
+    required_ids: set[str] | None = None,
+    excluded_ids: set[str] | None = None,
+):
+    start_d, end_d = _trip_dates(trip)
+    known = _load_generation_candidates(db, trip.destination_city or "", required_ids=required_ids)
+    return await _generate_from_snapshot(
+        destination_city=trip.destination_city or "",
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=float(trip.total_budget or 0),
+        party_size=party_size,
+        notes=notes,
+        known_places=known,
+        required_ids=required_ids,
+        excluded_ids=excluded_ids,
+    )
+
+
+async def _save_draft(
+    db: Session,
+    trip: Trip,
+    plan: PlanDraft,
+    party_size: int,
+    *,
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] | None = None,
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
+):
+    """Validate, persist draft and build checklist while querying weather at most once."""
+    start_d, end_d = _trip_dates(trip)
+    ids = {s.place_id for d in plan.days for s in d.stops}
+    places = _get_verified_places(db, ids, trip.destination_city or "")
+    local_forecast_cache = forecast_cache if forecast_cache is not None else {}
+    local_route_cache = route_cache if route_cache is not None else {}
+    report, forecasts = await _check_plan_snapshot(
+        plan,
+        places,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=float(trip.total_budget or 0),
+        party_size=party_size,
+        forecast_cache=local_forecast_cache,
+        route_cache=local_route_cache,
+    )
+    if not report.feasible and any(s.place_id not in places for d in plan.days for s in d.stops):
+        _error(422, "AI trả về địa điểm không hợp lệ")
+    legs = await _compute_plan_legs(plan, places, route_cache=local_route_cache)
+    _write_plan_sync(db, trip, plan, places, party_size, legs=legs)
+    _store_meta(trip, _party_size=party_size, _warnings=_warnings(report))
+    trip.checklist_items = _build_checklist(start_d, _days_count_from_dates(start_d, end_d), forecasts, list(places.values()), trip.destination_city)
     return report
 
 
-@router.post("",status_code=201)
-def create_trip(payload:CreateTripRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=q.create_trip(db,owner_id=user.id,title=payload.title or f"Khám phá {payload.destination}",destination_city=_city(payload.destination),start_date=datetime.combine(payload.start_date,time.min),end_date=datetime.combine(payload.end_date,time.min),total_budget=payload.budget)
-    trip.budget_breakdown={**{k:float(v) for k,v in allocate_budget(payload.budget).items()},"_party_size":payload.num_people,"_travel_style":payload.travel_style,"_preferences":payload.preferences,"_notes":payload.notes,"_revision":1}
-    db.commit();return _trip_detail(db,trip)
+def _commit_or_rollback(db: Session, *, conflict_on_integrity: str | None = None):
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if conflict_on_integrity:
+            _error(409, conflict_on_integrity)
+        logger.warning("Database integrity error during commit: %s", type(exc).__name__)
+        _error(409, "Dữ liệu xung đột hoặc vừa thay đổi. Vui lòng thử lại.")
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Database commit failed (%s)", type(exc).__name__)
+        _error(500, "Không thể lưu dữ liệu chuyến đi lúc này. Vui lòng thử lại.")
 
 
-@router.post("/generate",status_code=201,dependencies=[Depends(require_ai_rate_limit)])
-async def create_and_generate(payload:CreateTripRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    """Frontend Week 2 compatibility: create a DB-backed DRAFT, not a fake ID."""
-    trip=q.create_trip(db,owner_id=user.id,title=payload.title or f"Khám phá {payload.destination}",destination_city=_city(payload.destination),start_date=datetime.combine(payload.start_date,time.min),end_date=datetime.combine(payload.end_date,time.min),total_budget=payload.budget)
-    trip.budget_breakdown={**{k:float(v) for k,v in allocate_budget(payload.budget).items()},"_party_size":payload.num_people,"_travel_style":payload.travel_style,"_preferences":payload.preferences,"_notes":payload.notes,"_revision":1}
-    notes="\n".join([payload.notes,"Phong cách: "+", ".join(payload.travel_style),"Sở thích: "+", ".join(payload.preferences)])
-    plan=await _generate(db,trip,notes,payload.num_people); report=await _save_draft(db,trip,plan,payload.num_people)
-    db.commit();return _trip_detail(db,trip,report=report)
+@router.post("", status_code=201)
+def create_trip(payload: CreateTripRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    start_d = _as_date(payload.start_date)
+    end_d = _as_date(payload.end_date)
+    destination_city = _city(payload.destination)
+    logistics_meta, logi_events = _logistics_from_create_payload(db, payload, start_d, end_d, destination_city)
+    schedule = _schedule_from_create_payload(payload, start_d, end_d, extra_fixed_events=logi_events)
+    trip = q.create_trip(
+        db,
+        owner_id=user.id,
+        title=payload.title or f"Khám phá {payload.destination}",
+        destination_city=destination_city,
+        start_date=datetime.combine(start_d, time.min),
+        end_date=datetime.combine(end_d, time.min),
+        total_budget=payload.budget,
+    )
+    meta: dict[str, Any] = {
+        **{k: float(v) for k, v in allocate_budget(payload.budget).items()},
+        "_party_size": payload.num_people,
+        "_travel_style": payload.travel_style,
+        "_preferences": payload.preferences,
+        "_notes": payload.notes,
+        "_revision": 1,
+    }
+    if schedule.has_constraints or schedule.origin_city is not None:
+        meta[SCHEDULE_META_KEY] = schedule.to_storage_meta()
+    if logistics_meta is not None:
+        meta[LOGISTICS_META_KEY] = logistics_meta
+        trip.checklist_items = merge_checklist_items([], logistics=logistics_meta)
+    trip.budget_breakdown = meta
+    _commit_or_rollback(db)
+    return _trip_detail(db, trip)
+
+
+@router.post("/generate", status_code=201, dependencies=[Depends(require_ai_rate_limit)])
+async def create_and_generate(payload: CreateTripRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Frontend Week 2 compatibility: create a DB-backed DRAFT after external AI/weather/maps finish."""
+    uid = user.id
+    destination_city = _city(payload.destination)
+    start_d = _as_date(payload.start_date)
+    end_d = _as_date(payload.end_date)
+    days_count = _days_count_from_dates(start_d, end_d)
+    notes = "\n".join([
+        payload.notes,
+        "Phong cách: " + ", ".join(payload.travel_style),
+        "Sở thích: " + ", ".join(payload.preferences),
+    ])
+
+    # Phase 1: short read transaction -> resolve logistics/schedule & snapshot catalog -> release transaction.
+    logistics_meta, logi_events = _logistics_from_create_payload(db, payload, start_d, end_d, destination_city)
+    schedule = _schedule_from_create_payload(payload, start_d, end_d, extra_fixed_events=logi_events)
+    known_places = {} if schedule.is_all_transport_only else _load_generation_candidates(db, destination_city)
+    db.rollback()
+
+    # Phase 2: external API calls (Gemini, OpenWeather, Google/TomTom Routes) outside DB transaction.
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+    plan = await _generate_from_snapshot(
+        destination_city=destination_city,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=float(payload.budget),
+        party_size=payload.num_people,
+        notes=notes,
+        known_places=known_places,
+        schedule=schedule,
+    )
+    selected_ids = {s.place_id for d in plan.days for s in d.stops}
+    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
+    report, forecasts = await _check_plan_snapshot(
+        plan,
+        selected_snaps,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=float(payload.budget),
+        party_size=payload.num_people,
+        schedule=schedule,
+        forecast_cache=forecast_cache,
+        route_cache=route_cache,
+    )
+    if not report.feasible and any(s.place_id not in selected_snaps for d in plan.days for s in d.stops):
+        _error(422, "AI trả về địa điểm không hợp lệ")
+    legs = await _compute_plan_legs(plan, selected_snaps, route_cache=route_cache) if selected_ids else {}
+    base_checklist = _build_checklist(start_d, days_count, forecasts, list(selected_snaps.values()), destination_city, schedule=schedule)
+    checklist = (
+        merge_checklist_items([], generated_base_labels=base_checklist, logistics=logistics_meta)
+        if logistics_meta is not None
+        else base_checklist
+    )
+
+    # Phase 3: short write transaction -> re-verify places -> create trip & itinerary atomically.
+    try:
+        verified_places = _get_verified_places(db, selected_ids, destination_city) if selected_ids else {}
+        if selected_ids - verified_places.keys():
+            _error(422, "Địa điểm chưa được xác minh")
+        trip = q.create_trip(
+            db,
+            owner_id=uid,
+            title=payload.title or f"Khám phá {payload.destination}",
+            destination_city=destination_city,
+            start_date=datetime.combine(start_d, time.min),
+            end_date=datetime.combine(end_d, time.min),
+            total_budget=payload.budget,
+        )
+        meta: dict[str, Any] = {
+            **{k: float(v) for k, v in allocate_budget(payload.budget).items()},
+            "_party_size": payload.num_people,
+            "_travel_style": payload.travel_style,
+            "_preferences": payload.preferences,
+            "_notes": payload.notes,
+            "_warnings": _warnings(report),
+            "_revision": 1,
+        }
+        if schedule.has_constraints or schedule.origin_city is not None:
+            meta[SCHEDULE_META_KEY] = schedule.to_storage_meta()
+        if logistics_meta is not None:
+            meta[LOGISTICS_META_KEY] = logistics_meta
+        trip.budget_breakdown = meta
+        trip.checklist_items = checklist
+        if selected_ids:
+            _write_plan_sync(db, trip, plan, verified_places, payload.num_people, legs=legs)
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+    return _trip_detail(db, trip, report=report, forecasts=forecasts)
 
 
 @router.get("")
-def list_trips(status:Literal["DRAFT","ACTIVE","COMPLETED"]|None=None,limit:int=Query(20,ge=1,le=100),offset:int=Query(0,ge=0),db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    query=db.query(Trip).filter(or_(Trip.owner_id==user.id,Trip.id.in_(db.query(TripMember.trip_id).filter(TripMember.user_id==user.id))))
-    if status:query=query.filter(Trip.status==status)
-    total=query.count();trips=query.order_by(Trip.created_at.desc(),Trip.id).offset(offset).limit(limit).all()
-    return {"total":total,"items":[_trip_summary(db,t) for t in trips]}
+def list_trips(
+    status: Literal["DRAFT", "ACTIVE", "COMPLETED"] | None = None,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    query = db.query(Trip).filter(or_(Trip.owner_id == user.id, Trip.id.in_(db.query(TripMember.trip_id).filter(TripMember.user_id == user.id))))
+    if status:
+        query = query.filter(Trip.status == status)
+    total = query.count()
+    trips = query.order_by(Trip.created_at.desc(), Trip.id).offset(offset).limit(limit).all()
+    return {"total": total, "items": [_trip_summary(db, t) for t in trips]}
 
 
 @router.post("/join/{invite_code}")
-def join_trip(invite_code:str,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
+def join_trip(invite_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     try:
-        trip=q.add_trip_member_by_invite_code(db,invite_code,user.id)
-        # A growing group must see the same recalculated known-ticket estimate.
-        party=_party_size(db,trip)
-        rows=q.list_itinerary_rows(db,trip.id)
-        catalog=_all_places(db,{r.place_id for r in rows if r.place_id})
+        trip = q.add_trip_member_by_invite_code(db, invite_code, user.id)
+        # A growing group must see the same recalculated known-ticket estimate without duplicate warnings.
+        meta_before = _meta(trip)
+        old_party = int(meta_before.get("_party_size", 1))
+        old_warnings = list(meta_before.get("_warnings", []))
+        party = _party_size(db, trip)
+        rows = q.list_itinerary_rows(db, trip.id)
+        catalog = _all_places(db, {r.place_id for r in rows if r.place_id})
+        costs_changed = False
         for row in rows:
-            place=catalog.get(row.place_id)
+            place = catalog.get(row.place_id)
             if place and place.ticket_price is not None:
-                row.estimated_cost=float(place.ticket_price)*party
-        warnings=list(_meta(trip).get("_warnings",[]))
-        if sum(float(r.estimated_cost or 0) for r in rows)>float(trip.total_budget or 0):
-            warnings.append({"warning_id":"group_budget","type":"BUDGET","severity":"HIGH","title":"Nhóm tăng thành viên","message":"Chi phí vé đã biết vượt ngân sách sau khi thêm thành viên.","suggestion":"Xem lại ngân sách nhóm."})
-        _store_meta(trip,_party_size=party,_warnings=warnings)
+                new_cost = float(place.ticket_price) * party
+                if row.estimated_cost != new_cost:
+                    row.estimated_cost = new_cost
+                    costs_changed = True
+        warnings = [w for w in old_warnings if not (isinstance(w, dict) and w.get("warning_id") == "group_budget")]
+        known_ticket_total = sum(
+            float(r.estimated_cost)
+            for r in rows
+            if r.estimated_cost is not None and (catalog.get(r.place_id) is None or catalog[r.place_id].ticket_price is not None)
+        )
+        if known_ticket_total > float(trip.total_budget or 0):
+            warnings.append({
+                "warning_id": "group_budget",
+                "type": "BUDGET",
+                "severity": "HIGH",
+                "title": "Nhóm tăng thành viên",
+                "message": "Chi phí vé đã biết vượt ngân sách sau khi thêm thành viên.",
+                "suggestion": "Xem lại ngân sách nhóm.",
+            })
+        meta_updates: dict[str, Any] = {"_party_size": party, "_warnings": warnings}
+        if party != old_party or costs_changed or warnings != old_warnings:
+            meta_updates["_revision"] = _revision(trip) + 1
+        _store_meta(trip, **meta_updates)
         db.commit()
-    except LookupError as e:_error(404,str(e))
-    except (ValueError,IntegrityError) as e:
-        db.rollback();_error(409,str(e) if isinstance(e,ValueError) else "Không thể tham gia hoặc đã là thành viên")
-    return {"trip_id":trip.id,"joined":True,"trip_summary":_trip_summary(db,trip),"members":q.list_trip_members(db,trip)}
+    except LookupError as e:
+        db.rollback()
+        _error(404, str(e))
+    except (ValueError, IntegrityError) as e:
+        db.rollback()
+        _error(409, str(e) if isinstance(e, ValueError) else "Không thể tham gia hoặc đã là thành viên")
+    except SQLAlchemyError:
+        db.rollback()
+        _error(500, "Không thể cập nhật thành viên chuyến đi lúc này. Vui lòng thử lại.")
+    return {"trip_id": trip.id, "joined": True, "trip_summary": _trip_summary(db, trip), "members": q.list_trip_members(db, trip)}
 
 
 @router.get("/{trip_id}")
-def get_trip_detail(trip_id:str,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    return _trip_detail(db,_get_trip(db,trip_id,user,dates=False))
+def get_trip_detail(trip_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _trip_detail(db, _get_trip(db, trip_id, user, dates=False))
 
 
-@router.post("/{trip_id}/generate",dependencies=[Depends(require_ai_rate_limit)])
-async def generate_trip_plan(trip_id:str,payload:GenerateTripRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,lock=True);_owner(trip,user)
-    if trip.status!="DRAFT":_error(409,"Chỉ tạo lại lịch nháp")
-    party=_party_size(db,trip,payload.party_size);plan=await _generate(db,trip,payload.notes,party);report=await _save_draft(db,trip,plan,party)
-    db.commit();return {**_trip_detail(db,trip,report=report),"plan":plan.model_dump(mode="json"),"feasibility":report.as_dict()}
+@router.put("/{trip_id}/schedule")
+def update_trip_schedule(
+    trip_id: str,
+    payload: TripScheduleUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Owner-only update of Backend schedule constraints; increments revision only on real change."""
+    try:
+        trip = _get_trip(db, trip_id, user, lock=True)
+        _owner(trip, user)
+        _editable(trip)
+        if payload.expected_revision is not None and _revision(trip) != payload.expected_revision:
+            _error(409, "Chuyến đi đã thay đổi từ thao tác khác. Vui lòng tải lại trước khi cập nhật.", code="CONCURRENT_MODIFICATION")
+        start_d, end_d = _trip_dates(trip)
+        old_schedule = _trip_schedule(trip)
+        try:
+            new_schedule = resolve_trip_schedule(
+                start_date=start_d,
+                end_date=end_d,
+                origin_city=payload.origin_city,
+                fixed_events=payload.fixed_events,
+                transport_only_days=payload.transport_only_days,
+                client_activity_windows=payload.activity_windows,
+            )
+        except ValueError as exc:
+            _error(422, str(exc))
+        rows = q.list_itinerary_rows(db, trip.id)
+        if rows:
+            byid = {r.id: r for r in rows}
+            protected = {id for (id,) in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_(byid)).distinct().all()}
+            protected |= {id for (id,) in db.query(Expense.itinerary_id).filter(Expense.trip_id == trip.id, Expense.itinerary_id.isnot(None)).all()}
+            protected |= {r.id for r in rows if r.status not in (None, "PENDING")}
+            conflicts = check_schedule_change_conflicts(rows, protected, new_schedule)
+            if conflicts:
+                _error(409, "Lịch cố định mới xung đột với điểm đã check-in hoặc có chi phí.", issues=conflicts)
+        changed = old_schedule is None or old_schedule.fingerprint() != new_schedule.fingerprint()
+        updates: dict[str, Any] = {SCHEDULE_META_KEY: new_schedule.to_storage_meta()}
+        if changed:
+            updates["_revision"] = _revision(trip) + 1
+        _store_meta(trip, **updates)
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+    return _trip_detail(db, trip)
+
+
+@router.get("/{trip_id}/logistics")
+async def get_trip_logistics(
+    trip_id: str,
+    preferred_accommodation_type: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Read trip transportation, accommodation, bookings, grounded lodging suggestions and transfer checks."""
+    uid = user.id
+
+    # Phase 1: short read & snapshot (no DB lock held across routing checks).
+    trip = _get_trip(db, trip_id, uid, lock=False)
+    start_d, end_d = _trip_dates(trip)
+    meta = _meta(trip)
+    schedule = _trip_schedule(trip)
+    logistics = read_logistics_meta(meta)
+    rows = q.list_itinerary_rows(db, trip.id)
+    places = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _all_places(db, {r.place_id for r in rows if r.place_id}).items()}
+    first_place = next((places.get(r.place_id) for r in rows if r.place_id in places), None)
+    dest_city = trip.destination_city or ""
+    catalog_lodging_candidates = [
+        _PlaceSnapshot.from_orm(p)
+        for p in db.query(Place)
+        .filter(Place.verification_status == "verified", Place.city.ilike(f"%{_city(dest_city)}%"))
+        .order_by(Place.rating_score.desc().nullslast(), Place.id)
+        .limit(100)
+        .all()
+    ]
+    actual_expenses_raw = db.query(func.sum(Expense.amount)).filter(Expense.trip_id == trip.id).scalar()
+    actual_expenses_total = Decimal(str(actual_expenses_raw)) if actual_expenses_raw is not None else Decimal(0)
+    party = _party_size(db, trip)
+    total_budget = trip.total_budget or 0
+    rev = _revision(trip)
+    row_snaps = [_ItinerarySnapshot.from_orm(r) for r in rows]
+    db.rollback()
+
+    # Phase 2: external routing transfer checks outside DB transaction.
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+    transfer_checks = await compute_logistics_transfer_checks(
+        logistics,
+        first_place,
+        _make_route_provider(route_cache),
+    )
+
+    pref_type = preferred_accommodation_type.strip().upper() if preferred_accommodation_type else None
+    suggestions = recommend_accommodations(
+        catalog_lodging_candidates,
+        destination_city=dest_city,
+        sightseeing_places=list(places.values()),
+        preferred_type=pref_type if pref_type in {"HOTEL", "HOMESTAY", "HOSTEL", "RESORT", "VILLA", "BUNGALOW", "OTHER"} else None,
+        limit=3,
+    )
+    budget_summary = compute_trip_budget_summary(
+        total_budget=total_budget,
+        party_size=party,
+        itinerary_rows=row_snaps,
+        places_by_id=places,
+        logistics=logistics,
+        actual_expenses_total=actual_expenses_total,
+    )
+    return {
+        "trip_id": trip_id,
+        "revision": rev,
+        "origin_city": schedule.origin_city if schedule is not None else None,
+        "destination": dest_city,
+        "start_date": start_d.isoformat(),
+        "end_date": end_d.isoformat(),
+        "accommodation_required": logistics.get("accommodation_required"),
+        "transportation": [format_transport_public(leg) for leg in logistics.get("transportation", [])],
+        "accommodations": [format_accommodation_public(stay) for stay in logistics.get("accommodations", [])],
+        "accommodation_suggestions": suggestions,
+        "accommodation_suggestions_note": (
+            None
+            if suggestions
+            else "Chưa có dữ liệu nơi lưu trú đã xác minh cho thành phố này; bạn có thể tự nhập nơi lưu trú."
+        ),
+        "bookings": build_bookings_list(logistics),
+        "assistant_bookings_snapshot": build_assistant_bookings_snapshot(logistics),
+        "transfer_checks": transfer_checks,
+        "completeness": compute_logistics_completeness(schedule, logistics),
+        "budget_summary": budget_summary,
+        "fixed_events": schedule.serialized_fixed_events() if schedule is not None else [],
+        "activity_windows": schedule.flat_activity_windows() if schedule is not None else None,
+        "transport_only_days": list(schedule.transport_only_days) if schedule is not None else [],
+    }
+
+
+@router.put("/{trip_id}/logistics")
+def update_trip_logistics(
+    trip_id: str,
+    payload: TripLogisticsUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Owner-only atomic update of trip transportation & accommodation; syncs fixed_events and checklist."""
+    try:
+        trip = _get_trip(db, trip_id, user, lock=True)
+        _owner(trip, user)
+        _editable(trip)
+        current_rev = _revision(trip)
+        if payload.expected_revision is not None and current_rev != payload.expected_revision:
+            _error(
+                409,
+                "Dữ liệu chuyến đi đã thay đổi từ thao tác khác. Vui lòng tải lại trước khi lưu.",
+                code="CONCURRENT_MODIFICATION",
+            )
+        start_d, end_d = _trip_dates(trip)
+        party = _party_size(db, trip)
+        dest_city = trip.destination_city or ""
+        place_ids = {a.place_id for a in payload.accommodations if a.place_id}
+        catalog_places = _get_verified_places(db, place_ids, dest_city) if place_ids else {}
+
+        try:
+            norm_t = normalize_transport_legs(
+                payload.transportation,
+                start_date=start_d,
+                end_date=end_d,
+                default_party_size=party,
+            )
+            norm_a = normalize_accommodations(
+                payload.accommodations,
+                start_date=start_d,
+                end_date=end_d,
+                default_party_size=party,
+                catalog_places=catalog_places,
+            )
+            logi_events = build_logistics_fixed_events(norm_t, norm_a, start_date=start_d, end_date=end_d)
+        except ValueError as exc:
+            _error(422, str(exc))
+
+        old_schedule = _trip_schedule(trip)
+        existing_fixed = old_schedule.serialized_fixed_events() if old_schedule is not None else []
+        merged_fixed = merge_schedule_fixed_events(existing_fixed, logi_events)
+        origin_city = payload.origin_city if payload.origin_city is not None else (old_schedule.origin_city if old_schedule is not None else None)
+        explicit_transport = list(old_schedule.explicit_transport_only_days) if (old_schedule is not None and old_schedule.explicit_transport_only_days) else None
+        client_windows = list(old_schedule.client_activity_windows) if (old_schedule is not None and old_schedule.client_activity_windows is not None) else None
+
+        try:
+            new_schedule = resolve_trip_schedule(
+                start_date=start_d,
+                end_date=end_d,
+                origin_city=origin_city,
+                fixed_events=merged_fixed,
+                transport_only_days=explicit_transport,
+                client_activity_windows=client_windows,
+            )
+        except ValueError as exc:
+            if client_windows is not None:
+                try:
+                    new_schedule = resolve_trip_schedule(
+                        start_date=start_d,
+                        end_date=end_d,
+                        origin_city=origin_city,
+                        fixed_events=merged_fixed,
+                        transport_only_days=explicit_transport,
+                        client_activity_windows=None,
+                    )
+                except ValueError as inner:
+                    _error(422, str(inner))
+            else:
+                _error(422, str(exc))
+
+        rows = q.list_itinerary_rows(db, trip.id)
+        schedule_conflicts: list[str] = []
+        if rows and new_schedule.has_constraints:
+            byid = {r.id: r for r in rows}
+            protected = {id for (id,) in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_(byid)).distinct().all()}
+            protected |= {id for (id,) in db.query(Expense.itinerary_id).filter(Expense.trip_id == trip.id, Expense.itinerary_id.isnot(None)).all()}
+            protected |= {r.id for r in rows if r.status not in (None, "PENDING")}
+            protected_conflicts = check_schedule_change_conflicts(rows, protected, new_schedule)
+            if protected_conflicts:
+                _error(
+                    409,
+                    "Thay đổi giờ di chuyển/lưu trú xung đột với điểm đã check-in hoặc có chi phí.",
+                    code="PROTECTED_STOP_SCHEDULE_CONFLICT",
+                    issues=protected_conflicts,
+                )
+            # Check all pending rows against updated schedule without silently deleting itinerary.
+            from app.modules.planning.schedule_constraints import validate_stop_within_schedule
+
+            affected_items: list[dict[str, Any]] = []
+            for row in rows:
+                err = validate_stop_within_schedule(
+                    new_schedule,
+                    row.day_number,
+                    row.start_time or "",
+                    row.end_time or "",
+                    place_label=row.place_id or row.id,
+                )
+                if err:
+                    schedule_conflicts.append(err)
+                    affected_items.append({
+                        "item_id": row.id,
+                        "place_id": row.place_id,
+                        "day_number": row.day_number,
+                        "start_time": row.start_time,
+                        "end_time": row.end_time,
+                        "reason": err,
+                    })
+            if schedule_conflicts and not payload.allow_schedule_conflicts:
+                _error(
+                    409,
+                    "Thay đổi giờ phương tiện/lưu trú gây xung đột với lịch tham quan hiện tại. Hãy điều chỉnh lịch trình trước hoặc xác nhận xử lý xung đột.",
+                    code="LOGISTICS_SCHEDULE_CONFLICT",
+                    issues=schedule_conflicts,
+                    affected_items=affected_items,
+                )
+
+        new_logistics = {
+            "version": LOGISTICS_META_VERSION,
+            "transportation": norm_t,
+            "accommodations": norm_a,
+            "accommodation_required": payload.accommodation_required,
+        }
+        trip.checklist_items = merge_checklist_items(trip.checklist_items, logistics=new_logistics)
+        meta_updates: dict[str, Any] = {
+            LOGISTICS_META_KEY: new_logistics,
+            "_revision": current_rev + 1,
+        }
+        if new_schedule.has_constraints or new_schedule.origin_city is not None:
+            meta_updates[SCHEDULE_META_KEY] = new_schedule.to_storage_meta()
+        _store_meta(trip, **meta_updates)
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+    detail = _trip_detail(db, trip)
+    return {
+        **detail,
+        "schedule_conflicts": schedule_conflicts,
+    }
+
+
+@router.patch("/{trip_id}/bookings/{booking_id}")
+def patch_trip_booking_status(
+    trip_id: str,
+    booking_id: str,
+    payload: BookingStatusUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Owner-only update of a single booking status; syncs schedule fixed_events & checklist atomically."""
+    try:
+        trip = _get_trip(db, trip_id, user, lock=True)
+        _owner(trip, user)
+        _editable(trip)
+        current_rev = _revision(trip)
+        if payload.expected_revision is not None and current_rev != payload.expected_revision:
+            _error(
+                409,
+                "Dữ liệu chuyến đi đã thay đổi từ thao tác khác. Vui lòng tải lại trước khi cập nhật.",
+                code="CONCURRENT_MODIFICATION",
+            )
+        start_d, end_d = _trip_dates(trip)
+        current_logistics = read_logistics_meta(_meta(trip))
+        try:
+            updated_logistics, booking_entry = update_single_booking_status(
+                current_logistics, booking_id, payload.booking_status
+            )
+        except ValueError as exc:
+            _error(422, str(exc))
+        if booking_entry is None:
+            _error(404, "Không tìm thấy mục đặt chỗ trong chuyến đi")
+
+        # Sync fixed_events (e.g., cancelled transport/stay frees up its logi:* slots).
+        old_schedule = _trip_schedule(trip)
+        logi_events = build_logistics_fixed_events(
+            updated_logistics["transportation"],
+            updated_logistics["accommodations"],
+            start_date=start_d,
+            end_date=end_d,
+        )
+        merged_fixed = merge_schedule_fixed_events(
+            old_schedule.serialized_fixed_events() if old_schedule is not None else [],
+            logi_events,
+        )
+        new_schedule = resolve_trip_schedule(
+            start_date=start_d,
+            end_date=end_d,
+            origin_city=old_schedule.origin_city if old_schedule is not None else None,
+            fixed_events=merged_fixed,
+            transport_only_days=(
+                list(old_schedule.explicit_transport_only_days)
+                if (old_schedule is not None and old_schedule.explicit_transport_only_days)
+                else None
+            ),
+        )
+        trip.checklist_items = merge_checklist_items(trip.checklist_items, logistics=updated_logistics)
+        meta_updates: dict[str, Any] = {
+            LOGISTICS_META_KEY: updated_logistics,
+            "_revision": current_rev + 1,
+        }
+        if new_schedule.has_constraints or new_schedule.origin_city is not None:
+            meta_updates[SCHEDULE_META_KEY] = new_schedule.to_storage_meta()
+        _store_meta(trip, **meta_updates)
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+
+    detail = _trip_detail(db, trip)
+    return {
+        "trip_id": trip.id,
+        "revision": detail["revision"],
+        "booking": booking_entry,
+        "assistant_bookings_snapshot": detail["assistant_bookings_snapshot"],
+        "checklist": detail["checklist"],
+        "budget_summary": detail["budget_summary"],
+    }
+
+
+@router.post("/{trip_id}/generate", dependencies=[Depends(require_ai_rate_limit)])
+async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    uid = user.id
+
+    # Phase 1: short read & snapshot (no row lock held across external APIs).
+    trip = _get_trip(db, trip_id, uid, lock=False)
+    _owner(trip, uid)
+    if trip.status != "DRAFT":
+        _error(409, "Chỉ tạo lại lịch nháp")
+    start_d, end_d = _trip_dates(trip)
+    days_count = _days_count_from_dates(start_d, end_d)
+    schedule = _trip_schedule(trip)
+    expected_schedule_fp = schedule.fingerprint() if schedule is not None else ""
+    expected_revision = _revision(trip)
+    expected_status = trip.status
+    expected_budget = float(trip.total_budget or 0)
+    destination_city = trip.destination_city or ""
+    party = _party_size(db, trip, payload.party_size)
+    expected_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
+    known_places = {} if (schedule is not None and schedule.is_all_transport_only) else _load_generation_candidates(db, destination_city)
+    db.rollback()
+
+    # Phase 2: external AI, Weather and Maps calls outside DB transaction.
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+    plan = await _generate_from_snapshot(
+        destination_city=destination_city,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=expected_budget,
+        party_size=party,
+        notes=payload.notes,
+        known_places=known_places,
+        schedule=schedule,
+    )
+    selected_ids = {s.place_id for d in plan.days for s in d.stops}
+    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
+    report, forecasts = await _check_plan_snapshot(
+        plan,
+        selected_snaps,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=expected_budget,
+        party_size=party,
+        schedule=schedule,
+        forecast_cache=forecast_cache,
+        route_cache=route_cache,
+    )
+    if not report.feasible and any(s.place_id not in selected_snaps for d in plan.days for s in d.stops):
+        _error(422, "AI trả về địa điểm không hợp lệ")
+    legs = await _compute_plan_legs(plan, selected_snaps, route_cache=route_cache) if selected_ids else {}
+    checklist = _build_checklist(start_d, days_count, forecasts, list(selected_snaps.values()), destination_city, schedule=schedule)
+
+    # Phase 3: short locked write transaction with optimistic concurrency verification.
+    try:
+        trip = _get_trip(db, trip_id, uid, lock=True)
+        _owner(trip, uid)
+        current_start, current_end = _trip_dates(trip)
+        current_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
+        current_schedule = _trip_schedule(trip)
+        current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        if (
+            trip.status != expected_status
+            or _revision(trip) != expected_revision
+            or current_fp != expected_fp
+            or current_schedule_fp != expected_schedule_fp
+            or _party_size(db, trip, payload.party_size) != party
+            or (current_start, current_end) != (start_d, end_d)
+            or float(trip.total_budget or 0) != expected_budget
+        ):
+            _error(409, "Chuyến đi đã thay đổi trong lúc tạo lịch trình. Vui lòng tải lại và thử lại.", code="CONCURRENT_MODIFICATION")
+        verified_places = _get_verified_places(db, selected_ids, destination_city) if selected_ids else {}
+        if selected_ids - verified_places.keys():
+            _error(422, "Địa điểm chưa được xác minh")
+        _write_plan_sync(db, trip, plan, verified_places, party, legs=legs)
+        _store_meta(trip, _party_size=party, _warnings=_warnings(report), _revision=expected_revision + 1)
+        trip.checklist_items = merge_checklist_items(
+            trip.checklist_items,
+            generated_base_labels=checklist,
+            logistics=read_logistics_meta(_meta(trip)),
+        )
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+    return {**_trip_detail(db, trip, report=report, forecasts=forecasts), "plan": plan.model_dump(mode="json"), "feasibility": report.as_dict()}
 
 
 @router.put("/{trip_id}/manual-edit")
-async def validate_manual_edit(trip_id:str,payload:ManualEdit|PlanSubmission,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,lock=True);_editable(trip);plan=payload.as_plan()
-    party=_party_size(db,trip,payload.party_size if isinstance(payload,PlanSubmission) else 1);report,places=await _check_plan(db,trip,plan,party)
-    if isinstance(payload,PlanSubmission):return {"status":"DRAFT","plan":plan.model_dump(mode="json"),"feasibility":report.as_dict()}
+async def validate_manual_edit(trip_id: str, payload: ManualEdit | PlanSubmission, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    uid = user.id
+
+    # Phase 1: short read & snapshot (no row lock held across external APIs).
+    trip = _get_trip(db, trip_id, uid, lock=False)
+    _editable(trip)
+    start_d, end_d = _trip_dates(trip)
+    schedule = _trip_schedule(trip)
+    expected_schedule_fp = schedule.fingerprint() if schedule is not None else ""
+    plan = _submission_to_plan(payload, schedule)
+    if len(plan.days) != _days_count_from_dates(start_d, end_d):
+        _error(422, "Số ngày lịch trình không khớp chuyến đi")
+    expected_revision = _revision(trip)
+    expected_status = trip.status
+    expected_budget = float(trip.total_budget or 0)
+    destination_city = trip.destination_city or ""
+    party = _party_size(db, trip, payload.party_size if isinstance(payload, PlanSubmission) else 1)
+    expected_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
+    place_ids = {s.place_id for d in plan.days for s in d.stops}
+    place_snaps = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _get_verified_places(db, place_ids, destination_city).items()} if place_ids else {}
+    db.rollback()
+
+    # Phase 2: external Weather & Maps verification outside DB transaction.
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+    report, forecasts = await _check_plan_snapshot(
+        plan,
+        place_snaps,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=expected_budget,
+        party_size=party,
+        schedule=schedule,
+        forecast_cache=forecast_cache,
+        route_cache=route_cache,
+    )
+    if isinstance(payload, PlanSubmission):
+        return {"status": "DRAFT", "plan": plan.model_dump(mode="json"), "feasibility": report.as_dict()}
     _require_feasible(report)
-    ids={(d.day_number,i):item.item_id for d in payload.days for i,item in enumerate(d.items) if item.item_id}
-    await _write_plan(db,trip,plan,places,party,existing_ids=ids);_store_meta(trip,_revision=int(_meta(trip).get("_revision",1))+1,_warnings=_warnings(report));db.commit()
-    return {"saved":True,"updated_trip":_trip_detail(db,trip,report=report),"feasibility_warnings":_warnings(report)}
+    legs = await _compute_plan_legs(plan, place_snaps, route_cache=route_cache) if place_ids else {}
+    ids = {(d.day_number, i): item.item_id for d in payload.days for i, item in enumerate(d.items) if item.item_id}
+
+    # Phase 3: short locked write transaction with concurrency check.
+    try:
+        trip = _get_trip(db, trip_id, uid, lock=True)
+        _editable(trip)
+        current_start, current_end = _trip_dates(trip)
+        current_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
+        current_schedule = _trip_schedule(trip)
+        current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        if (
+            trip.status != expected_status
+            or _revision(trip) != expected_revision
+            or current_fp != expected_fp
+            or current_schedule_fp != expected_schedule_fp
+            or _party_size(db, trip) != party
+            or (current_start, current_end) != (start_d, end_d)
+        ):
+            _error(409, "Lịch trình đã được cập nhật bởi thao tác khác. Vui lòng tải lại và thử lại.", code="CONCURRENT_MODIFICATION")
+        verified_places = _get_verified_places(db, place_ids, destination_city) if place_ids else {}
+        if place_ids - verified_places.keys():
+            _error(422, "Địa điểm chưa được xác minh")
+        _write_plan_sync(db, trip, plan, verified_places, party, legs=legs, existing_ids=ids)
+        _store_meta(trip, _revision=expected_revision + 1, _warnings=_warnings(report))
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+    return {"saved": True, "updated_trip": _trip_detail(db, trip, report=report, forecasts=forecasts), "feasibility_warnings": _warnings(report)}
 
 
-@router.post("/{trip_id}/replan-feedback",dependencies=[Depends(require_ai_rate_limit)])
-async def replan_feedback(trip_id:str,payload:ReplanFeedbackRequest|FrontendFeedback,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,lock=True);_editable(trip)
-    if isinstance(payload,ReplanFeedbackRequest):
-        plan=payload.plan.as_plan();party=_party_size(db,trip,payload.plan.party_size)
-        if payload.day_number>len(plan.days):_error(422,"Ngày không hợp lệ")
-        day=plan.days[payload.day_number-1]
-        if payload.stop_index>=len(day.stops) or day.stops[payload.stop_index].place_id!=payload.rejected_place_id:_error(409,"Phản hồi không khớp địa điểm")
-        affected=db.get(Place,payload.rejected_place_id)
-        if not affected:_error(404,"Không tìm thấy địa điểm")
-        candidates=db.query(Place).filter(Place.verification_status=="verified",Place.city.ilike(f"%{_city(trip.destination_city)}%")).all()
-        forecasts=await _get_forecasts(_as_date(trip.start_date),_as_date(trip.end_date),[affected])
-        async def check(candidate):return (await _check_plan(db,trip,candidate,party,forecasts=forecasts))[0]
-        rain=any(x in payload.feedback_reason.casefold() for x in ("mưa","rain","ngoài trời","outdoor"))
-        result=await propose_replacement(plan,day_number=payload.day_number,stop_index=payload.stop_index,affected_place=affected,candidates=candidates,check_feasible=check,trigger="rain" if rain else "feedback")
-        if result.plan is None:return {"status":"no_replacement","message":"Không có phương án thay thế khả thi"}
-        return {"status":"DRAFT","plan":result.plan.model_dump(mode="json"),"replacement_place_id":result.candidate.id,"feasibility":result.report.as_dict()}
-    _owner(trip,user)
-    if trip.status!="DRAFT":_error(409,"Dùng manual-edit hoặc resolve-conflict cho lịch đã áp dụng")
-    rows=q.list_itinerary_rows(db,trip.id);old={r.id:r for r in rows};requested=set(payload.rejected_item_ids)
-    if requested-old.keys():_error(422,"item_id không thuộc chuyến đi")
-    excluded={old[i].place_id for i in requested};required={r.place_id for r in rows if r.id not in requested}-excluded if requested else set()
-    notes="\n".join([_meta(trip).get("_notes",""),"Phản hồi: "+"; ".join(payload.selected_reasons),payload.custom_feedback]);party=_party_size(db,trip)
-    plan=await _generate(db,trip,notes,party,required_ids=required,excluded_ids=excluded);report=await _save_draft(db,trip,plan,party);_store_meta(trip,_revision=int(_meta(trip).get("_revision",1))+1);db.commit()
-    return {**_trip_detail(db,trip,report=report),"replan_summary":"Đã tạo lịch nháp mới theo phản hồi."}
+@router.post("/{trip_id}/replan-feedback", dependencies=[Depends(require_ai_rate_limit)])
+async def replan_feedback(
+    trip_id: str,
+    payload: ReplanFeedbackRequest | FrontendFeedback,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    uid = user.id
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+
+    if isinstance(payload, ReplanFeedbackRequest):
+        # Read-only preview: never acquire a DB write lock.
+        trip = _get_trip(db, trip_id, uid, lock=False)
+        _editable(trip)
+        start_d, end_d = _trip_dates(trip)
+        schedule = _trip_schedule(trip)
+        plan = _submission_to_plan(payload.plan, schedule)
+        party = _party_size(db, trip, payload.plan.party_size)
+        expected_budget = float(trip.total_budget or 0)
+        if payload.day_number > len(plan.days):
+            _error(422, "Ngày không hợp lệ")
+        if schedule is not None and payload.day_number in schedule.transport_only_days:
+            _error(409, "Không thể đổi điểm tham quan trong ngày chỉ di chuyển")
+        day = plan.days[payload.day_number - 1]
+        if payload.stop_index >= len(day.stops) or day.stops[payload.stop_index].place_id != payload.rejected_place_id:
+            _error(409, "Phản hồi không khớp địa điểm")
+        affected_orm = db.get(Place, payload.rejected_place_id)
+        if not affected_orm:
+            _error(404, "Không tìm thấy địa điểm")
+        affected = _PlaceSnapshot.from_orm(affected_orm)
+        candidates = [
+            _PlaceSnapshot.from_orm(p)
+            for p in db.query(Place)
+            .filter(Place.verification_status == "verified", Place.city.ilike(f"%{_city(trip.destination_city or '')}%"))
+            .all()
+        ]
+        plan_place_ids = {s.place_id for d in plan.days for s in d.stops}
+        base_places = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _get_verified_places(db, plan_place_ids, trip.destination_city or "").items()}
+        for c in candidates:
+            base_places[c.id] = c
+        db.rollback()
+
+        forecasts = await _get_forecasts(start_d, end_d, [affected], forecast_cache=forecast_cache)
+
+        async def check(candidate: PlanDraft):
+            cand_ids = {s.place_id for d in candidate.days for s in d.stops}
+            cand_places = {pid: base_places[pid] for pid in cand_ids if pid in base_places}
+            rep, _ = await _check_plan_snapshot(
+                candidate,
+                cand_places,
+                start_date=start_d,
+                end_date=end_d,
+                total_budget=expected_budget,
+                party_size=party,
+                forecasts=forecasts,
+                schedule=schedule,
+                forecast_cache=forecast_cache,
+                route_cache=route_cache,
+            )
+            return rep
+
+        rain = any(x in payload.feedback_reason.casefold() for x in ("mưa", "rain", "ngoài trời", "outdoor"))
+        result = await propose_replacement(
+            plan,
+            day_number=payload.day_number,
+            stop_index=payload.stop_index,
+            affected_place=affected,
+            candidates=candidates,
+            check_feasible=check,
+            trigger="rain" if rain else "feedback",
+        )
+        if result.plan is None:
+            return {"status": "no_replacement", "message": "Không có phương án thay thế khả thi"}
+        return {
+            "status": "DRAFT",
+            "plan": result.plan.model_dump(mode="json"),
+            "replacement_place_id": result.candidate.id,
+            "feasibility": result.report.as_dict(),
+        }
+
+    # FrontendFeedback path: regenerate DRAFT with short read -> external AI/Weather/Maps -> short locked write.
+    trip = _get_trip(db, trip_id, uid, lock=False)
+    _editable(trip)
+    _owner(trip, uid)
+    if trip.status != "DRAFT":
+        _error(409, "Dùng manual-edit hoặc resolve-conflict cho lịch đã áp dụng")
+    start_d, end_d = _trip_dates(trip)
+    days_count = _days_count_from_dates(start_d, end_d)
+    schedule = _trip_schedule(trip)
+    expected_schedule_fp = schedule.fingerprint() if schedule is not None else ""
+    rows = q.list_itinerary_rows(db, trip.id)
+    old = {r.id: r for r in rows}
+    requested = set(payload.rejected_item_ids)
+    if requested - old.keys():
+        _error(422, "item_id không thuộc chuyến đi")
+    excluded = {old[i].place_id for i in requested}
+    required = {r.place_id for r in rows if r.id not in requested} - excluded if requested else set()
+    notes = "\n".join([_meta(trip).get("_notes", ""), "Phản hồi: " + "; ".join(payload.selected_reasons), payload.custom_feedback])
+    party = _party_size(db, trip)
+    expected_revision = _revision(trip)
+    expected_status = trip.status
+    expected_budget = float(trip.total_budget or 0)
+    expected_fp = _itinerary_fingerprint(rows)
+    destination_city = trip.destination_city or ""
+    known_places = {} if (schedule is not None and schedule.is_all_transport_only) else _load_generation_candidates(db, destination_city, required_ids=required)
+    db.rollback()
+
+    # Phase 2: external calls outside DB transaction.
+    plan = await _generate_from_snapshot(
+        destination_city=destination_city,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=expected_budget,
+        party_size=party,
+        notes=notes,
+        known_places=known_places,
+        required_ids=required,
+        excluded_ids=excluded,
+        schedule=schedule,
+    )
+    selected_ids = {s.place_id for d in plan.days for s in d.stops}
+    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
+    report, forecasts = await _check_plan_snapshot(
+        plan,
+        selected_snaps,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=expected_budget,
+        party_size=party,
+        schedule=schedule,
+        forecast_cache=forecast_cache,
+        route_cache=route_cache,
+    )
+    if not report.feasible and any(s.place_id not in selected_snaps for d in plan.days for s in d.stops):
+        _error(422, "AI trả về địa điểm không hợp lệ")
+    legs = await _compute_plan_legs(plan, selected_snaps, route_cache=route_cache) if selected_ids else {}
+    checklist = _build_checklist(start_d, days_count, forecasts, list(selected_snaps.values()), destination_city, schedule=schedule)
+
+    # Phase 3: short locked write transaction with concurrency detection.
+    try:
+        trip = _get_trip(db, trip_id, uid, lock=True)
+        _editable(trip)
+        _owner(trip, uid)
+        current_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
+        current_schedule = _trip_schedule(trip)
+        current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        if (
+            trip.status != expected_status
+            or _revision(trip) != expected_revision
+            or current_fp != expected_fp
+            or current_schedule_fp != expected_schedule_fp
+            or _party_size(db, trip) != party
+        ):
+            _error(409, "Lịch trình đã thay đổi trong lúc tạo phương án mới. Vui lòng tải lại và thử lại.", code="CONCURRENT_MODIFICATION")
+        verified_places = _get_verified_places(db, selected_ids, destination_city) if selected_ids else {}
+        if selected_ids - verified_places.keys():
+            _error(422, "Địa điểm chưa được xác minh")
+        _write_plan_sync(db, trip, plan, verified_places, party, legs=legs)
+        _store_meta(trip, _party_size=party, _warnings=_warnings(report), _revision=expected_revision + 1)
+        trip.checklist_items = merge_checklist_items(
+            trip.checklist_items,
+            generated_base_labels=checklist,
+            logistics=read_logistics_meta(_meta(trip)),
+        )
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+    return {**_trip_detail(db, trip, report=report, forecasts=forecasts), "replan_summary": "Đã tạo lịch nháp mới theo phản hồi."}
 
 
 @router.post("/{trip_id}/apply")
-async def apply_trip_plan(trip_id:str,payload:PlanSubmission|EmptyApply|None=Body(default=None),db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,lock=True);_owner(trip,user);_editable(trip)
-    if isinstance(payload,EmptyApply):
-        payload=None
-    if trip.status=="ACTIVE":
-        if payload is not None:_error(409,"Lịch đã áp dụng; dùng manual-edit")
-        return _trip_detail(db,trip)
-    rows=q.list_itinerary_rows(db,trip.id);plan=payload.as_plan() if payload else _stored_plan(rows);party=_party_size(db,trip,payload.party_size if payload else 1)
-    report,places=await _check_plan(db,trip,plan,party);_require_feasible(report)
-    if payload is not None:await _write_plan(db,trip,plan,places,party)
+async def apply_trip_plan(
+    trip_id: str,
+    payload: PlanSubmission | EmptyApply | None = Body(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    uid = user.id
+    if isinstance(payload, EmptyApply):
+        payload = None
+
+    # Phase 1: short read & snapshot.
+    trip = _get_trip(db, trip_id, uid, lock=False)
+    _owner(trip, uid)
+    _editable(trip)
+    if trip.status == "ACTIVE":
+        if payload is not None:
+            _error(409, "Lịch đã áp dụng; dùng manual-edit")
+        return _trip_detail(db, trip)
+    start_d, end_d = _trip_dates(trip)
+    days_count = _days_count_from_dates(start_d, end_d)
+    schedule = _trip_schedule(trip)
+    expected_schedule_fp = schedule.fingerprint() if schedule is not None else ""
+    rows = q.list_itinerary_rows(db, trip.id)
+    if payload is not None:
+        plan = _submission_to_plan(payload, schedule)
     else:
-        for row in rows:
-            place=places.get(row.place_id)
-            if place is not None: row.estimated_cost=float(place.ticket_price or 0)*party
-    trip.status="ACTIVE";_store_meta(trip,_party_size=party,_applied_at=datetime.now(timezone.utc).isoformat(),_warnings=_warnings(report));db.commit()
-    return {**_trip_detail(db,trip,report=report),"warnings":report.warnings}
+        plan = _stored_plan(
+            rows,
+            days_count=days_count,
+            transport_only_days=schedule.transport_only_days if (schedule is not None and schedule.has_constraints) else None,
+            allow_all_transport=bool(schedule is not None and schedule.is_all_transport_only),
+        )
+    if len(plan.days) != days_count:
+        _error(422, "Số ngày lịch trình không khớp chuyến đi")
+    party = _party_size(db, trip, payload.party_size if payload else 1)
+    expected_revision = _revision(trip)
+    expected_status = trip.status
+    expected_budget = float(trip.total_budget or 0)
+    expected_fp = _itinerary_fingerprint(rows)
+    destination_city = trip.destination_city or ""
+    place_ids = {s.place_id for d in plan.days for s in d.stops}
+    place_snaps = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _get_verified_places(db, place_ids, destination_city).items()} if place_ids else {}
+    db.rollback()
+
+    # Phase 2: external Weather & Maps verification outside DB transaction.
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+    report, forecasts = await _check_plan_snapshot(
+        plan,
+        place_snaps,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=expected_budget,
+        party_size=party,
+        schedule=schedule,
+        forecast_cache=forecast_cache,
+        route_cache=route_cache,
+    )
+    _require_feasible(report)
+    legs = await _compute_plan_legs(plan, place_snaps, route_cache=route_cache) if (payload is not None and place_ids) else None
+
+    # Phase 3: short locked write transaction with strict snapshot verification (R02 & R04).
+    try:
+        trip = _get_trip(db, trip_id, uid, lock=True)
+        _owner(trip, uid)
+        _editable(trip)
+        current_start, current_end = _trip_dates(trip)
+        current_rows = q.list_itinerary_rows(db, trip.id)
+        current_schedule = _trip_schedule(trip)
+        current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        requested_party = payload.party_size if payload else 1
+        if (
+            trip.status != expected_status
+            or _revision(trip) != expected_revision
+            or _itinerary_fingerprint(current_rows) != expected_fp
+            or current_schedule_fp != expected_schedule_fp
+            or _party_size(db, trip, requested_party) != party
+            or (current_start, current_end) != (start_d, end_d)
+            or float(trip.total_budget or 0) != expected_budget
+        ):
+            _error(409, "Lịch trình đã thay đổi trong lúc áp dụng. Vui lòng tải lại và thử lại.", code="CONCURRENT_MODIFICATION")
+        verified_places = _get_verified_places(db, place_ids, destination_city) if place_ids else {}
+        if place_ids - verified_places.keys():
+            _error(422, "Địa điểm chưa được xác minh")
+        if payload is not None:
+            _write_plan_sync(db, trip, plan, verified_places, party, legs=legs or {})
+        else:
+            for row in current_rows:
+                place = verified_places.get(row.place_id)
+                if place is not None:
+                    row.estimated_cost = float(place.ticket_price) * party if place.ticket_price is not None else None
+        trip.status = "ACTIVE"
+        _store_meta(
+            trip,
+            _party_size=party,
+            _applied_at=datetime.now(timezone.utc).isoformat(),
+            _warnings=_warnings(report),
+            _revision=expected_revision + 1,
+        )
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+    return {**_trip_detail(db, trip, report=report, forecasts=forecasts), "warnings": report.warnings}
 
 
 @router.post("/{trip_id}/invite")
-def invite_group(trip_id:str,payload:InviteRequest=Body(default_factory=InviteRequest),db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,dates=False);_editable(trip)
-    if payload.expires_in_hours is not None:_error(422,"Schema DB hiện chưa hỗ trợ hạn mã mời")
-    links=build_invite_links(trip.invite_code)
-    return {"trip_id":trip.id,"invite_code":trip.invite_code,**links,"qr_data_url":generate_invite_qr(links["invite_link"]),"expires_at":None,"members":q.list_trip_members(db,trip)}
+def invite_group(
+    trip_id: str,
+    payload: InviteRequest = Body(default_factory=InviteRequest),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    trip = _get_trip(db, trip_id, user, dates=False)
+    _editable(trip)
+    if payload.expires_in_hours is not None:
+        _error(422, "Schema DB hiện chưa hỗ trợ hạn mã mời")
+    links = build_invite_links(trip.invite_code)
+    return {
+        "trip_id": trip.id,
+        "invite_code": trip.invite_code,
+        **links,
+        "qr_data_url": generate_invite_qr(links["invite_link"]),
+        "expires_at": None,
+        "members": q.list_trip_members(db, trip),
+    }
 
 
 @router.post("/{trip_id}/items/{item_id}/checkin")
-async def check_in(trip_id:str,item_id:str,payload:CheckinRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
+async def check_in(
+    trip_id: str,
+    item_id: str,
+    payload: CheckinRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     """Use server clock, catalog coordinates, exact 300m threshold and unique constraint."""
-    trip=_get_trip(db,trip_id,user,lock=True)
-    if trip.status!="ACTIVE":_error(409,"Chỉ check-in chuyến đi ACTIVE")
-    rows=q.list_itinerary_rows(db,trip.id);item=next((r for r in rows if r.id==item_id),None)
-    if item is None:_error(404,"Không tìm thấy điểm trong chuyến đi")
-    if item.status in ("COMPLETED","SKIPPED"):_error(409,"Điểm đã kết thúc hoặc bị bỏ qua")
-    if db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id==item_id,ActivityCheckin.user_id==user.id).first():_error(409,"Bạn đã check-in tại điểm này",code="ALREADY_CHECKED_IN")
-    now=datetime.now(LOCAL_TZ);day=_as_date(trip.start_date)+timedelta(days=item.day_number-1)
-    if now.date()!=day:_error(409,"Chỉ check-in vào đúng ngày tham quan")
-    place=db.get(Place,item.place_id)
-    if not place or place.verification_status!="verified" or place.latitude is None or place.longitude is None:_error(422,"Chưa có tọa độ địa điểm đã xác minh")
-    try:distance=calculate_haversine_meters(payload.latitude,payload.longitude,float(place.latitude),float(place.longitude))
-    except (ValueError,TypeError):_error(422,"Tọa độ địa điểm không hợp lệ")
-    if payload.accuracy_meters is not None and payload.accuracy_meters>100:_error(422,"GPS chưa đủ chính xác; thử định vị lại",code="GPS_LOW_ACCURACY")
-    if distance>CHECKIN_RADIUS_METERS:_error(400,f"Bạn cách {place.name} khoảng {round(distance)}m; yêu cầu trong 300m",code="CHECKIN_OUT_OF_RANGE",distance_meters=round(distance,2),max_allowed=300)
-    members=_member_ids(db,trip);previous=q.count_item_checkins(db,item_id,members)
-    try:actual=now.hour*60+now.minute;start=_minutes(item.start_time);_minutes(item.end_time)
-    except ValueError:_error(409,"Khung giờ của điểm chưa hợp lệ")
-    late=actual>start;updates=[];warnings=[]
-    if late and previous==0:
-        places=_all_places(db,{r.place_id for r in rows if r.place_id})
-        protected={r[0] for r in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_([x.id for x in rows])).distinct().all()}
-        protected|={r[0] for r in db.query(Expense.itinerary_id).filter(Expense.trip_id==trip.id,Expense.itinerary_id.isnot(None)).all()}
-        updates,warnings=propose_delayed_schedule(rows,item_id,actual,places,protected)
-        if updates:
-            # Delay preserves existing travel gaps, but re-check the updated day using current evidence.
-            change={u["item_id"]:u for u in updates};day_rows=[r for r in rows if r.day_number==item.day_number]
-            stops=[{"place_id":r.place_id,"start_time":change.get(r.id,{}).get("start_time",r.start_time),"end_time":change.get(r.id,{}).get("end_time",r.end_time)} for r in day_rows]
-            forecasts=await _get_forecasts(day,day,list(places.values()))
-            report=await check_plan_feasibility([stops],places,start_date=day,total_budget=float(trip.total_budget or 0),party_size=_party_size(db,trip),forecasts=forecasts)
-            if not report.feasible:
-                warnings.extend(report.issues);updates=[]
-            else:
-                warnings.extend(report.warnings)
-                for row in day_rows:
-                    if row.id in change:row.start_time=change[row.id]["start_time"];row.end_time=change[row.id]["end_time"]
+    uid = user.id
+    actor_name = (user.full_name or user.email or "Một thành viên").strip()
+
+    # Phase 1: short read & validation without holding row lock across external APIs.
+    trip = _get_trip(db, trip_id, uid, lock=False)
+    if trip.status != "ACTIVE":
+        _error(409, "Chỉ check-in chuyến đi ACTIVE")
+    start_d, _ = _trip_dates(trip)
+    rows = q.list_itinerary_rows(db, trip.id)
+    item = next((r for r in rows if r.id == item_id), None)
+    if item is None:
+        _error(404, "Không tìm thấy điểm trong chuyến đi")
+    if item.status in ("COMPLETED", "SKIPPED"):
+        _error(409, "Điểm đã kết thúc hoặc bị bỏ qua")
+    if db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id == item_id, ActivityCheckin.user_id == uid).first():
+        _error(409, "Bạn đã check-in tại điểm này", code="ALREADY_CHECKED_IN")
+    now = datetime.now(LOCAL_TZ)
+    day = start_d + timedelta(days=item.day_number - 1)
+    if now.date() != day:
+        _error(409, "Chỉ check-in vào đúng ngày tham quan")
+    place = db.get(Place, item.place_id)
+    if not place or place.verification_status != "verified" or place.latitude is None or place.longitude is None:
+        _error(422, "Chưa có tọa độ địa điểm đã xác minh")
+    place_name = place.name
     try:
-        record=q.record_activity_checkin(db,item.id,user.id,payload.latitude,payload.longitude,now.astimezone(timezone.utc).replace(tzinfo=None))
-        item.status="IN_PROGRESS"
-        count=q.count_item_checkins(db,item_id,members)
-        if late and previous==0:
-            for uid in members:
-                db.add(Notification(trip_id=trip.id,user_id=uid,type="CHECKIN",title="Check-in trễ",message=(f"Lịch trình đã dời {actual-start} phút." if updates else "Đã check-in nhưng chưa thể tự dời lịch. Hãy kiểm tra lại quỹ thời gian."),action_payload={"item_id":item.id,"schedule_adjusted":bool(updates)},is_read=False))
-        if updates:_store_meta(trip,_revision=int(_meta(trip).get("_revision",1))+1)
+        distance = calculate_haversine_meters(payload.latitude, payload.longitude, float(place.latitude), float(place.longitude))
+    except (ValueError, TypeError):
+        _error(422, "Tọa độ địa điểm không hợp lệ")
+    if payload.accuracy_meters is not None and payload.accuracy_meters > 100:
+        _error(422, "GPS chưa đủ chính xác; thử định vị lại", code="GPS_LOW_ACCURACY")
+    if distance > CHECKIN_RADIUS_METERS:
+        _error(
+            400,
+            f"Bạn cách {place.name} khoảng {round(distance)}m; yêu cầu trong 300m",
+            code="CHECKIN_OUT_OF_RANGE",
+            distance_meters=round(distance, 2),
+            max_allowed=300,
+        )
+    members = _member_ids(db, trip)
+    previous = q.count_item_checkins(db, item_id, members)
+    try:
+        actual = now.hour * 60 + now.minute
+        start = _minutes(item.start_time)
+        _minutes(item.end_time)
+    except ValueError:
+        _error(409, "Khung giờ của điểm chưa hợp lệ")
+
+    late = actual > start
+    updates: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    schedule = _trip_schedule(trip)
+    expected_schedule_fp = schedule.fingerprint() if schedule is not None else ""
+    expected_revision = _revision(trip)
+    expected_fp = _itinerary_fingerprint(rows)
+    trip_budget = float(trip.total_budget or 0)
+    party = _party_size(db, trip)
+    places_snap: dict[str, _PlaceSnapshot] = {}
+    stops_to_check: list[dict[str, Any]] = []
+    item_day_number = item.day_number
+
+    if late and previous == 0:
+        places_snap = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _all_places(db, {r.place_id for r in rows if r.place_id}).items()}
+        protected = {r[0] for r in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_([x.id for x in rows])).distinct().all()}
+        protected |= {r[0] for r in db.query(Expense.itinerary_id).filter(Expense.trip_id == trip.id, Expense.itinerary_id.isnot(None)).all()}
+        row_snaps = [_ItinerarySnapshot.from_orm(r) for r in rows]
+        windows_by_day = schedule.windows_by_day if (schedule is not None and schedule.has_constraints) else None
+        updates, warnings = propose_delayed_schedule(
+            row_snaps,
+            item_id,
+            actual,
+            places_snap,
+            protected,
+            windows_by_day=windows_by_day,
+        )
+        if updates:
+            change = {u["item_id"]: u for u in updates}
+            day_rows = [r for r in row_snaps if r.day_number == item_day_number]
+            stops_to_check = [
+                {
+                    "place_id": r.place_id,
+                    "start_time": change.get(r.id, {}).get("start_time", r.start_time),
+                    "end_time": change.get(r.id, {}).get("end_time", r.end_time),
+                }
+                for r in day_rows
+            ]
+    db.rollback()
+
+    # Phase 2: external feasibility check outside DB transaction when shifting schedule.
+    if updates and stops_to_check:
+        forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
+        route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+        forecasts = await _get_forecasts(day, day, list(places_snap.values()), forecast_cache=forecast_cache)
+        single_day_constraints = (
+            {"activity_windows": schedule.single_day_activity_windows(item_day_number)}
+            if (schedule is not None and schedule.has_constraints)
+            else None
+        )
+        report = await check_plan_feasibility(
+            [stops_to_check],
+            places_snap,
+            start_date=day,
+            total_budget=trip_budget,
+            party_size=party,
+            forecasts=forecasts,
+            route_provider=_make_route_provider(route_cache),
+            hard_constraints=single_day_constraints,
+        )
+        if not report.feasible:
+            warnings.extend(report.issues)
+            updates = []
+        else:
+            warnings.extend(report.warnings)
+
+    # Phase 3: short locked write transaction.
+    try:
+        trip = _get_trip(db, trip_id, uid, lock=True)
+        if trip.status != "ACTIVE":
+            _error(409, "Chỉ check-in chuyến đi ACTIVE")
+        current_rows = q.list_itinerary_rows(db, trip.id)
+        current_item = next((r for r in current_rows if r.id == item_id), None)
+        if current_item is None:
+            _error(404, "Không tìm thấy điểm trong chuyến đi")
+        if current_item.status in ("COMPLETED", "SKIPPED"):
+            _error(409, "Điểm đã kết thúc hoặc bị bỏ qua")
+        if db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id == item_id, ActivityCheckin.user_id == uid).first():
+            _error(409, "Bạn đã check-in tại điểm này", code="ALREADY_CHECKED_IN")
+
+        current_members = _member_ids(db, trip)
+        current_previous = q.count_item_checkins(db, item_id, current_members)
+        current_schedule = _trip_schedule(trip)
+        current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        applied_updates: list[dict[str, Any]] = []
+        if updates:
+            if (
+                _revision(trip) == expected_revision
+                and _itinerary_fingerprint(current_rows) == expected_fp
+                and current_schedule_fp == expected_schedule_fp
+                and current_previous == 0
+            ):
+                change = {u["item_id"]: u for u in updates}
+                for row in current_rows:
+                    if row.id in change:
+                        row.start_time = change[row.id]["start_time"]
+                        row.end_time = change[row.id]["end_time"]
+                applied_updates = updates
+            else:
+                warnings.append("Lịch trình vừa thay đổi từ thao tác khác nên chưa tự dời giờ.")
+
+        record = q.record_activity_checkin(
+            db,
+            current_item.id,
+            uid,
+            payload.latitude,
+            payload.longitude,
+            now.astimezone(timezone.utc).replace(tzinfo=None),
+        )
+        current_item.status = "IN_PROGRESS"
+        count = q.count_item_checkins(db, item_id, current_members)
+
+        # R05: notify all other group members of check-in progress (never include personal GPS coordinates).
+        for member_uid in current_members:
+            if member_uid == uid:
+                continue
+            db.add(
+                Notification(
+                    trip_id=trip.id,
+                    user_id=member_uid,
+                    type="GROUP",
+                    title="Thành viên đã check-in",
+                    message=f"{actor_name} đã check-in tại {place_name}. Đã có {count}/{len(current_members)} thành viên có mặt.",
+                    action_payload={
+                        "event": "member_checkin",
+                        "item_id": current_item.id,
+                        "actor_user_id": uid,
+                        "checked_in_count": count,
+                        "total_members": len(current_members),
+                        "time_status": "DELAYED" if late else "ON_TIME",
+                    },
+                    is_read=False,
+                )
+            )
+
+        # Separate schedule-delay / schedule-adjustment notification for the group.
+        if late and current_previous == 0:
+            for member_uid in current_members:
+                db.add(
+                    Notification(
+                        trip_id=trip.id,
+                        user_id=member_uid,
+                        type="CHECKIN",
+                        title="Check-in trễ",
+                        message=(
+                            f"Lịch trình đã dời {actual - start} phút."
+                            if applied_updates
+                            else "Đã check-in nhưng chưa thể tự dời lịch. Hãy kiểm tra lại quỹ thời gian."
+                        ),
+                        action_payload={
+                            "event": "schedule_delay",
+                            "item_id": current_item.id,
+                            "schedule_adjusted": bool(applied_updates),
+                        },
+                        is_read=False,
+                    )
+                )
+        if applied_updates:
+            _store_meta(trip, _revision=_revision(trip) + 1)
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError:
-        db.rollback();_error(409,"Bạn đã check-in hoặc dữ liệu vừa thay đổi",code="ALREADY_CHECKED_IN")
-    return {"trip_id":trip.id,"item_id":item.id,"checked_in":True,"checked_in_at":_iso(record.checked_in_at),"distance_meters":round(distance,2),"checked_in_count":count,"total_members":len(members),"progress_label":f"{count}/{len(members)} thành viên đã đến","time_status":"DELAYED" if late else "ON_TIME","schedule_adjusted":bool(updates),"updated_items":updates,"warnings":list(dict.fromkeys(warnings))}
+        db.rollback()
+        _error(409, "Bạn đã check-in hoặc dữ liệu vừa thay đổi", code="ALREADY_CHECKED_IN")
+    except SQLAlchemyError:
+        db.rollback()
+        _error(500, "Không thể ghi nhận check-in lúc này. Vui lòng thử lại.")
+
+    return {
+        "trip_id": trip.id,
+        "item_id": current_item.id,
+        "checked_in": True,
+        "checked_in_at": _iso(record.checked_in_at),
+        "distance_meters": round(distance, 2),
+        "checked_in_count": count,
+        "total_members": len(current_members),
+        "progress_label": f"{count}/{len(current_members)} thành viên đã đến",
+        "time_status": "DELAYED" if late else "ON_TIME",
+        "schedule_adjusted": bool(applied_updates),
+        "updated_items": applied_updates,
+        "warnings": list(dict.fromkeys(warnings)),
+    }
 
 
 @router.get("/{trip_id}/items/{item_id}/checkin")
-def checkin_progress(trip_id:str,item_id:str,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,dates=False)
-    if not db.query(Itinerary.id).filter(Itinerary.id==item_id,Itinerary.trip_id==trip.id).first():_error(404,"Không tìm thấy điểm trong chuyến đi")
-    ids=_member_ids(db,trip);count=q.count_item_checkins(db,item_id,ids)
-    record=db.query(ActivityCheckin).filter(ActivityCheckin.itinerary_id==item_id,ActivityCheckin.user_id==user.id).first()
-    return {"trip_id":trip.id,"item_id":item_id,"user_checked_in":record is not None,"checked_in_at":_iso(record.checked_in_at) if record else None,"checked_in_count":count,"total_members":len(ids),"progress_label":f"{count}/{len(ids)} thành viên đã đến"}
+def checkin_progress(trip_id: str, item_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    trip = _get_trip(db, trip_id, user, dates=False)
+    if not db.query(Itinerary.id).filter(Itinerary.id == item_id, Itinerary.trip_id == trip.id).first():
+        _error(404, "Không tìm thấy điểm trong chuyến đi")
+    ids = _member_ids(db, trip)
+    count = q.count_item_checkins(db, item_id, ids)
+    record = db.query(ActivityCheckin).filter(ActivityCheckin.itinerary_id == item_id, ActivityCheckin.user_id == user.id).first()
+    return {
+        "trip_id": trip.id,
+        "item_id": item_id,
+        "user_checked_in": record is not None,
+        "checked_in_at": _iso(record.checked_in_at) if record else None,
+        "checked_in_count": count,
+        "total_members": len(ids),
+        "progress_label": f"{count}/{len(ids)} thành viên đã đến",
+    }
 
 
-async def _suggest_incident(db:Session,trip:Trip,rows:list[Itinerary],item:Itinerary,trigger:str,forecasts:list[dict]):
-    plan=_stored_plan(rows);place=db.get(Place,item.place_id)
-    if not place:return None
-    same_day=[r for r in rows if r.day_number==item.day_number];index=next(i for i,r in enumerate(same_day) if r.id==item.id)
-    candidates=db.query(Place).filter(Place.verification_status=="verified",Place.city.ilike(f"%{_city(trip.destination_city)}%")).all();party=_party_size(db,trip)
-    async def check(candidate):
-        report,catalog=await _check_plan(db,trip,candidate,party,forecasts=forecasts,incident=True)
-        if trigger=="traffic" and index>0:
-            stops=candidate.days[item.day_number-1].stops
-            leg=await _route_between(catalog.get(stops[index-1].place_id),catalog.get(stops[index].place_id))
-            if not leg.get("verified") or leg.get("traffic_status")!="NORMAL":
-                report.feasible=False;report.issues.append("Chưa xác minh được tuyến thay thế không ùn tắc")
+async def _suggest_incident_snapshot(
+    *,
+    plan: PlanDraft,
+    row_snaps: list[_ItinerarySnapshot],
+    item: _ItinerarySnapshot,
+    place: _PlaceSnapshot,
+    candidates: list[_PlaceSnapshot],
+    catalog: dict[str, _PlaceSnapshot],
+    start_date: date,
+    end_date: date,
+    total_budget: float,
+    party_size: int,
+    trigger: str,
+    forecasts: list[dict[str, Any]],
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]],
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]],
+    schedule: ResolvedSchedule | None = None,
+):
+    same_day = [r for r in row_snaps if r.day_number == item.day_number]
+    index = next(i for i, r in enumerate(same_day) if r.id == item.id)
+
+    async def check(candidate: PlanDraft):
+        cand_ids = {s.place_id for d in candidate.days for s in d.stops}
+        cand_places = {pid: catalog[pid] for pid in cand_ids if pid in catalog and catalog[pid].verification_status == "verified"}
+        report, _ = await _check_plan_snapshot(
+            candidate,
+            cand_places,
+            start_date=start_date,
+            end_date=end_date,
+            total_budget=total_budget,
+            party_size=party_size,
+            forecasts=forecasts,
+            incident=True,
+            schedule=schedule,
+            forecast_cache=forecast_cache,
+            route_cache=route_cache,
+        )
+        if trigger == "traffic" and index > 0:
+            stops = candidate.days[item.day_number - 1].stops
+            leg = await _route_between(cand_places.get(stops[index - 1].place_id), cand_places.get(stops[index].place_id), route_cache=route_cache)
+            if not leg.get("verified") or leg.get("traffic_status") != "NORMAL":
+                report.feasible = False
+                report.issues.append("Chưa xác minh được tuyến thay thế không ùn tắc")
         return report
-    return await propose_replacement(plan,day_number=item.day_number,stop_index=index,affected_place=place,candidates=candidates,check_feasible=check,trigger=trigger,radius_km=5,max_attempts=5)
+
+    return await propose_replacement(
+        plan,
+        day_number=item.day_number,
+        stop_index=index,
+        affected_place=place,
+        candidates=candidates,
+        check_feasible=check,
+        trigger=trigger,
+        radius_km=5,
+        max_attempts=5,
+    )
 
 
 @router.post("/{trip_id}/notices/refresh")
-async def refresh_smart_notices(trip_id:str,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    """Explicit refresh; only real provider evidence creates weather/traffic warnings."""
-    trip=_get_trip(db,trip_id,user,lock=True)
-    if trip.status!="ACTIVE":_error(409,"Chỉ cập nhật cảnh báo cho lịch ACTIVE")
-    rows=q.list_itinerary_rows(db,trip.id);places=_all_places(db,{r.place_id for r in rows if r.place_id});today=datetime.now(LOCAL_TZ).date();now=datetime.now(LOCAL_TZ);now_mins=now.hour*60+now.minute
-    forecasts=await _get_forecasts(_as_date(trip.start_date),_as_date(trip.end_date),list(places.values()));byday={x.get("date"):x for x in forecasts};members=_member_ids(db,trip)
-    protected={r[0] for r in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_([r.id for r in rows])).distinct().all()}
-    existing=db.query(Notification).filter(Notification.trip_id==trip.id,Notification.type.in_(["WEATHER","TRAFFIC","CLOSED"])).all()
-    # Dedupe by item + current place + trigger; read flags never reset on refresh.
-    keys={(n.user_id,(n.action_payload or {}).get("item_id"),(n.action_payload or {}).get("affected_place_id"),(n.action_payload or {}).get("trigger")) for n in existing}
-    previous_by_day={};created=0;checked=0;available_weather=sum(bool(x.get("available")) for x in forecasts);traffic_checked=0
-    for item in rows:
-        previous=previous_by_day.get(item.day_number);previous_by_day[item.day_number]=item
-        place=places.get(item.place_id);day=_as_date(trip.start_date)+timedelta(days=item.day_number-1)
-        if not place or item.id in protected or item.status not in ("PENDING",None) or day<today:continue
+async def refresh_smart_notices(trip_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Explicit refresh; only real provider evidence creates or upgrades weather/traffic warnings."""
+    uid = user.id
+
+    # Phase 1: short read & snapshot (no row lock held across Weather/Maps calls).
+    trip = _get_trip(db, trip_id, uid, lock=False)
+    if trip.status != "ACTIVE":
+        _error(409, "Chỉ cập nhật cảnh báo cho lịch ACTIVE")
+    start_d, end_d = _trip_dates(trip)
+    days_count = _days_count_from_dates(start_d, end_d)
+    schedule = _trip_schedule(trip)
+    expected_schedule_fp = schedule.fingerprint() if schedule is not None else ""
+    rows = q.list_itinerary_rows(db, trip.id)
+    row_snaps = [_ItinerarySnapshot.from_orm(r) for r in rows]
+    expected_revision = _revision(trip)
+    expected_fp = _itinerary_fingerprint(rows)
+    places = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _all_places(db, {r.place_id for r in rows if r.place_id}).items()}
+    candidates = [
+        _PlaceSnapshot.from_orm(p)
+        for p in db.query(Place)
+        .filter(Place.verification_status == "verified", Place.city.ilike(f"%{_city(trip.destination_city or '')}%"))
+        .all()
+    ]
+    catalog = {**places, **{c.id: c for c in candidates}}
+    members = _member_ids(db, trip)
+    party = _party_size(db, trip)
+    total_budget = float(trip.total_budget or 0)
+    protected = {r[0] for r in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_([r.id for r in rows])).distinct().all()} if rows else set()
+    existing = db.query(Notification).filter(Notification.trip_id == trip.id, Notification.type.in_(["WEATHER", "TRAFFIC", "CLOSED"])).all()
+    existing_snaps = [_NoticeSnapshot.from_orm(n) for n in existing]
+    existing_by_trigger: dict[tuple[str | None, str | None, str | None], list[_NoticeSnapshot]] = {}
+    for snap in existing_snaps:
+        tkey = (
+            snap.action_payload.get("item_id"),
+            snap.action_payload.get("affected_place_id"),
+            snap.action_payload.get("trigger"),
+        )
+        existing_by_trigger.setdefault(tkey, []).append(snap)
+    stored_plan = (
+        _stored_plan(
+            row_snaps,
+            days_count=days_count,
+            transport_only_days=schedule.transport_only_days if (schedule is not None and schedule.has_constraints) else None,
+            allow_all_transport=bool(schedule is not None and schedule.is_all_transport_only),
+        )
+        if row_snaps
+        else None
+    )
+    db.rollback()
+
+    # Phase 2: external Weather & Maps checks outside DB transaction.
+    now = datetime.now(LOCAL_TZ)
+    today = now.date()
+    now_mins = now.hour * 60 + now.minute
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+    forecasts = await _get_forecasts(start_d, end_d, list(places.values()), forecast_cache=forecast_cache)
+    byday = {x.get("date"): x for x in forecasts}
+
+    previous_by_day: dict[int, _ItinerarySnapshot] = {}
+    checked = 0
+    available_weather = sum(bool(x.get("available")) for x in forecasts)
+    traffic_checked = 0
+    pending_creates: list[dict[str, Any]] = []
+    pending_updates: list[dict[str, Any]] = []
+
+    for item in row_snaps:
+        previous = previous_by_day.get(item.day_number)
+        previous_by_day[item.day_number] = item
+        place = places.get(item.place_id or "")
+        day = start_d + timedelta(days=item.day_number - 1)
+        if not place or item.id in protected or item.status not in ("PENDING", None) or day < today:
+            continue
         try:
-            if day==today and _minutes(item.end_time)<=now_mins:continue
-        except ValueError:continue
-        checked+=1;triggers=[];forecast=byday.get(day.isoformat())
-        if forecast and forecast.get("available") and float(forecast.get("rain_probability_percent") or 0)>=70 and place.is_indoor is not True:
-            triggers.append(("rain",f"Dự báo ngày {day.isoformat()} có xác suất mưa tối đa {forecast['rain_probability_percent']}%; đây là dự báo theo ngày, không phải theo giờ tham quan."))
-        if day==today and previous and places.get(previous.place_id):
-            route=await _route_between(places[previous.place_id],place)
-            if route.get("traffic_status") in ("HEAVY","NORMAL"):traffic_checked+=1
-            if route.get("traffic_status")=="HEAVY":triggers.append(("traffic",f"Google Routes hiện báo chậm khoảng {route['traffic_delay_mins']} phút trên chặng này."))
-        if place.verification_status!="verified":triggers.append(("closure","Địa điểm không còn trạng thái đã xác minh; cần kiểm tra lại, chưa khẳng định đã đóng cửa."))
-        for trigger,evidence in triggers:
-            recipients=[uid for uid in members if (uid,item.id,item.place_id,trigger) not in keys]
-            if not recipients:continue
-            suggestion=await _suggest_incident(db,trip,rows,item,trigger,forecasts);candidate=suggestion.candidate if suggestion else None
-            if trigger=="closure":title="Cần xác minh địa điểm";message=f"Kiểm tra lại {place.name}."
-            else:title,message=format_replan_notice(trigger,place.name,candidate.name if candidate else None)
-            action={"item_id":item.id,"affected_place_id":item.place_id,"trigger":trigger,"suggested_place_id":candidate.id if candidate else None,"verified":bool(suggestion and suggestion.report and suggestion.report.verified),"resolved":False,"start_time":item.start_time,"end_time":item.end_time}
-            for uid in recipients:
-                db.add(Notification(trip_id=trip.id,user_id=uid,type={"rain":"WEATHER","traffic":"TRAFFIC","closure":"CLOSED"}[trigger],title=title,message=message+" "+evidence,action_payload=action.copy(),is_read=False));created+=1;keys.add((uid,item.id,item.place_id,trigger))
-    db.commit();return {"trip_id":trip.id,"created":created,"items_checked":checked,"weather_days_available":available_weather,"traffic_legs_checked":traffic_checked,"unread_count":q.count_unread_notifications(db,user.id,trip.id)}
+            if day == today and _minutes(item.end_time) <= now_mins:
+                continue
+        except ValueError:
+            continue
+        checked += 1
+        triggers: list[tuple[str, str, str | None]] = []
+        forecast = byday.get(day.isoformat())
+        if forecast and forecast.get("available") and forecast.get("rain_probability_percent") is not None and float(forecast["rain_probability_percent"]) >= 70 and place.is_indoor is not True:
+            triggers.append((
+                "rain",
+                f"Dự báo ngày {day.isoformat()} có xác suất mưa tối đa {forecast['rain_probability_percent']}%; đây là dự báo theo ngày, không phải theo giờ tham quan.",
+                None,
+            ))
+        if day == today and previous and places.get(previous.place_id or ""):
+            route = await _route_between(places[previous.place_id], place, route_cache=route_cache)
+            if route.get("traffic_status") in ("HEAVY", "NORMAL"):
+                traffic_checked += 1
+            if route.get("traffic_status") == "HEAVY":
+                provider_label = _routing_provider_label(route.get("source"))
+                triggers.append((
+                    "traffic",
+                    f"{provider_label} hiện báo chậm khoảng {route['traffic_delay_mins']} phút trên chặng này.",
+                    route.get("source"),
+                ))
+        if place.verification_status != "verified":
+            triggers.append((
+                "closure",
+                "Địa điểm không còn trạng thái đã xác minh; cần kiểm tra lại, chưa khẳng định đã đóng cửa.",
+                None,
+            ))
+
+        for trigger, evidence, traffic_source in triggers:
+            if stored_plan is None:
+                continue
+            tkey = (item.id, item.place_id, trigger)
+            prior_for_trigger = existing_by_trigger.get(tkey, [])
+            prior_users = {n.user_id for n in prior_for_trigger}
+            missing_members = [member_uid for member_uid in members if member_uid not in prior_users]
+            # R01: allow re-evaluating unresolved/undismissed notices that still lack a verified replacement.
+            upgradeable = [
+                n
+                for n in prior_for_trigger
+                if not (n.action_payload.get("resolved") or n.action_payload.get("dismissed"))
+                and not (n.action_payload.get("suggested_place_id") and n.action_payload.get("verified"))
+            ]
+            if not missing_members and not upgradeable:
+                continue
+
+            suggestion = await _suggest_incident_snapshot(
+                plan=stored_plan,
+                row_snaps=row_snaps,
+                item=item,
+                place=place,
+                candidates=candidates,
+                catalog=catalog,
+                start_date=start_d,
+                end_date=end_d,
+                total_budget=total_budget,
+                party_size=party,
+                trigger=trigger,
+                forecasts=forecasts,
+                forecast_cache=forecast_cache,
+                route_cache=route_cache,
+                schedule=schedule,
+            )
+            candidate = suggestion.candidate if suggestion else None
+            is_verified = bool(candidate is not None and suggestion and suggestion.report and suggestion.report.verified)
+            if trigger == "closure":
+                title = "Cần xác minh địa điểm"
+                message = f"Kiểm tra lại {place.name}."
+            else:
+                title, message = format_replan_notice(trigger, place.name, candidate.name if is_verified else None)
+            action: dict[str, Any] = {
+                "item_id": item.id,
+                "affected_place_id": item.place_id,
+                "trigger": trigger,
+                "suggested_place_id": candidate.id if is_verified else None,
+                "verified": is_verified,
+                "resolved": False,
+                "start_time": item.start_time,
+                "end_time": item.end_time,
+            }
+            if traffic_source:
+                action["traffic_provider"] = traffic_source
+            notice_spec = {
+                "item_id": item.id,
+                "place_id": item.place_id,
+                "start_time": item.start_time,
+                "end_time": item.end_time,
+                "trigger": trigger,
+                "notice_type": {"rain": "WEATHER", "traffic": "TRAFFIC", "closure": "CLOSED"}[trigger],
+                "title": title,
+                "message": message + " " + evidence,
+                "action": action,
+            }
+            if missing_members:
+                pending_creates.append(notice_spec)
+            if upgradeable and is_verified:
+                pending_updates.append(notice_spec)
+
+    # Phase 3: short locked write transaction to persist non-stale, deduplicated notices and upgrades.
+    created = 0
+    updated = 0
+    try:
+        trip = _get_trip(db, trip_id, uid, lock=True)
+        if trip.status != "ACTIVE":
+            _error(409, "Chỉ cập nhật cảnh báo cho lịch ACTIVE")
+        current_rows_list = q.list_itinerary_rows(db, trip.id)
+        current_fp = _itinerary_fingerprint(current_rows_list)
+        current_revision = _revision(trip)
+        current_schedule = _trip_schedule(trip)
+        current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        # R01: never persist suggestions calculated against an outdated itinerary/revision/schedule.
+        if current_revision == expected_revision and current_fp == expected_fp and current_schedule_fp == expected_schedule_fp:
+            current_rows = {r.id: r for r in current_rows_list}
+            current_members = _member_ids(db, trip)
+            current_protected = (
+                {r[0] for r in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_(current_rows)).distinct().all()}
+                if current_rows
+                else set()
+            )
+            current_existing = db.query(Notification).filter(Notification.trip_id == trip.id, Notification.type.in_(["WEATHER", "TRAFFIC", "CLOSED"])).all()
+            current_by_key: dict[tuple[str, str | None, str | None, str | None], Notification] = {}
+            for existing_row in current_existing:
+                ep = existing_row.action_payload or {}
+                dkey = (existing_row.user_id, ep.get("item_id"), ep.get("affected_place_id"), ep.get("trigger"))
+                current_by_key[dkey] = existing_row
+
+            for upd in pending_updates:
+                live_item = current_rows.get(upd["item_id"])
+                if (
+                    live_item is None
+                    or live_item.id in current_protected
+                    or live_item.status not in ("PENDING", None)
+                    or live_item.place_id != upd["place_id"]
+                    or live_item.start_time != upd["start_time"]
+                    or live_item.end_time != upd["end_time"]
+                ):
+                    continue
+                for member_uid in current_members:
+                    dkey = (member_uid, upd["item_id"], upd["place_id"], upd["trigger"])
+                    live_notice = current_by_key.get(dkey)
+                    if live_notice is None:
+                        continue
+                    live_payload = dict(live_notice.action_payload or {})
+                    if live_payload.get("resolved") or live_payload.get("dismissed"):
+                        continue
+                    if live_payload.get("suggested_place_id") and live_payload.get("verified"):
+                        continue
+                    # Preserve notification.id and each member's is_read flag.
+                    live_notice.title = upd["title"]
+                    live_notice.message = upd["message"]
+                    live_notice.action_payload = {**live_payload, **upd["action"]}
+                    updated += 1
+
+            for notice in pending_creates:
+                live_item = current_rows.get(notice["item_id"])
+                if (
+                    live_item is None
+                    or live_item.id in current_protected
+                    or live_item.status not in ("PENDING", None)
+                    or live_item.place_id != notice["place_id"]
+                    or live_item.start_time != notice["start_time"]
+                    or live_item.end_time != notice["end_time"]
+                ):
+                    continue
+                for member_uid in current_members:
+                    dkey = (member_uid, notice["item_id"], notice["place_id"], notice["trigger"])
+                    if dkey in current_by_key:
+                        continue
+                    new_row = Notification(
+                        trip_id=trip.id,
+                        user_id=member_uid,
+                        type=notice["notice_type"],
+                        title=notice["title"],
+                        message=notice["message"],
+                        action_payload=notice["action"].copy(),
+                        is_read=False,
+                    )
+                    db.add(new_row)
+                    created += 1
+                    current_by_key[dkey] = new_row
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+
+    return {
+        "trip_id": trip.id,
+        "created": created,
+        "updated": updated,
+        "items_checked": checked,
+        "weather_days_available": available_weather,
+        "traffic_legs_checked": traffic_checked,
+        "unread_count": q.count_unread_notifications(db, uid, trip.id),
+    }
 
 
-@router.post("/{trip_id}/resolve-conflict",dependencies=[Depends(require_ai_rate_limit)])
-async def resolve_conflict(trip_id:str,payload:ResolveConflictRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,lock=True)
-    if trip.status!="ACTIVE":_error(409,"Chỉ xử lý lịch ACTIVE")
-    notice=db.query(Notification).filter(Notification.id==payload.notification_id,Notification.user_id==user.id,Notification.trip_id==trip.id).first()
-    if not notice:_error(404,"Không tìm thấy thông báo")
-    action=dict(notice.action_payload or {});item_id=action.get("item_id")
-    if action.get("resolved") or action.get("dismissed"):_error(409,"Thông báo đã xử lý")
-    if not item_id or notice.type not in {"WEATHER","TRAFFIC","CLOSED"}:_error(422,"Thông báo không phải đề xuất đổi điểm")
-    if payload.item_id and payload.item_id!=item_id:_error(409,"item_id không khớp thông báo")
+@router.post("/{trip_id}/resolve-conflict", dependencies=[Depends(require_ai_rate_limit)])
+async def resolve_conflict(
+    trip_id: str,
+    payload: ResolveConflictRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    uid = user.id
+
     if not payload.accept_alternative:
-        notice.action_payload={**action,"dismissed":True};notice.is_read=True;db.commit()
-        return {"resolved":False,"dismissed":True,"notification_id":str(notice.id),"updated_trip":_trip_detail(db,trip),"unread_count":q.count_unread_notifications(db,user.id,trip.id)}
-    rows=q.list_itinerary_rows(db,trip.id);item=next((r for r in rows if r.id==item_id),None)
-    if not item or item.place_id!=action.get("affected_place_id") or item.start_time!=action.get("start_time") or item.end_time!=action.get("end_time"):_error(409,"Lịch trình đã thay đổi; làm mới thông báo")
-    if item.status not in (None,"PENDING") or db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id==item.id).first():_error(409,"Điểm đã check-in hoặc kết thúc")
-    now=datetime.now(LOCAL_TZ)
-    visit_day=_as_date(trip.start_date)+timedelta(days=item.day_number-1)
-    if visit_day<now.date() or (visit_day==now.date() and _minutes(item.end_time)<=now.hour*60+now.minute):
-        _error(409,"Điểm đã qua thời gian tham quan")
-    candidate=db.get(Place,action.get("suggested_place_id")) if action.get("suggested_place_id") else None
-    if not candidate or candidate.verification_status!="verified":_error(409,"Chưa có phương án thay thế hợp lệ")
-    if action.get("trigger")=="rain" and candidate.is_indoor is not True:_error(409,"Phương án không còn phù hợp thời tiết")
-    if any(r.place_id==candidate.id for r in rows):_error(409,"Địa điểm thay thế đã có trong lịch trình")
-    plan=_stored_plan(rows);same_day=[r for r in rows if r.day_number==item.day_number];index=next(i for i,r in enumerate(same_day) if r.id==item.id);data=plan.model_dump()
-    data["days"][item.day_number-1]["stops"][index].update(place_id=candidate.id,ai_reason="Đổi điểm theo Smart Notice đã được xác nhận.")
-    new_plan=PlanDraft.model_validate(data);party=_party_size(db,trip);report,places=await _check_plan(db,trip,new_plan,party,incident=True)
-    if action.get("trigger")=="traffic" and index>0:
-        leg=await _route_between(places.get(same_day[index-1].place_id),candidate)
-        if not leg.get("verified") or leg.get("traffic_status")!="NORMAL":_error(409,"Chưa xác minh được tuyến thay thế không ùn tắc")
+        # Dismiss path: pure short DB write (no external API calls).
+        try:
+            trip = _get_trip(db, trip_id, uid, lock=True)
+            if trip.status != "ACTIVE":
+                _error(409, "Chỉ xử lý lịch ACTIVE")
+            notice = db.query(Notification).filter(
+                Notification.id == payload.notification_id,
+                Notification.user_id == uid,
+                Notification.trip_id == trip.id,
+            ).first()
+            if not notice:
+                _error(404, "Không tìm thấy thông báo")
+            action = dict(notice.action_payload or {})
+            item_id = action.get("item_id")
+            if action.get("resolved") or action.get("dismissed"):
+                _error(409, "Thông báo đã xử lý")
+            if not item_id or notice.type not in {"WEATHER", "TRAFFIC", "CLOSED"}:
+                _error(422, "Thông báo không phải đề xuất đổi điểm")
+            if payload.item_id and payload.item_id != item_id:
+                _error(409, "item_id không khớp thông báo")
+            notice.action_payload = {**action, "dismissed": True}
+            notice.is_read = True
+            _commit_or_rollback(db)
+        except HTTPException:
+            db.rollback()
+            raise
+        return {
+            "resolved": False,
+            "dismissed": True,
+            "notification_id": str(notice.id),
+            "updated_trip": _trip_detail(db, trip),
+            "unread_count": q.count_unread_notifications(db, uid, trip.id),
+        }
+
+    # Accept path: Phase 1 short read & snapshot.
+    trip = _get_trip(db, trip_id, uid, lock=False)
+    if trip.status != "ACTIVE":
+        _error(409, "Chỉ xử lý lịch ACTIVE")
+    start_d, end_d = _trip_dates(trip)
+    notice = db.query(Notification).filter(
+        Notification.id == payload.notification_id,
+        Notification.user_id == uid,
+        Notification.trip_id == trip.id,
+    ).first()
+    if not notice:
+        _error(404, "Không tìm thấy thông báo")
+    action = dict(notice.action_payload or {})
+    item_id = action.get("item_id")
+    if action.get("resolved") or action.get("dismissed"):
+        _error(409, "Thông báo đã xử lý")
+    if not item_id or notice.type not in {"WEATHER", "TRAFFIC", "CLOSED"}:
+        _error(422, "Thông báo không phải đề xuất đổi điểm")
+    if payload.item_id and payload.item_id != item_id:
+        _error(409, "item_id không khớp thông báo")
+
+    rows = q.list_itinerary_rows(db, trip.id)
+    item = next((r for r in rows if r.id == item_id), None)
+    if not item or item.place_id != action.get("affected_place_id") or item.start_time != action.get("start_time") or item.end_time != action.get("end_time"):
+        _error(409, "Lịch trình đã thay đổi; làm mới thông báo")
+    if item.status not in (None, "PENDING") or db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id == item.id).first():
+        _error(409, "Điểm đã check-in hoặc kết thúc")
+
+    now = datetime.now(LOCAL_TZ)
+    visit_day = start_d + timedelta(days=item.day_number - 1)
+    try:
+        item_end_mins = _minutes(item.end_time)
+    except ValueError:
+        _error(409, "Khung giờ của điểm chưa hợp lệ")
+    if visit_day < now.date() or (visit_day == now.date() and item_end_mins <= now.hour * 60 + now.minute):
+        _error(409, "Điểm đã qua thời gian tham quan")
+
+    candidate_orm = db.get(Place, action.get("suggested_place_id")) if action.get("suggested_place_id") else None
+    if not candidate_orm or candidate_orm.verification_status != "verified":
+        _error(409, "Chưa có phương án thay thế hợp lệ")
+    if action.get("trigger") == "rain" and candidate_orm.is_indoor is not True:
+        _error(409, "Phương án không còn phù hợp thời tiết")
+    if any(r.place_id == candidate_orm.id for r in rows):
+        _error(409, "Địa điểm thay thế đã có trong lịch trình")
+
+    days_count = _days_count_from_dates(start_d, end_d)
+    schedule = _trip_schedule(trip)
+    expected_schedule_fp = schedule.fingerprint() if schedule is not None else ""
+    plan = _stored_plan(
+        rows,
+        days_count=days_count,
+        transport_only_days=schedule.transport_only_days if (schedule is not None and schedule.has_constraints) else None,
+        allow_all_transport=bool(schedule is not None and schedule.is_all_transport_only),
+    )
+    same_day = [r for r in rows if r.day_number == item.day_number]
+    index = next(i for i, r in enumerate(same_day) if r.id == item.id)
+    data = plan.model_dump()
+    data["days"][item.day_number - 1]["stops"][index].update(
+        place_id=candidate_orm.id,
+        ai_reason="Đổi điểm theo Smart Notice đã được xác nhận.",
+    )
+    new_plan = PlanDraft.model_validate(
+        data,
+        context={"transport_only_days": set(schedule.transport_only_days)} if (schedule is not None and schedule.has_constraints) else None,
+    )
+    party = _party_size(db, trip)
+    expected_revision = _revision(trip)
+    expected_fp = _itinerary_fingerprint(rows)
+    expected_budget = float(trip.total_budget or 0)
+    destination_city = trip.destination_city or ""
+    ids_map = {(r.day_number, r.order_index): r.id for r in rows}
+    prev_place_id = same_day[index - 1].place_id if index > 0 else None
+    candidate_id = candidate_orm.id
+    candidate_name = candidate_orm.name
+    candidate_snap = _PlaceSnapshot.from_orm(candidate_orm)
+    new_place_ids = {s.place_id for d in new_plan.days for s in d.stops}
+    place_snaps = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _get_verified_places(db, new_place_ids, destination_city).items()}
+    db.rollback()
+
+    # Phase 2: external Weather & Maps verification outside DB transaction.
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
+    report, forecasts = await _check_plan_snapshot(
+        new_plan,
+        place_snaps,
+        start_date=start_d,
+        end_date=end_d,
+        total_budget=expected_budget,
+        party_size=party,
+        incident=True,
+        schedule=schedule,
+        forecast_cache=forecast_cache,
+        route_cache=route_cache,
+    )
+    if action.get("trigger") == "traffic" and index > 0:
+        leg = await _route_between(place_snaps.get(prev_place_id or ""), candidate_snap, route_cache=route_cache)
+        if not leg.get("verified") or leg.get("traffic_status") != "NORMAL":
+            _error(409, "Chưa xác minh được tuyến thay thế không ùn tắc")
     _require_feasible(report)
-    ids={(r.day_number,r.order_index):r.id for r in rows};await _write_plan(db,trip,new_plan,places,party,existing_ids=ids)
-    for other in db.query(Notification).filter(Notification.trip_id==trip.id).all():
-        p=dict(other.action_payload or {})
-        if p.get("item_id")==item_id and p.get("affected_place_id")==action.get("affected_place_id") and other.type in {"WEATHER","TRAFFIC","CLOSED"}:
-            other.action_payload={**p,"resolved":True,"resolved_place_id":candidate.id};
-            if other.user_id==user.id:other.is_read=True
-    _store_meta(trip,_revision=int(_meta(trip).get("_revision",1))+1,_warnings=_warnings(report));db.commit()
-    return {"resolved":True,"notification_id":str(notice.id),"replaced_item_id":item_id,"summary":f"Đã thay bằng {candidate.name}","updated_trip":_trip_detail(db,trip,report=report),"unread_count":q.count_unread_notifications(db,user.id,trip.id)}
+    legs = await _compute_plan_legs(new_plan, place_snaps, route_cache=route_cache)
+
+    # Phase 3: short locked write transaction with re-verification.
+    try:
+        trip = _get_trip(db, trip_id, uid, lock=True)
+        if trip.status != "ACTIVE":
+            _error(409, "Chỉ xử lý lịch ACTIVE")
+        live_notice = db.query(Notification).filter(
+            Notification.id == payload.notification_id,
+            Notification.user_id == uid,
+            Notification.trip_id == trip.id,
+        ).first()
+        if not live_notice:
+            _error(404, "Không tìm thấy thông báo")
+        live_action = dict(live_notice.action_payload or {})
+        if live_action.get("resolved") or live_action.get("dismissed"):
+            _error(409, "Thông báo đã xử lý")
+
+        current_rows = q.list_itinerary_rows(db, trip.id)
+        current_schedule = _trip_schedule(trip)
+        current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        if _revision(trip) != expected_revision or _itinerary_fingerprint(current_rows) != expected_fp or current_schedule_fp != expected_schedule_fp:
+            _error(409, "Lịch trình đã thay đổi trong lúc xử lý; vui lòng làm mới thông báo.", code="CONCURRENT_MODIFICATION")
+        if db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id == item_id).first():
+            _error(409, "Điểm đã check-in hoặc kết thúc")
+
+        verified_places = _get_verified_places(db, new_place_ids, destination_city)
+        if new_place_ids - verified_places.keys():
+            _error(409, "Chưa có phương án thay thế hợp lệ")
+        _write_plan_sync(db, trip, new_plan, verified_places, party, legs=legs, existing_ids=ids_map)
+
+        for other in db.query(Notification).filter(Notification.trip_id == trip.id).all():
+            p = dict(other.action_payload or {})
+            if p.get("item_id") == item_id and p.get("affected_place_id") == action.get("affected_place_id") and other.type in {"WEATHER", "TRAFFIC", "CLOSED"}:
+                other.action_payload = {**p, "resolved": True, "resolved_place_id": candidate_id}
+                if other.user_id == uid:
+                    other.is_read = True
+        _store_meta(trip, _revision=expected_revision + 1, _warnings=_warnings(report))
+        _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+
+    return {
+        "resolved": True,
+        "notification_id": str(payload.notification_id),
+        "replaced_item_id": item_id,
+        "summary": f"Đã thay bằng {candidate_name}",
+        "updated_trip": _trip_detail(db, trip, report=report, forecasts=forecasts),
+        "unread_count": q.count_unread_notifications(db, uid, trip.id),
+    }
 
 
-def _expense_public(exp:Expense)->dict:
-    return {"expense_id":exp.id,"trip_id":exp.trip_id,"payer_id":exp.payer_id,"title":exp.title,"amount":float(exp.amount),"category":exp.category,"itinerary_id":exp.itinerary_id,"split_type":exp.split_type,"created_at":_iso(exp.created_at),"splits":[{"user_id":s.user_id,"owed_amount":float(s.owed_amount),"is_settled":s.is_settled} for s in exp.splits]}
+def _expense_public(exp: Expense) -> dict:
+    return {
+        "expense_id": exp.id,
+        "trip_id": exp.trip_id,
+        "payer_id": exp.payer_id,
+        "title": exp.title,
+        "amount": float(exp.amount),
+        "category": exp.category,
+        "itinerary_id": exp.itinerary_id,
+        "split_type": exp.split_type,
+        "created_at": _iso(exp.created_at),
+        "splits": [{"user_id": s.user_id, "owed_amount": float(s.owed_amount), "is_settled": s.is_settled} for s in exp.splits],
+    }
 
 
-def _expenses_summary(db:Session,trip:Trip)->dict:
-    rows=q.list_expenses(db,trip.id);balances=calculate_balances(rows,_member_ids(db,trip));transfers=simplify_debts(balances)
-    total=sum((Decimal(str(e.amount)) for e in rows),Decimal(0));by_category={}
+def _expenses_summary(db: Session, trip: Trip) -> dict:
+    rows = q.list_expenses(db, trip.id)
+    balances = calculate_balances(rows, _member_ids(db, trip))
+    transfers = simplify_debts(balances)
+    total = sum((Decimal(str(e.amount)) for e in rows), Decimal(0))
+    by_category: dict[str, Decimal] = {}
     for e in rows:
-        key=e.category or "other";by_category[key]=by_category.get(key,Decimal(0))+Decimal(str(e.amount))
-    return {"trip_id":trip.id,"currency":"VND","total_expenses":float(total),"total_budget":float(trip.total_budget or 0),"remaining_budget":float(Decimal(str(trip.total_budget or 0))-total),"expenses":[_expense_public(e) for e in rows],"by_category":{k:float(v) for k,v in by_category.items()},"balances":[{"user_id":uid,"net_amount":float(value)} for uid,value in sorted(balances.items())],"transfers":[{**t,"amount":float(t["amount"])} for t in transfers],"members":q.list_trip_members(db,trip)}
+        key = e.category or "other"
+        by_category[key] = by_category.get(key, Decimal(0)) + Decimal(str(e.amount))
+    return {
+        "trip_id": trip.id,
+        "currency": "VND",
+        "total_expenses": float(total),
+        "total_budget": float(trip.total_budget or 0),
+        "remaining_budget": float(Decimal(str(trip.total_budget or 0)) - total),
+        "expenses": [_expense_public(e) for e in rows],
+        "by_category": {k: float(v) for k, v in by_category.items()},
+        "balances": [{"user_id": uid, "net_amount": float(value)} for uid, value in sorted(balances.items())],
+        "transfers": [{**t, "amount": float(t["amount"])} for t in transfers],
+        "members": q.list_trip_members(db, trip),
+    }
 
 
 @router.get("/{trip_id}/expenses")
-def get_expenses(trip_id:str,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    return _expenses_summary(db,_get_trip(db,trip_id,user,dates=False))
+def get_expenses(trip_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _expenses_summary(db, _get_trip(db, trip_id, user, dates=False))
 
 
-@router.post("/{trip_id}/expenses",status_code=201)
-def add_expense(trip_id:str,payload:ExpenseRequest,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,lock=True,dates=False);_editable(trip);members=set(_member_ids(db,trip));payer=payload.payer_id or user.id
-    if payer not in members:_error(422,"Người trả tiền không thuộc nhóm")
-    if payer!=user.id and trip.owner_id!=user.id:_error(403,"Chỉ chủ nhóm được ghi khoản chi thay thành viên khác")
-    if payload.itinerary_id and not db.query(Itinerary.id).filter(Itinerary.id==payload.itinerary_id,Itinerary.trip_id==trip.id).first():_error(422,"Điểm chi tiêu không thuộc chuyến đi")
+@router.post("/{trip_id}/expenses", status_code=201)
+def add_expense(trip_id: str, payload: ExpenseRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    trip = _get_trip(db, trip_id, user, lock=True, dates=False)
+    _editable(trip)
+    members = set(_member_ids(db, trip))
+    payer = payload.payer_id or user.id
+    if payer not in members:
+        _error(422, "Người trả tiền không thuộc nhóm")
+    if payer != user.id and trip.owner_id != user.id:
+        _error(403, "Chỉ chủ nhóm được ghi khoản chi thay thành viên khác")
+    if payload.itinerary_id and not db.query(Itinerary.id).filter(Itinerary.id == payload.itinerary_id, Itinerary.trip_id == trip.id).first():
+        _error(422, "Điểm chi tiêu không thuộc chuyến đi")
     try:
-        if payload.split_type=="EQUAL":
-            ids=payload.participant_ids or sorted(members)
-            if not set(ids)<=members:raise ValueError("Thành viên chia tiền không thuộc chuyến đi")
-            shares=split_equal(payload.amount,ids)
+        if payload.split_type == "EQUAL":
+            ids = payload.participant_ids or sorted(members)
+            if not set(ids) <= members:
+                raise ValueError("Thành viên chia tiền không thuộc chuyến đi")
+            shares = split_equal(payload.amount, ids)
         else:
-            custom={s.user_id:s.amount for s in payload.splits or []}
-            if not set(custom)<=members:raise ValueError("Thành viên chia tiền không thuộc chuyến đi")
-            shares=split_custom(payload.amount,custom)
-    except ValueError as exc:_error(422,str(exc))
-    exp=q.create_expense_and_splits(db,trip_id=trip.id,payer_id=payer,title=payload.title,amount=payload.amount,category=payload.category,split_type=payload.split_type,shares=shares,itinerary_id=payload.itinerary_id)
-    db.commit();return {"expense":_expense_public(exp),**_expenses_summary(db,trip)}
+            custom = {s.user_id: s.amount for s in payload.splits or []}
+            if not set(custom) <= members:
+                raise ValueError("Thành viên chia tiền không thuộc chuyến đi")
+            shares = split_custom(payload.amount, custom)
+    except ValueError as exc:
+        expense_messages = {
+            "Custom shares must equal total amount": "Tổng các phần chia phải bằng đúng tổng số tiền khoản chi.",
+            "Custom shares cannot be empty": "Danh sách chia tiền tùy chỉnh không được để trống.",
+            "Participants must be non-empty and unique": "Danh sách thành viên chia tiền không hợp lệ hoặc bị trùng.",
+            "Invalid money amount": "Số tiền khoản chi không hợp lệ.",
+            "Money supports at most two decimal places": "Số tiền chỉ hỗ trợ tối đa 2 chữ số thập phân.",
+        }
+        raw_msg = str(exc)
+        _error(422, expense_messages.get(raw_msg, raw_msg))
+    exp = q.create_expense_and_splits(
+        db,
+        trip_id=trip.id,
+        payer_id=payer,
+        title=payload.title,
+        amount=payload.amount,
+        category=payload.category,
+        split_type=payload.split_type,
+        shares=shares,
+        itinerary_id=payload.itinerary_id,
+    )
+    _commit_or_rollback(db)
+    return {"expense": _expense_public(exp), **_expenses_summary(db, trip)}
 
 
 @router.get("/{trip_id}/export/pdf")
-@router.get("/{trip_id}/pdf",include_in_schema=False)
-def download_pdf(trip_id:str,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
-    trip=_get_trip(db,trip_id,user,dates=False);detail=_trip_detail(db,trip)
-    if not detail["days"]:_error(409,"Chưa có lịch trình để xuất")
-    detail["expenses_summary"]=_expenses_summary(db,trip)
-    try:content=export_trip_pdf(detail)
-    except (ImportError,RuntimeError) as exc:_error(503,f"Chưa cấu hình xuất PDF: {exc}")
-    return Response(content=content,media_type="application/pdf",headers={"Content-Disposition":f'attachment; filename="TripWise-{trip.id}.pdf"',"Cache-Control":"private, no-store"})
+@router.get("/{trip_id}/pdf", include_in_schema=False)
+def download_pdf(trip_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    trip = _get_trip(db, trip_id, user, dates=False)
+    detail = _trip_detail(db, trip)
+    if not detail["days"]:
+        _error(409, "Chưa có lịch trình để xuất")
+    detail["expenses_summary"] = _expenses_summary(db, trip)
+    try:
+        content = export_trip_pdf(detail)
+    except (ImportError, RuntimeError) as exc:
+        logger.warning("PDF export unavailable (%s)", type(exc).__name__)
+        _error(503, "Tính năng xuất PDF hiện chưa sẵn sàng trên máy chủ.")
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="TripWise-{trip.id}.pdf"', "Cache-Control": "private, no-store"},
+    )

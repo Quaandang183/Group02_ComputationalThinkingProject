@@ -1,7 +1,7 @@
 """TripWise API entry point, with legacy /api and Frontend /api/v1 routes."""
 from contextlib import asynccontextmanager
-import os
 from fastapi import FastAPI,Request,APIRouter,Depends,HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
@@ -18,6 +18,7 @@ from app.api.auth_routes import router as auth_router,RegisterRequest,LoginReque
 from app.api.dependencies import get_current_user
 from app.api.trip_routes import router as trip_router
 from app.api.culture_routes import router as culture_router
+from app.api.assistant_routes import router as assistant_router
 
 @asynccontextmanager
 async def lifespan(app:FastAPI):
@@ -30,7 +31,41 @@ app.add_middleware(SlowAPIMiddleware)
 
 @app.exception_handler(RateLimitExceeded)
 async def custom_rate_limit_handler(request:Request,exc:RateLimitExceeded):
-    return JSONResponse(status_code=429,content={"detail":"Bạn đang thao tác quá nhanh. Vui lòng thử lại sau."})
+    message="Bạn đang thao tác quá nhanh. Vui lòng thử lại sau."
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail":message,
+            "error":{"code":"RATE_LIMIT_EXCEEDED","message":message,"details":[]},
+        },
+    )
+
+@app.exception_handler(RequestValidationError)
+async def structured_validation_error(request: Request, exc: RequestValidationError):
+    """Keep FastAPI validation detail and add the Frontend Vietnamese error envelope."""
+    raw_errors = exc.errors()
+    details = []
+    for err in raw_errors:
+        loc = [str(part) for part in err.get("loc", ()) if part != "body"]
+        details.append({
+            "field": ".".join(loc) if loc else "body",
+            "message": str(err.get("msg", "Giá trị không hợp lệ")),
+            "type": str(err.get("type", "validation_error")),
+        })
+    first_field = details[0]["field"] if details else ""
+    message = (
+        f"Dữ liệu đầu vào không hợp lệ tại trường '{first_field}'."
+        if first_field and first_field != "body"
+        else "Dữ liệu đầu vào chưa hợp lệ. Vui lòng kiểm tra lại."
+    )
+    return JSONResponse(
+        status_code=422,
+        content=jsonable_encoder({
+            "detail": raw_errors,
+            "error": {"code": "VALIDATION_ERROR", "message": message, "details": details},
+        }),
+    )
+
 
 @app.exception_handler(StarletteHTTPException)
 async def structured_http_error(request: Request, exc: StarletteHTTPException):
@@ -46,9 +81,8 @@ async def structured_http_error(request: Request, exc: StarletteHTTPException):
         message, code, details = str(detail), f"HTTP_{exc.status_code}", []
     return JSONResponse(status_code=exc.status_code, content=jsonable_encoder({"detail":detail,"error":{"code":code,"message":message,"details":details}}), headers=exc.headers)
 
-raw_origins=os.getenv("ALLOWED_ORIGINS",settings.ALLOWED_ORIGINS)
-allowed_origins=[x.strip() for x in raw_origins.split(",") if x.strip()]
-if settings.APP_ENV=="development":
+allowed_origins=list(settings.cors_origins)
+if settings.APP_ENV.strip().lower()=="development":
     allowed_origins=list(dict.fromkeys(allowed_origins+["http://localhost:5173","http://127.0.0.1:5173","http://localhost","https://localhost","capacitor://localhost"]))
 app.add_middleware(CORSMiddleware,allow_origins=allowed_origins,allow_credentials="*" not in allowed_origins,allow_methods=["*"],allow_headers=["*"])
 
@@ -57,6 +91,7 @@ app.include_router(auth_router,prefix="/api/auth",tags=["Authentication"])
 app.include_router(trip_router,prefix="/api/trips",tags=["Trips & AI Planning"],include_in_schema=False)
 app.include_router(culture_router,prefix="/api",tags=["Culture & Smart Notice"],include_in_schema=False)
 app.include_router(trip_router,prefix="/api/v1/trips",tags=["Trips & AI Planning"])
+app.include_router(assistant_router,prefix="/api/v1/trips",tags=["Trip Assistant"])
 app.include_router(culture_router,prefix="/api/v1",tags=["Culture & Smart Notice"])
 
 # Adapter: the frontend contract expects a token on register, and user_id rather than id.

@@ -23,11 +23,38 @@ data. Honor dates, mandatory stops, exclusions, budget, availability and accessi
 Use preferences only to rank. Never invent hours, prices, coordinates, weather or routes.
 Use local HH:MM and one short, natural Vietnamese sentence per ai_reason. If a required
 condition cannot be met, return no_plan with a short Vietnamese failure.reason.
-The backend checks feasibility before an itinerary is applied."""
+Schedule only in supplied activity_windows when present; fixed travel and stays already
+block those times. When transport_only_days are provided, return every trip day in order
+with stops=[] for each day in transport_only_days and at least one sightseeing stop inside
+activity_windows for every other day. Never mark other days empty, never place stops on
+transport_only_days, and never modify fixed_events. Never repeat a visit; only candidates
+marked repeatable_across_days may recur on different days. Respect any available_days.
+Never invent a carrier, flight, departure, hotel, room availability or price. Null facts
+are unknown. If no windows were provided, do not infer travel, arrival or departure times.
+The backend checks feasibility before applying a draft."""
 
 
 def _compact_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def planning_response_schema() -> dict:
+    """Return the documented Gemini JSON Schema subset; validate fully in Python."""
+    def project(node: dict) -> dict:
+        result = {}
+        for key, value in node.items():
+            if key in {"$defs", "properties"}:
+                result[key] = {name: project(child) for name, child in value.items()}
+            elif key == "anyOf":
+                result[key] = [project(child) for child in value]
+            elif key == "items":
+                result[key] = project(value)
+            elif key in {"$ref", "type", "enum", "required", "minimum", "maximum",
+                         "minItems", "maxItems", "additionalProperties"}:
+                result[key] = value
+        return result
+
+    return project(PlanningResponse.model_json_schema())
 
 
 @lru_cache(maxsize=1)
@@ -37,10 +64,10 @@ def _system_instruction() -> str:
     )
 
 
-def build_planning_messages(context: dict) -> list[dict[str, str]]:
-    """Build compact messages while keeping the full output schema."""
+def build_planning_messages(context: dict, *, include_schema: bool = True) -> list[dict[str, str]]:
+    """Build compact messages; REST callers can pass JSON Schema separately."""
     return [
-        {"role": "system", "content": _system_instruction()},
+        {"role": "system", "content": _system_instruction() if include_schema else TRAVEL_AGENT_SYSTEM_PROMPT},
         {"role": "user", "content": _compact_json(context)},
     ]
 

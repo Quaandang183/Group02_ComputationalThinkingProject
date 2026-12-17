@@ -164,7 +164,7 @@ class Itinerary(Base):
     end_time = Column(String(10), nullable=True)    # "10:00"
     travel_time_mins = Column(Integer, default=0)
     distance_km = Column(Float, default=0.0)
-    estimated_cost = Column(Float, default=0.0)
+    estimated_cost = Column(Float, nullable=True, default=None)
     match_score = Column(Integer, default=0)  # % Hợp gu
     ai_reason = Column(Text, nullable=True)
     status = Column(String(20), default="PENDING")  # PENDING/IN_PROGRESS/COMPLETED/SKIPPED

@@ -65,9 +65,19 @@ def system(monkeypatch):
         plan=PlanDraft.model_validate({'days':[{'day_number':1,'stops':[{'place_id':'p1','start_time':'09:00','end_time':'10:00','ai_reason':'Bảo tàng'},{'place_id':'p2','start_time':'13:00','end_time':'14:00','ai_reason':'Vườn hoa'}]}]})
         return PlanningResponse(status='draft',plan=plan,failure=None)
     monkeypatch.setattr(trips,'datetime',FrozenDatetime);monkeypatch.setattr(trips,'get_daily_forecast',forecast);monkeypatch.setattr(trips,'generate_plan',gemini)
-    # Deliberately disable live Maps even when a developer has local .env keys.
-    from app.modules.tool_usage import maps_service
+    # Deliberately disable live external keys even when a developer has local .env keys.
+    from app.modules.tool_usage import maps_service, weather_service
     monkeypatch.setattr(maps_service.settings,'GOOGLE_MAPS_API_KEY','')
+    monkeypatch.setattr(maps_service.settings,'TOMTOM_API_KEY','')
+    monkeypatch.setattr(weather_service.settings,'OPENWEATHER_API_KEY','')
+    monkeypatch.setattr(maps_service.settings,'GEMINI_API_KEY','')
+    check_feasibility = trips.check_plan_feasibility
+
+    async def check_with_test_routes(*args, **kwargs):
+        kwargs.setdefault("route_provider", trips.get_route)
+        return await check_feasibility(*args, **kwargs)
+
+    monkeypatch.setattr(trips, "check_plan_feasibility", check_with_test_routes)
     with TestClient(app) as client:
         yield client,Factory,weather
     engine.dispose()
@@ -179,7 +189,18 @@ def test_schedule_reject_closing_or_protected():
     assert not propose_delayed_schedule(rows,'x',10*60,{'p':{'open_time':'08:00','close_time':'20:00'}},{'x'})[0]
 
 
-def test_notice_refresh_resolve_and_per_user_read(system):
+def test_notice_refresh_resolve_and_per_user_read(system, monkeypatch):
+    async def verified_route(origin, destination, mode="driving"):
+        return {
+            "distance_km": 1.0,
+            "duration_mins": 4,
+            "source": "tomtom_routes",
+            "verified": True,
+            "traffic_status": "NORMAL",
+            "traffic_delay_mins": 0,
+        }
+
+    monkeypatch.setattr(trips, "get_route", verified_route)
     client,Factory,weather=system;trip=active(client);join(client,trip);tid=trip['trip_id'];weather['rain']=90
     url=f'{BASE}/{tid}/notices/refresh';r=client.post(url,headers=headers());assert r.status_code==200,r.text;assert r.json()['created']==2
     assert client.post(url,headers=headers()).json()['created']==0
@@ -193,6 +214,15 @@ def test_notice_refresh_resolve_and_per_user_read(system):
     assert r.json()['updated_trip']['days'][0]['items'][1]['place_id'] in {'p3','p4'}
     assert client.post(f'{BASE}/{tid}/resolve-conflict',json=body,headers=headers()).status_code==409
     assert client.get(notice_url,headers=headers('member')).json()['notifications'][0]['resolved']
+
+
+def test_notice_refresh_unverified_route_keeps_action_required_false(system):
+    client,_,weather=system;trip=active(client);join(client,trip);tid=trip['trip_id'];weather['rain']=90
+    url=f'{BASE}/{tid}/notices/refresh';r=client.post(url,headers=headers());assert r.status_code==200,r.text;assert r.json()['created']==2
+    n=client.get(f'/api/v1/notifications?trip_id={tid}',headers=headers()).json()['notifications'][0]
+    assert n['action_required'] is False
+    assert n['conflict_payload']['verified'] is False
+    assert n['conflict_payload']['suggested_place'] is None
 
 
 def test_expense_equal_custom_and_permissions(system):
@@ -264,3 +294,22 @@ def test_invite_expiry_is_not_fabricated(system):
     client,_,_=system;trip=active(client);tid=trip['trip_id']
     r=client.post(f'{BASE}/{tid}/invite',json={'expires_in_hours':72},headers=headers());assert r.status_code==422
     r=client.post(f'{BASE}/{tid}/invite',json={},headers=headers());assert r.status_code==200 and r.json()['expires_at'] is None
+
+
+def test_manual_edit_and_apply_refuse_duplicate_catalog_visit(system):
+    client, _, _ = system
+    draft = generate(client)
+    url = f"{BASE}/{draft['trip_id']}"
+    original = client.get(url, headers=headers()).json()["days"]
+
+    stops = [
+        {"place_id": "p1", "start_time": "09:00", "end_time": "10:00", "ai_reason": "Điểm đã chọn."},
+        {"place_id": "p1", "start_time": "13:00", "end_time": "14:00", "ai_reason": "Điểm đã chọn."},
+    ]
+    apply_res = client.post(f"{url}/apply", json={"days": [{"day_number": 1, "stops": stops}]}, headers=headers())
+    assert apply_res.status_code == 409 and "trùng" in apply_res.text, apply_res.text
+
+    items = [dict(item, place_id="p1") for item in original[0]["items"]]
+    edit = client.put(f"{url}/manual-edit", json={"days": [{"day_number": 1, "items": items}]}, headers=headers())
+    assert edit.status_code == 409 and "trùng" in edit.text, edit.text
+    assert client.get(url, headers=headers()).json()["days"] == original

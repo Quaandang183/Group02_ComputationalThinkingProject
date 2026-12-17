@@ -22,9 +22,11 @@ ROUTING_TIMEOUT_SECONDS = 15.0
 
 def _validate_coordinates(point: tuple[float, float]) -> None:
     """Reject non-finite or out-of-range WGS84 coordinates."""
+    if not isinstance(point, (tuple, list)) or len(point) != 2:
+        raise ValueError("Tọa độ GPS không hợp lệ")
     lat, lng = point
     if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in point) or not (-90 <= lat <= 90 and -180 <= lng <= 180):
-        raise ValueError("Toa do GPS khong hop le")
+        raise ValueError("Tọa độ GPS không hợp lệ")
 
 
 def haversine_km(origin: tuple[float, float], destination: tuple[float, float]) -> float:
@@ -44,15 +46,15 @@ def calculate_haversine_meters(user_lat: float, user_lng: float, target_lat: flo
 
 def check_geofence(user_lat: float, user_lng: float, target_lat: float, target_lng: float, radius_meters: float = CHECKIN_RADIUS_METERS) -> bool:
     """Accept the inclusive boundary; do not round before comparison."""
-    if not math.isfinite(radius_meters) or radius_meters <= 0:
-        raise ValueError("radius must be positive and finite")
+    if isinstance(radius_meters, bool) or not isinstance(radius_meters, (int, float)) or not math.isfinite(radius_meters) or radius_meters <= 0:
+        raise ValueError("Bán kính kiểm tra phải là số dương hữu hạn")
     return calculate_haversine_meters(user_lat, user_lng, target_lat, target_lng) <= radius_meters
 
 
 def estimate_route(origin: tuple[float, float], destination: tuple[float, float], mode: str = "driving") -> dict[str, Any]:
     """Explicitly unverified fallback when live routing is unavailable."""
     if mode not in TRAVEL_MODES:
-        raise ValueError("Unsupported travel mode")
+        raise ValueError("Phương tiện di chuyển không được hỗ trợ")
     distance = haversine_km(origin, destination)
     speed = {"driving": 25, "walking": 4.5, "cycling": 12}[mode]
     return {"distance_km": round(distance, 2), "duration_mins": math.ceil(distance/speed*60),
@@ -89,9 +91,9 @@ def _traffic_metrics(delay_seconds: float | None, baseline_seconds: float | None
     UNKNOWN means insufficient metrics. NORMAL means the reported delay does
     not reach the heavy-traffic threshold, not proof of full live coverage.
     """
-    delay_mins = math.ceil(delay_seconds / 60) if delay_seconds is not None else None
     if delay_seconds is None or baseline_seconds is None or baseline_seconds <= 0:
-        return "UNKNOWN", delay_mins
+        return "UNKNOWN", None
+    delay_mins = math.ceil(delay_seconds / 60)
     heavy = delay_seconds >= 600 and delay_seconds >= baseline_seconds * 0.25
     return ("HEAVY" if heavy else "NORMAL"), delay_mins
 
@@ -113,6 +115,8 @@ class _NoRouteFound(Exception):
 
 
 def _first_route(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid routes payload")
     routes = payload["routes"]
     if not isinstance(routes, list):
         raise ValueError("Invalid routes response")
@@ -172,7 +176,9 @@ async def _get_tomtom_route(origin: tuple[float, float], destination: tuple[floa
     async with httpx.AsyncClient(timeout=ROUTING_TIMEOUT_SECONDS) as client:
         response = await client.get(url, params=params)
         response.raise_for_status()
-    summary = _first_route(response.json())["summary"]
+    summary = _first_route(response.json()).get("summary")
+    if not isinstance(summary, dict):
+        raise ValueError("Invalid route summary")
     distance = _nonnegative_number(summary["lengthInMeters"])
     duration = _nonnegative_number(summary["travelTimeInSeconds"])
     status, delay_mins = "UNKNOWN", None
@@ -192,13 +198,13 @@ async def get_route(origin: tuple[float, float], destination: tuple[float, float
     _validate_coordinates(origin)
     _validate_coordinates(destination)
     if mode not in TRAVEL_MODES:
-        raise ValueError("Unsupported travel mode")
-    if origin == destination:
+        raise ValueError("Phương tiện di chuyển không được hỗ trợ")
+    if float(origin[0]) == float(destination[0]) and float(origin[1]) == float(destination[1]):
         return _route_result(0.0, 0.0, "same_coordinates")
 
     providers = (
-        ("Google Routes", settings.GOOGLE_MAPS_API_KEY.strip(), _get_google_route),
-        ("TomTom Routing", settings.TOMTOM_API_KEY.strip(), _get_tomtom_route),
+        ("Google Routes", (settings.GOOGLE_MAPS_API_KEY or "").strip(), _get_google_route),
+        ("TomTom Routing", (settings.TOMTOM_API_KEY or "").strip(), _get_tomtom_route),
     )
     no_route = False
     for name, key, fetch in providers:
