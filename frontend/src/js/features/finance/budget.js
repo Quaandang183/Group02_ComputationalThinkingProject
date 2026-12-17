@@ -137,20 +137,6 @@ function formatIsoDateVN(isoStr) {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
-function inferExpenseCategoryKey(expense) {
-  const rawKey = normalizeText(expense?.category || '');
-  for (const meta of BUDGET_CATEGORIES_META) {
-    if (meta.aliases.includes(rawKey)) return meta.key;
-  }
-  const name = normalizeText(expense?.name || '');
-  if (/khach san|hotel|homestay|resort|phong|luu tru/.test(name)) return 'accommodation';
-  if (/an|lau|pho|com|banh|nuong|nha hang|quan an|bun|buffet/.test(name)) return 'food';
-  if (/ve|dinh|bao tang|tham quan|thac|khu du lich|ticket/.test(name)) return 'tickets';
-  if (/xe|taxi|grab|xang|ve may bay|tau|di chuyen|thue xe/.test(name)) return 'transport';
-  if (/ca phe|cafe|coffee|tra sua|mua sam|qua|luu niem|cho dem/.test(name)) return 'shopping_cafe';
-  return 'contingency';
-}
-
 function readActualExpensesForTrip(tripId) {
   if (typeof localStorage === 'undefined') return [];
   const keys = tripId
@@ -232,15 +218,13 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
     }
   }
 
-  // Gom chi tiêu thực tế từ spending.html theo 6 nhóm chi
-  const actualByKey = new Map();
+  // Cộng dồn chi tiêu thực tế thành 1 Tổng chi thực tế chung (không phân chia theo 6 nhóm chi)
   let actualSpentTotal = 0;
   (Array.isArray(actualExpenses) ? actualExpenses : []).forEach((exp) => {
     const amt = safeNonNegativeNumber(exp?.amount, 0);
-    if (amt <= 0) return;
-    const catKey = inferExpenseCategoryKey(exp);
-    actualByKey.set(catKey, (actualByKey.get(catKey) || 0) + amt);
-    actualSpentTotal += amt;
+    if (amt > 0) {
+      actualSpentTotal += amt;
+    }
   });
 
   // Luôn tạo đủ 6 nhóm chi, fallback an toàn về 0đ nếu thiếu
@@ -248,7 +232,6 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
     const found = rawCategoryMap.get(meta.key);
     const allocated = found ? found.allocated : 0;
     const estimated = found ? found.estimated : 0;
-    const actual = actualByKey.get(meta.key) || 0;
     return {
       key: meta.key,
       label: meta.label,
@@ -256,7 +239,7 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
       defaultRatio: meta.defaultRatio,
       allocated,
       estimated,
-      actual,
+      actual: 0,
       percentage: 0,
       usagePct: 0,
       isOverAllocated: false
@@ -281,7 +264,7 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
   const categories = rawCategories.map((cat, idx) => {
     const pct = percentages[idx] || 0;
     const cap = cat.allocated > 0 ? cat.allocated : totalBudget > 0 ? Math.round(totalBudget * cat.defaultRatio) : 0;
-    const activeSpend = cat.actual > 0 ? cat.actual : cat.estimated;
+    const activeSpend = cat.estimated;
     const usagePct = cap > 0
       ? Math.min(100, Math.round((activeSpend / cap) * 100))
       : activeSpend > 0
@@ -538,9 +521,6 @@ function initBudgetPage() {
         const subMetaParts = [];
         if (cat.allocated > 0) {
           subMetaParts.push(`Định mức: ${formatVnd(cat.allocated)}`);
-        }
-        if (cat.actual > 0) {
-          subMetaParts.push(`Thực chi: ${formatVnd(cat.actual)}`);
         }
         if (subMetaParts.length === 0) {
           subMetaParts.push(cat.estimated > 0 ? `Chiếm ${cat.percentage}% tổng dự kiến` : 'Chưa có dự toán');

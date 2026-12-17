@@ -7,6 +7,7 @@
 import { apiRequest, ApiError } from '../core/api-client.js';
 import { AI_TIMEOUT_MS, isMockApiEnabled } from '../core/config.js';
 import { getCurrentUser, sanitizeImageUrl, escapeHtml } from '../core/auth-storage.js';
+import { resolveDestinationCoverUrl, resolvePlaceImageUrl } from '../core/place-image-mapper.js';
 import { calculateHaversineMeters } from '../native/geolocation.js';
 import {
   MOCK_GENERATED_TRIP_DRAFT,
@@ -244,13 +245,7 @@ function normalizeSearch(text) {
 }
 
 function pickCoverImage(destination = '') {
-  const q = normalizeSearch(destination);
-  if (q.includes('hoi an') || q.includes('quang nam')) return '../../images/destinations/dest_hoian.png';
-  if (q.includes('ninh binh')) return '../../images/destinations/dest_ninhbinh.png';
-  if (q.includes('phu quoc') || q.includes('kien giang')) return '../../images/destinations/dest_phuquoc.png';
-  if (q.includes('sa pa') || q.includes('sapa') || q.includes('lao cai')) return '../../images/destinations/dest_sapa.png';
-  if (q.includes('ha giang')) return '../../images/destinations/dest_hagiang.png';
-  return '../../images/destinations/dest_dalat.png';
+  return resolveDestinationCoverUrl(destination);
 }
 
 function computeDayCount(startDateStr, endDateStr) {
@@ -543,7 +538,7 @@ function normalizeTripData(rawTrip) {
   trip.destination = trip.destination || (mockEnabled ? 'Đà Lạt, Lâm Đồng' : '');
   trip.title = trip.title || (trip.destination ? `Khám phá ${trip.destination}` : 'Chuyến đi của bạn');
   const defaultCover = pickCoverImage(trip.destination);
-  trip.cover_image_url = sanitizeImageUrl(trip.cover_image_url, defaultCover);
+  trip.cover_image_url = resolvePlaceImageUrl(trip.cover_image_url, trip.title || trip.destination, trip.destination);
   trip.num_people = Math.max(1, parseInt(trip.num_people, 10) || 1);
   trip.revision = Math.max(1, parseInt(trip.revision, 10) || 1);
   trip.travel_style = Array.isArray(trip.travel_style) ? trip.travel_style : [];
@@ -576,7 +571,7 @@ function normalizeTripData(rawTrip) {
         category: item?.category || 'tickets',
         estimated_cost: normalizedCost,
         data_status: inferredStatus,
-        image_url: sanitizeImageUrl(item?.image_url, defaultCover)
+        image_url: resolvePlaceImageUrl(item?.image_url, item?.place_name || item?.title, trip.destination || defaultCover)
       };
     })
   }));
@@ -830,9 +825,19 @@ export const tripsService = {
   },
 
   getTripsHistory() {
+    const normalizeSummaryList = (arr) =>
+      (Array.isArray(arr) ? arr : []).map((item) =>
+        item && typeof item === 'object'
+          ? {
+              ...item,
+              cover_image_url: resolvePlaceImageUrl(item.cover_image_url, item.title || item.destination, item.destination)
+            }
+          : item
+      );
+
     const cached = safeReadJson(typeof localStorage !== 'undefined' ? localStorage : null, TRIP_STORAGE_KEYS.TRIPS_HISTORY);
     if (!isMockApiEnabled()) {
-      return Array.isArray(cached) ? cached : [];
+      return normalizeSummaryList(cached);
     }
 
     const isExplicitlyEmpty = (() => {
@@ -848,13 +853,13 @@ export const tripsService = {
       const hasLegacySeed = cached.some(
         (item) => item?.trip_id === 'trip_hoian_20270118_02' || item?.trip_id === 'trip_ninhbinh_20261010_03'
       );
-      if (!hasLegacySeed) return cached;
+      if (!hasLegacySeed) return normalizeSummaryList(cached);
       const fresh = deepClone(MOCK_TRIPS_LIST.items);
       this.saveTripsHistory(fresh);
-      return fresh;
+      return normalizeSummaryList(fresh);
     }
     if (isExplicitlyEmpty) return [];
-    return deepClone(MOCK_TRIPS_LIST.items);
+    return normalizeSummaryList(deepClone(MOCK_TRIPS_LIST.items));
   },
 
   saveTripsHistory(items) {
@@ -1504,14 +1509,22 @@ export const tripsService = {
       params.set('offset', String(safeOffset));
       const qs = params.toString();
       const res = await apiRequest(`/api/v1/culture/explore?${qs}`, { method: 'GET', auth: false });
-      const places = Array.isArray(res?.places) ? res.places : [];
+      const resolvedDest = res?.destination || destination || 'Đà Lạt';
+      const places = (Array.isArray(res?.places) ? res.places : []).map((p) =>
+        p && typeof p === 'object'
+          ? {
+              ...p,
+              image_url: resolvePlaceImageUrl(p.image_url || p.cover_image_url, p.place_name || p.name, resolvedDest)
+            }
+          : p
+      );
       const total = Number.isFinite(Number(res?.total)) ? Number(res.total) : safeOffset + places.length;
       const hasMore =
         typeof res?.has_more === 'boolean'
           ? res.has_more
           : safeOffset + places.length < total;
       return {
-        destination: res?.destination || destination || 'Đà Lạt',
+        destination: resolvedDest,
         total,
         limit: safeLimit,
         offset: safeOffset,
@@ -1617,7 +1630,7 @@ export const tripsService = {
       duration_minutes: 90,
       travel_time_minutes: 15,
       cultural_note: place.cultural_note || '',
-      image_url: place.image_url || '../../images/destinations/dest_dalat.png',
+      image_url: resolvePlaceImageUrl(place.image_url || place.cover_image_url, place.place_name || place.name, updatedTrip.destination),
       latitude: Number(place.latitude) || 11.9404,
       longitude: Number(place.longitude) || 108.4583
     };

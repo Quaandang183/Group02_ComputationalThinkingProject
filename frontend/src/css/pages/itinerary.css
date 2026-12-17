@@ -1182,6 +1182,51 @@
   line-height: 1.35;
 }
 
+.btn-itin-toggle-details {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 2px 0;
+  margin: 1px 0 0 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #0B8457;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-itin-toggle-details:hover {
+  color: #086844;
+}
+
+.itin-toggle-arrow {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  display: block;
+  transition: transform 0.2s ease;
+}
+
+.timeline-card-main.is-expanded .itin-toggle-arrow {
+  transform: rotate(180deg);
+}
+
+.itin-card-collapsible {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.itin-card-collapsible[hidden] {
+  display: none !important;
+}
+
 .itin-cultural-note {
   margin-top: 6px;
   font-size: 11.5px;

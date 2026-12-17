@@ -40,9 +40,16 @@ export function sanitizeImageUrl(url, fallbackUrl = '../../images/avatars/avatar
   if (
     lower.startsWith('javascript:') ||
     lower.startsWith('vbscript:') ||
-    lower.startsWith('data:') ||
     lower.startsWith('file:')
   ) {
+    return fallbackUrl;
+  }
+
+  if (lower.startsWith('data:')) {
+    // Chỉ cho phép ảnh raster base64 an toàn (chặn data:text/html, data:image/svg+xml, v.v.)
+    if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(raw)) {
+      return raw;
+    }
     return fallbackUrl;
   }
 

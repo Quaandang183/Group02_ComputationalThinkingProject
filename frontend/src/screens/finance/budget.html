@@ -412,7 +412,7 @@
           <!-- Card 1 -->
           <div class="loved-card-item" data-category="food">
             <div class="loved-photo-wrap">
-              <img src="../../images/destinations/dest_dalat.png" alt="Lẩu gà lá é Tao Ngộ">
+              <img src="../../images/destinations/lau_ga_la_e.png" alt="Lẩu gà lá é Tao Ngộ">
               <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946">
                   <path
@@ -429,7 +429,7 @@
           <!-- Card 2 -->
           <div class="loved-card-item" data-category="food">
             <div class="loved-photo-wrap">
-              <img src="../../images/destinations/place_cafe.png" alt="Tiệm Cà Phê Túi Mơ To">
+              <img src="../../images/destinations/place_camp.png" alt="Tiệm Cà Phê Túi Mơ To">
               <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946">
                   <path
@@ -454,7 +454,7 @@
           <!-- Card 3 -->
           <div class="loved-card-item" data-category="nature">
             <div class="loved-photo-wrap">
-              <img src="../../images/destinations/dest_temple.png" alt="Dinh III Bảo Đại">
+              <img src="../../images/destinations/dinh_iii_bao_dai.png" alt="Dinh III Bảo Đại">
               <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946">
                   <path
@@ -471,7 +471,7 @@
           <!-- Card 4 -->
           <div class="loved-card-item" data-category="food">
             <div class="loved-photo-wrap">
-              <img src="../../images/destinations/dest_hoian.png" alt="Bánh Căn Lệ">
+              <img src="../../images/destinations/place_waterfall.png" alt="Bánh Căn Lệ">
               <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946">
                   <path
@@ -588,19 +588,11 @@
               placeholder="VD: Lẩu gà lá é, Cà phê Túi Mơ To..." required autocomplete="off">
           </div>
 
-          <div class="spending-two-col-row add-expense-two-col">
-            <div class="spending-field-group">
-              <label for="inputExpenseAmount" class="spending-field-label">Số tiền</label>
-              <div class="spending-amount-wrap">
-                <input type="text" id="inputExpenseAmount" class="spending-amount-input" placeholder="100.000" required
-                  inputmode="numeric" autocomplete="off">
-              </div>
-            </div>
-
-            <div class="spending-field-group">
-              <label for="selectExpenseCategory" class="spending-field-label">Danh mục</label>
-              <select id="selectExpenseCategory" class="spending-select-field"
-                aria-label="Chọn danh mục khoản chi"></select>
+          <div class="spending-field-group">
+            <label for="inputExpenseAmount" class="spending-field-label">Số tiền</label>
+            <div class="spending-amount-wrap">
+              <input type="text" id="inputExpenseAmount" class="spending-amount-input" placeholder="100.000" required
+                inputmode="numeric" autocomplete="off">
             </div>
           </div>
 
@@ -612,14 +604,9 @@
           <div class="spending-field-group">
             <div class="spending-participants-head">
               <label class="spending-field-label">Người tham gia chia tiền</label>
-              <button type="button" class="btn-toggle-all-participants" id="btnToggleAllParticipants">Bỏ chọn tất
-                cả</button>
             </div>
             <div class="spending-participants-grid" id="expenseParticipantsWrap" role="group"
               aria-label="Danh sách thành viên chia tiền"></div>
-            <div class="spending-split-preview" id="expenseSplitPreview" aria-live="polite">
-              Nhập số tiền để xem mức chia chính xác từng người.
-            </div>
           </div>
 
           <div class="spending-form-error" id="expenseFormError" role="alert" style="display: none;"></div>

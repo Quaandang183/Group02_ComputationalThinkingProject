@@ -9,7 +9,6 @@ import { tripsService } from '../../services/trips.service.js';
 import {
   expensesService,
   EXPENSE_CATEGORIES,
-  getCategoryMeta,
   splitEqualExactVnd
 } from '../../services/expenses.service.js';
 import {
@@ -412,7 +411,6 @@ export function createExpensesController(options = {}) {
       } else {
         recordedListEl.innerHTML = expenses
           .map((exp) => {
-            const catMeta = getCategoryMeta(exp.category);
             const payerName = memberNameById.get(exp.payer_id) || exp.payer || 'Thành viên';
             const splits = Array.isArray(exp.splits) ? exp.splits : [];
             const splitNames = splits
@@ -424,11 +422,9 @@ export function createExpensesController(options = {}) {
               <article class="spending-recorded-item spending-recorded-item-v4" data-expense-id="${escapeHtml(exp.expense_id)}">
                 <div class="spending-rec-left">
                   <div class="spending-rec-title-row">
-                    <span class="spending-cat-dot" style="background:${escapeHtml(catMeta.color)};"></span>
                     <span class="spending-rec-name">${escapeHtml(exp.title || exp.name)}</span>
                   </div>
                   <div class="spending-rec-meta-line">
-                    <span class="spending-cat-tag">${escapeHtml(catMeta.label)}</span>
                     <span>${escapeHtml(payerName)} đã trả${timeStr ? ` · ${escapeHtml(timeStr)}` : ''}</span>
                   </div>
                   ${splitNames ? `<div class="spending-rec-splits">Chia (${splits.length} người): ${escapeHtml(splitNames)}</div>` : ''}

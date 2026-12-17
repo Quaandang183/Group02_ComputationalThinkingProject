@@ -28,7 +28,7 @@ class LovedModal extends HTMLElement {
           <div class="loved-cards-grid" id="lovedCardsGrid">
             <div class="loved-card-item" data-category="food">
               <div class="loved-photo-wrap">
-                <img src="../../images/destinations/dest_dalat.png" alt="Lẩu gà lá é Tao Ngộ">
+                <img src="../../images/destinations/lau_ga_la_e.png" alt="Lẩu gà lá é Tao Ngộ">
                 <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
                 </button>
@@ -41,7 +41,7 @@ class LovedModal extends HTMLElement {
 
             <div class="loved-card-item" data-category="food">
               <div class="loved-photo-wrap">
-                <img src="../../images/destinations/place_cafe.png" alt="Tiệm Cà Phê Túi Mơ To">
+                <img src="../../images/destinations/place_camp.png" alt="Tiệm Cà Phê Túi Mơ To">
                 <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
                 </button>
@@ -58,7 +58,7 @@ class LovedModal extends HTMLElement {
 
             <div class="loved-card-item" data-category="nature">
               <div class="loved-photo-wrap">
-                <img src="../../images/destinations/dest_temple.png" alt="Dinh III Bảo Đại">
+                <img src="../../images/destinations/dinh_iii_bao_dai.png" alt="Dinh III Bảo Đại">
                 <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
                 </button>
@@ -71,7 +71,7 @@ class LovedModal extends HTMLElement {
 
             <div class="loved-card-item" data-category="nature">
               <div class="loved-photo-wrap">
-                <img src="../../images/destinations/dest_mountains.png" alt="Đồi Đa Phú">
+                <img src="../../images/destinations/doi_da_phu.jpg" alt="Đồi Đa Phú">
                 <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
                 </button>

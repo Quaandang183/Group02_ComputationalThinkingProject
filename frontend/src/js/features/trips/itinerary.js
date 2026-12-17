@@ -88,6 +88,7 @@ function initItineraryPage() {
   let activeDayIndex = 0;
   let isChecklistCollapsed = false;
   let isChecklistSyncing = false;
+  const expandedItemIds = new Set();
 
   async function handleBookingStatusChange(target, nextStatus, prevStatus, selectEl) {
     if (!activeTrip?.trip_id || !target) return;
@@ -304,6 +305,8 @@ function initItineraryPage() {
 
       items.forEach((item, idx) => {
         const isFirst = idx === 0;
+        const itemId = String(item.item_id || '');
+        const isExpanded = itemId ? expandedItemIds.has(itemId) : false;
         const costText = formatTripCost(item.estimated_cost);
         const trustBadge = renderTrustBadgeHtml(item.data_status || (item.estimated_cost !== null && item.estimated_cost !== undefined ? 'verified' : 'unknown'));
         const imgSrc = sanitizeImageUrl(item.image_url, FALLBACK_IMAGE);
@@ -317,7 +320,7 @@ function initItineraryPage() {
                 ? '<div class="stop-marker-active"><div class="stop-marker-active-inner"></div></div>'
                 : '<div class="stop-marker-circle"></div>'}
             </div>
-            <article class="timeline-card-main ${isFirst ? 'card-active' : ''}">
+            <article class="timeline-card-main ${isFirst ? 'card-active' : ''} ${isExpanded ? 'is-expanded' : ''}">
               <div class="timeline-card-time-row ${isFirst ? 'time-active' : ''}">
                 <span>${escapeHtml(item.start_time)} - ${escapeHtml(item.end_time)}</span>
                 ${Number(item.travel_time_minutes) > 0 ? `<span class="itin-travel-pill">${Number(item.travel_time_minutes)}p di chuyển</span>` : ''}
@@ -326,24 +329,37 @@ function initItineraryPage() {
                 <div class="itin-card-title-wrap">
                   <h2 class="${isFirst ? 'timeline-card-title-lg' : 'timeline-card-title-md'}">${escapeHtml(item.place_name)}</h2>
                   ${item.address ? `<div class="itin-card-address">${escapeHtml(item.address)}</div>` : ''}
+                  <button
+                    type="button"
+                    class="btn-itin-toggle-details"
+                    data-toggle-item-id="${escapeHtml(itemId)}"
+                    aria-expanded="${isExpanded ? 'true' : 'false'}"
+                  >
+                    <svg class="itin-toggle-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                    <span>Xem thêm</span>
+                  </button>
                 </div>
                 <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.place_name)}" class="timeline-card-photo" onerror="this.src='${FALLBACK_IMAGE}'">
               </div>
-              ${item.cultural_note ? `<p class="itin-cultural-note">${escapeHtml(item.cultural_note)}</p>` : ''}
-              ${warning ? `<div class="timeline-card-alert-txt">${escapeHtml(warning.title)} · ${escapeHtml(warning.message)}</div>` : ''}
-              <div class="timeline-card-bottom-info">
-                <div class="timeline-info-chip">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1B3B2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"></path>
-                    <path d="M13 5v2"></path><path d="M13 17v2"></path><path d="M13 11v2"></path>
-                  </svg>
-                  <span>${escapeHtml(costText)}</span>
+              <div class="itin-card-collapsible" ${isExpanded ? '' : 'hidden'}>
+                ${item.cultural_note ? `<p class="itin-cultural-note">${escapeHtml(item.cultural_note)}</p>` : ''}
+                ${warning ? `<div class="timeline-card-alert-txt">${escapeHtml(warning.title)} · ${escapeHtml(warning.message)}</div>` : ''}
+                <div class="timeline-card-bottom-info">
+                  <div class="timeline-info-chip">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1B3B2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"></path>
+                      <path d="M13 5v2"></path><path d="M13 17v2"></path><path d="M13 11v2"></path>
+                    </svg>
+                    <span>${escapeHtml(costText)}</span>
+                  </div>
+                  ${trustBadge}
+                  <a href="${mapHref}" class="timeline-directions-link">
+                    <span>Chỉ đường</span>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
+                  </a>
                 </div>
-                ${trustBadge}
-                <a href="${mapHref}" class="timeline-directions-link">
-                  <span>Chỉ đường</span>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
-                </a>
               </div>
             </article>
           </div>
@@ -352,6 +368,23 @@ function initItineraryPage() {
 
       html += milestones.afterHtml;
       timelineContainer.innerHTML = html;
+
+      timelineContainer.querySelectorAll('.btn-itin-toggle-details').forEach((toggleBtn) => {
+        toggleBtn.addEventListener('click', () => {
+          const cardEl = toggleBtn.closest('.timeline-card-main');
+          const detailsEl = cardEl?.querySelector('.itin-card-collapsible');
+          if (!cardEl || !detailsEl) return;
+          const nextExpanded = !cardEl.classList.contains('is-expanded');
+          cardEl.classList.toggle('is-expanded', nextExpanded);
+          detailsEl.hidden = !nextExpanded;
+          toggleBtn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+          const id = toggleBtn.dataset.toggleItemId;
+          if (id) {
+            if (nextExpanded) expandedItemIds.add(id);
+            else expandedItemIds.delete(id);
+          }
+        });
+      });
       clearLoadingState(timelineContainer);
       document.dispatchEvent(
         new CustomEvent('tripwise:itinerary-rendered', {

@@ -201,6 +201,7 @@ function initCheckinFeature() {
       const itemId = row.dataset.itemId;
       const card = row.querySelector('.timeline-card-main');
       if (!itemId || !card) return;
+      const detailsHost = card.querySelector('.itin-card-collapsible') || card;
 
       // Xóa thanh check-in cũ nếu đã tồn tại để render mới sạch
       card.querySelector('.itin-checkin-row')?.remove();
@@ -324,7 +325,7 @@ function initCheckinFeature() {
         });
       }
 
-      card.appendChild(wrap);
+      detailsHost.appendChild(wrap);
     });
 
     // Tạm ẩn thanh công cụ Giả lập GPS (Mock Mode)

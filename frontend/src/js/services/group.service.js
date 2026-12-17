@@ -7,6 +7,7 @@
 import { isMockApiEnabled } from '../core/config.js';
 import { apiRequest, ApiError } from '../core/api-client.js';
 import { getCurrentUser } from '../core/auth-storage.js';
+import { resolvePlaceImageUrl } from '../core/place-image-mapper.js';
 import { MOCK_GROUP_INVITE, MOCK_APPLIED_TRIP_ACTIVE } from './mock-data.js';
 import { tripsService } from './trips.service.js';
 
@@ -278,7 +279,7 @@ export const groupService = {
           status: syncedTrip.status,
           title: syncedTrip.title,
           destination: syncedTrip.destination,
-          cover_image_url: syncedTrip.cover_image_url || '../../images/destinations/dest_dalat.png',
+          cover_image_url: resolvePlaceImageUrl(syncedTrip.cover_image_url, syncedTrip.title || syncedTrip.destination, syncedTrip.destination),
           start_date: syncedTrip.start_date,
           end_date: syncedTrip.end_date,
           num_people: syncedTrip.num_people,

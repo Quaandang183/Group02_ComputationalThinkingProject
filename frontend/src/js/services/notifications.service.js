@@ -7,6 +7,7 @@
 
 import { isMockApiEnabled } from '../core/config.js';
 import { apiRequest, ApiError } from '../core/api-client.js';
+import { resolvePlaceImageUrl } from '../core/place-image-mapper.js';
 import { MOCK_NOTIFICATIONS, MOCK_APPLIED_TRIP_ACTIVE } from './mock-data.js';
 import { tripsService } from './trips.service.js';
 
@@ -79,6 +80,16 @@ function normalizeNotificationItem(raw) {
     if (!conflict.reason_label) {
       conflict.reason_label = REASON_LABELS[conflict.reason] || conflict.reason || 'Cảnh báo lịch trình';
     }
+    if (conflict.suggested_place && typeof conflict.suggested_place === 'object') {
+      conflict.suggested_place = {
+        ...conflict.suggested_place,
+        image_url: resolvePlaceImageUrl(
+          conflict.suggested_place.image_url || conflict.suggested_place.cover_image_url,
+          conflict.suggested_place.place_name || conflict.suggested_place.name,
+          'Đà Lạt'
+        )
+      };
+    }
   }
 
   return {
@@ -108,7 +119,11 @@ function replaceStopInTrip(trip, targetItemId, suggestedPlace) {
     cultural_note:
       suggestedPlace.cultural_note ||
       'Địa điểm trong nhà được TripWise Smart Notice đề xuất thay thế để tránh thời tiết xấu / ùn tắc.',
-    image_url: suggestedPlace.image_url || '../../images/destinations/place_bao_tang.png'
+    image_url: resolvePlaceImageUrl(
+      suggestedPlace.image_url || suggestedPlace.cover_image_url,
+      suggestedPlace.place_name || suggestedPlace.name,
+      trip?.destination || 'Đà Lạt'
+    )
   };
 
   for (const day of updated.days || []) {
