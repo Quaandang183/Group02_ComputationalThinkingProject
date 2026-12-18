@@ -120,7 +120,9 @@ export function resolvePlaceImageUrl(rawUrl, placeNameOrTitle = '', fallbackDest
     return sanitizeImageUrl(raw, destFallback);
   }
 
-  const fileFromUrl = extractFilenameNormalized(raw);
+  // Chuẩn hóa đường dẫn từ export.assets/images/... -> ./images/... (tương thích Vite base: './')
+  const normalizedExportRaw = raw.replace(/^(\.\/|\/)?export\.assets\/images\//i, '../../images/');
+  const fileFromUrl = extractFilenameNormalized(normalizedExportRaw);
   const lowerAsciiFile = normalizePlaceKey(fileFromUrl).replace(/\s+/g, '_');
 
   let matchedExactLocalFile = '';
@@ -149,4 +151,16 @@ export function resolvePlaceImageUrl(rawUrl, placeNameOrTitle = '', fallbackDest
   }
 
   return sanitizeImageUrl(destFallback, destFallback);
+}
+
+/**
+ * Map đường dẫn export.assets/images/... -> ./images/... tương thích Vite base: './'
+ */
+export function mapExportAssetImagePath(rawPath = '') {
+  const raw = String(rawPath || '').trim();
+  if (!raw) return '';
+  if (/^(\.\/|\/)?export\.assets\/images\//i.test(raw)) {
+    return raw.replace(/^(\.\/|\/)?export\.assets\/images\//i, './images/');
+  }
+  return raw;
 }

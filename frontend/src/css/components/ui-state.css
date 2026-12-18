@@ -51,7 +51,7 @@
   gap: 8px;
   font-size: 13px;
   font-weight: 500;
-  color: var(--c-text-sub, #66745f);
+  color: var(--c-text-sub, #64707d);
   padding: 4px 8px;
   text-align: center;
 }
@@ -62,7 +62,7 @@
   background: var(--glass-white-88, rgba(255, 255, 255, 0.88));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(30, 63, 32, 0.08);
+  border: 1px solid rgba(15, 28, 48, 0.08);
   border-radius: 18px;
   padding: 24px 16px;
   display: flex;
@@ -79,8 +79,8 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 3px solid rgba(11, 132, 87, 0.16);
-  border-top-color: var(--c-emerald, #0b8457);
+  border: 3px solid rgba(216, 90, 43, 0.16);
+  border-top-color: var(--c-emerald, #d85a2b);
   animation: twUiSpin 0.75s linear infinite;
   flex-shrink: 0;
 }
@@ -101,7 +101,7 @@
 .tw-skeleton-card {
   width: 100%;
   background: var(--glass-white-88, rgba(255, 255, 255, 0.88));
-  border: 1px solid rgba(30, 63, 32, 0.08);
+  border: 1px solid rgba(15, 28, 48, 0.08);
   border-radius: 16px;
   padding: 14px;
   display: flex;
@@ -116,7 +116,7 @@
   height: 56px;
   border-radius: 12px;
   flex-shrink: 0;
-  background: linear-gradient(90deg, #edf2e8 25%, #f7faf4 50%, #edf2e8 75%);
+  background: linear-gradient(90deg, #f5f2ec 25%, #faf8f4 50%, #f5f2ec 75%);
   background-size: 200% 100%;
   animation: twUiShimmer 1.35s ease-in-out infinite;
 }
@@ -132,7 +132,7 @@
 .tw-skeleton-line {
   height: 11px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #edf2e8 25%, #f7faf4 50%, #edf2e8 75%);
+  background: linear-gradient(90deg, #f5f2ec 25%, #faf8f4 50%, #f5f2ec 75%);
   background-size: 200% 100%;
   animation: twUiShimmer 1.35s ease-in-out infinite;
 }
@@ -151,7 +151,7 @@
   background: var(--glass-white-92, rgba(255, 255, 255, 0.92));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(30, 63, 32, 0.1);
+  border: 1px solid rgba(15, 28, 48, 0.1);
   border-radius: 20px;
   padding: 24px 18px;
   display: flex;
@@ -174,8 +174,8 @@
   width: 48px;
   height: 48px;
   border-radius: 16px;
-  background: #edf5ef;
-  color: var(--c-emerald, #0b8457);
+  background: #f5f2ec;
+  color: var(--c-emerald, #d85a2b);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -193,14 +193,14 @@
   font-size: 15px;
   font-weight: 700;
   line-height: 1.35;
-  color: var(--c-forest-deep, #1e3f20);
+  color: var(--c-forest-deep, #162844);
 }
 
 .tw-ui-state-desc {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--c-text-sub, #66745f);
+  color: var(--c-text-sub, #64707d);
   max-width: 300px;
 }
 
@@ -223,18 +223,18 @@
   padding: 9px 18px;
   border-radius: 999px;
   border: none;
-  background: var(--c-emerald, #0b8457);
+  background: var(--c-emerald, #d85a2b);
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
   text-decoration: none;
-  box-shadow: 0 4px 12px rgba(11, 132, 87, 0.22);
+  box-shadow: 0 4px 12px rgba(216, 90, 43, 0.22);
   cursor: pointer;
 }
 
 .tw-ui-btn-primary:hover {
-  background: var(--c-emerald-hover, #09724a);
+  background: var(--c-emerald-hover, #c24d22);
 }
 
 .tw-ui-btn-secondary {
@@ -245,9 +245,9 @@
   min-height: 38px;
   padding: 8px 14px;
   border-radius: 999px;
-  border: 1px solid var(--c-border-light, #dfe3d7);
+  border: 1px solid var(--c-border-light, #ece7df);
   background: #ffffff;
-  color: var(--c-forest-deep, #1e3f20);
+  color: var(--c-forest-deep, #162844);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.2;
@@ -287,7 +287,7 @@
   height: 44px;
   border-radius: 14px;
   background: #fee2e2;
-  color: #b91c1c;
+  color: #c93b3b;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -298,7 +298,7 @@
   margin: 0;
   font-size: 14.5px;
   font-weight: 700;
-  color: #991b1b;
+  color: #c93b3b;
   line-height: 1.35;
 }
 
@@ -321,7 +321,7 @@
   border-radius: 999px;
   border: 1px solid rgba(185, 28, 28, 0.22);
   background: #ffffff;
-  color: #991b1b;
+  color: #c93b3b;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -372,14 +372,14 @@ a[aria-busy="true"] {
   gap: 8px;
   padding: 9px 13px;
   border-radius: 14px;
-  background: rgba(30, 63, 32, 0.94);
+  background: rgba(22, 40, 68, 0.95);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   color: #ffffff;
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.35;
-  box-shadow: 0 10px 26px rgba(16, 36, 18, 0.24);
+  box-shadow: 0 10px 26px rgba(15, 28, 48, 0.24);
   border: 1px solid rgba(255, 255, 255, 0.16);
   opacity: 0;
   pointer-events: none;
@@ -438,7 +438,7 @@ a[aria-busy="true"] {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
-  box-shadow: 0 10px 26px rgba(15, 34, 19, 0.18);
+  box-shadow: 0 10px 26px rgba(15, 28, 48, 0.18);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   pointer-events: auto;
@@ -456,13 +456,13 @@ a[aria-busy="true"] {
 }
 
 .tw-toast.is-info {
-  background: rgba(30, 63, 32, 0.94);
+  background: rgba(22, 40, 68, 0.95);
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .tw-toast.is-success {
-  background: rgba(11, 132, 87, 0.96);
+  background: rgba(216, 90, 43, 0.96);
   color: #ffffff;
   border: 1px solid rgba(167, 243, 208, 0.28);
 }
@@ -503,8 +503,7 @@ body.tw-keyboard-open .home-scroll-content {
   padding-bottom: 160px !important;
 }
 
-body.tw-keyboard-open .modal-dialog-box,
-body.tw-keyboard-open .tw-group-sheet {
+body.tw-keyboard-open .modal-dialog-box {
   margin-bottom: 120px;
 }
 
@@ -532,7 +531,7 @@ body.tw-keyboard-open .tw-group-sheet {
 .plan-label-note {
   font-size: 11px;
   font-weight: 500;
-  color: #5f7a6b;
+  color: #64707d;
 }
 
 .plan-select-field {
@@ -551,7 +550,7 @@ body.tw-keyboard-open .tw-group-sheet {
 .depart-province-item.is-unsupported {
   opacity: 0.6;
   cursor: not-allowed;
-  background: #f6f8f6;
+  background: #faf8f4;
 }
 
 .depart-prov-name {
@@ -568,17 +567,17 @@ body.tw-keyboard-open .tw-group-sheet {
 }
 
 .depart-prov-badge.is-ready {
-  background: #e6f6ee;
-  color: #0b8457;
+  background: #fef0e8;
+  color: #d85a2b;
 }
 
 .depart-prov-badge.is-locked {
-  background: #ecefed;
-  color: #6b7b70;
+  background: #f5f2ec;
+  color: #64707d;
 }
 
 .cal-day.is-disabled {
-  color: #bcc6be;
+  color: #94a3b8;
   opacity: 0.45;
   cursor: not-allowed;
   pointer-events: none;
@@ -597,9 +596,9 @@ body.tw-keyboard-open .tw-group-sheet {
 }
 
 .tw-trust-badge.is-verified {
-  background: #e6f6ee;
-  color: #0b8457;
-  border: 1px solid #bce4cf;
+  background: #fef0e8;
+  color: #d85a2b;
+  border: 1px solid #f7c9b0;
 }
 
 .tw-trust-badge.is-estimated {
@@ -609,19 +608,19 @@ body.tw-keyboard-open .tw-group-sheet {
 }
 
 .tw-trust-badge.is-unknown {
-  background: #eef1ef;
-  color: #5c6b61;
-  border: 1px solid #d5ddd8;
+  background: #f5f2ec;
+  color: #5b6472;
+  border: 1px solid #e6e0d6;
 }
 
 /* Full-trip Logistics Card (meeting_point, outbound_leg, stay, return_leg, cost_breakdown) */
 .tw-logistics-card {
   background: #ffffff;
-  border: 1px solid #dce6dc;
+  border: 1px solid #ece7df;
   border-radius: 18px;
   padding: 14px;
   margin: 0 0 14px 0;
-  box-shadow: 0 4px 16px rgba(30, 63, 32, 0.05);
+  box-shadow: 0 4px 16px rgba(15, 28, 48, 0.05);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -643,14 +642,14 @@ body.tw-keyboard-open .tw-group-sheet {
   margin: 0;
   font-size: 14px;
   font-weight: 800;
-  color: #1e3f20;
+  color: #162844;
 }
 
 .tw-logistics-route {
   font-size: 12px;
   font-weight: 600;
-  color: #0b8457;
-  background: #eaf5ed;
+  color: #d85a2b;
+  background: #fef0e8;
   padding: 3px 9px;
   border-radius: 999px;
 }
@@ -662,8 +661,8 @@ body.tw-keyboard-open .tw-group-sheet {
 }
 
 .tw-logistics-row {
-  background: #f8faf6;
-  border: 1px solid #e4ece2;
+  background: #faf8f4;
+  border: 1px solid #ece7df;
   border-radius: 12px;
   padding: 10px 12px;
   display: flex;
@@ -682,19 +681,19 @@ body.tw-keyboard-open .tw-group-sheet {
 .tw-logistics-row-label {
   font-size: 12px;
   font-weight: 700;
-  color: #1e3f20;
+  color: #162844;
 }
 
 .tw-logistics-row-main {
   font-size: 12.5px;
   font-weight: 600;
-  color: #253d27;
+  color: #162844;
   line-height: 1.4;
 }
 
 .tw-logistics-row-sub {
   font-size: 11.5px;
-  color: #5b6d5d;
+  color: #5b6472;
   line-height: 1.38;
 }
 
@@ -715,8 +714,8 @@ body.tw-keyboard-open .tw-group-sheet {
 }
 
 .tw-booking-pill.is-booked {
-  background: #e6f6ee;
-  color: #0b8457;
+  background: #fef0e8;
+  color: #d85a2b;
 }
 
 .tw-booking-pill.is-pending {
@@ -726,8 +725,8 @@ body.tw-keyboard-open .tw-group-sheet {
 
 .tw-booking-pill.is-unbooked,
 .tw-booking-pill.is-none {
-  background: #f0f3f1;
-  color: #4f6155;
+  background: #f5f2ec;
+  color: #5b6472;
 }
 
 .tw-booking-control-wrap {
@@ -741,9 +740,9 @@ body.tw-keyboard-open .tw-group-sheet {
   height: 26px;
   padding: 0 8px;
   border-radius: 8px;
-  border: 1px solid #cddcce;
+  border: 1px solid #e6e0d6;
   background: #ffffff;
-  color: #1e3f20;
+  color: #162844;
   font-family: var(--font-main);
   font-size: 11px;
   font-weight: 600;
@@ -774,20 +773,20 @@ body.tw-keyboard-open .tw-group-sheet {
   gap: 4px;
   font-size: 11.5px;
   font-weight: 700;
-  color: #0b8457;
+  color: #d85a2b;
   text-decoration: none;
   padding: 4px 9px;
   border-radius: 8px;
   background: #ffffff;
-  border: 1px solid #c6e2d3;
+  border: 1px solid #e6e0d6;
 }
 
 .tw-lookup-link:hover {
-  background: #eaf5ed;
+  background: #fef0e8;
 }
 
 .tw-cost-breakdown-box {
-  border-top: 1px dashed #d7e2d6;
+  border-top: 1px dashed #e6e0d6;
   padding-top: 8px;
   display: flex;
   flex-direction: column;
@@ -797,7 +796,7 @@ body.tw-keyboard-open .tw-group-sheet {
 .tw-cost-breakdown-title {
   font-size: 12px;
   font-weight: 700;
-  color: #1e3f20;
+  color: #162844;
 }
 
 .tw-cost-breakdown-row {
@@ -814,20 +813,20 @@ body.tw-keyboard-open .tw-group-sheet {
   gap: 6px;
   flex-wrap: wrap;
   min-width: 0;
-  color: #364b38;
+  color: #5b6472;
 }
 
 .tw-cost-breakdown-amt {
   font-weight: 700;
-  color: #1e3f20;
+  color: #162844;
   white-space: nowrap;
 }
 
 /* Inline Day Logistics Milestone (Tập trung / Chặng qua đêm / Đến nơi / Check-in / Check-out / Chặng về) */
 .tw-day-milestone {
-  background: #f3f8f4;
-  border: 1px solid #cfe3d5;
-  border-left: 4px solid #0b8457;
+  background: #faf8f4;
+  border: 1px solid #e6e0d6;
+  border-left: 4px solid #d85a2b;
   border-radius: 12px;
   padding: 10px 12px;
   margin-bottom: 10px;
@@ -853,7 +852,7 @@ body.tw-keyboard-open .tw-group-sheet {
 .tw-day-milestone-time {
   font-size: 11.5px;
   font-weight: 800;
-  color: #0b8457;
+  color: #d85a2b;
 }
 
 .tw-day-milestone.is-overnight .tw-day-milestone-time {
@@ -863,12 +862,12 @@ body.tw-keyboard-open .tw-group-sheet {
 .tw-day-milestone-title {
   font-size: 13px;
   font-weight: 700;
-  color: #1e3f20;
+  color: #162844;
 }
 
 .tw-day-milestone-desc {
   font-size: 11.5px;
-  color: #546656;
+  color: #5b6472;
   line-height: 1.38;
 }
 
@@ -886,15 +885,15 @@ body.tw-keyboard-open .tw-group-sheet {
   gap: 8px;
   padding: 7px 10px;
   border-radius: 10px;
-  background: #f8faf6;
-  border: 1px solid #e1eae0;
+  background: #faf8f4;
+  border: 1px solid #ece7df;
   font-size: 12px;
-  color: #1e3f20;
+  color: #162844;
   cursor: pointer;
 }
 
 .edit-reject-stop-row input {
-  accent-color: #0b8457;
+  accent-color: #d85a2b;
   width: 15px;
   height: 15px;
   flex-shrink: 0;

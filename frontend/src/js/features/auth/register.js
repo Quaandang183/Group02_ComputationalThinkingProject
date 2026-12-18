@@ -6,6 +6,7 @@
 import { authService } from '../../services/auth.service.js';
 import {
   setButtonLoading,
+  showToast,
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
 
@@ -256,6 +257,13 @@ function initRegisterPage() {
   if (submitBtn.type !== 'submit') {
     submitBtn.addEventListener('click', handleRegisterSubmit);
   }
+
+  ['btnRegisterGoogle', 'btnRegisterApple'].forEach((btnId) => {
+    const socialBtn = document.getElementById(btnId);
+    socialBtn?.addEventListener('click', () => {
+      showToast('Đăng ký nhanh bằng Google/Apple đang được hoàn thiện. Vui lòng điền Email bên trên.', 'info', 3000);
+    });
+  });
 }
 
 if (document.readyState === 'loading') {

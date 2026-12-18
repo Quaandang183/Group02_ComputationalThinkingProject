@@ -56,10 +56,7 @@ function renderUpcomingTripCardInto(slotEl, activeTrip) {
   const startDate = parseIsoDate(activeTrip.start_date);
   const dayNum = startDate ? String(startDate.getDate()).padStart(2, '0') : '--';
   const monthLbl = startDate ? `TH${startDate.getMonth() + 1}` : 'CHUYẾN';
-  const statusLabel =
-    String(activeTrip.status || '').toUpperCase() === 'ACTIVE'
-      ? 'Chuyến đi đang áp dụng (ACTIVE)'
-      : 'Chuyến đi sắp tới';
+  const statusLabel = 'Chuyến đi sắp tới';
   const rangeStr = formatRangeShort(activeTrip.start_date, activeTrip.end_date);
   const baseTitle = activeTrip.title || activeTrip.destination || 'Chuyến đi của bạn';
   const fullTitle = rangeStr ? `${baseTitle} • ${rangeStr}` : baseTitle;
@@ -132,7 +129,7 @@ function initHomeTrips() {
     if (!upcomingSlot) return;
 
     if (isMockApiEnabled()) {
-      const activeTrip = tripsService.getActiveTrip();
+      const { trip: activeTrip } = await tripsService.getActiveTripOrById();
       if (activeTrip && activeTrip.trip_id) {
         renderUpcomingTripCardInto(upcomingSlot, activeTrip);
       } else {

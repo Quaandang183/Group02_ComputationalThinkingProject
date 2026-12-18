@@ -39,12 +39,15 @@ export const USER_DATA_EXACT_KEYS = [
   'tripwise_loved_places_v1',
   'tripwise_mock_gps_label',
   'tripwise_mock_gps_coords',
-  'tripwise_register_draft_v1'
+  'tripwise_register_draft_v1',
+  'tripwise_pw_reset_tx_v1',
+  'activeTripProposalApplied'
 ];
 
 export const USER_DATA_PREFIXES = [
   'tripwise_expenses_v1_',
   'tripwise_settlements_v1_',
+  'tripwise_checklist_',
   'tripwise_user_data_'
 ];
 

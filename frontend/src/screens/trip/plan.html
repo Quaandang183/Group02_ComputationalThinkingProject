@@ -18,15 +18,30 @@
       <!-- White Background Layer -->
       <img src="../../images/backgrounds/white_bg.png" alt="White Background" class="bg-cultural-pattern">
 
-      <!-- Top Header Row: Nút mũi tên quay lại bên góc trái (Thay thế nút X) -->
-      <div class="plan-page-header">
-        <a href="home.html" class="btn-plan-back-circle" aria-label="Quay lại trang chủ" title="Quay lại">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M19 12H5"></path>
-            <path d="M12 19l-7-7 7-7"></path>
+      <!-- Curved Midnight Navy Header -->
+      <header class="plan-hero-header">
+        <div class="trip-hero-bg-clip" aria-hidden="true">
+          <svg class="trip-hero-deco-waves" viewBox="0 0 393 170" fill="none" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M-20 34 C60 8, 145 58, 235 32 C310 8, 360 28, 415 44" stroke="rgba(246,200,143,0.18)" stroke-width="1.2"/>
+            <path d="M-20 68 C75 40, 165 92, 265 64 C335 42, 380 64, 415 78" stroke="rgba(255,255,255,0.1)" stroke-width="1.1"/>
+            <path d="M-15 112 C85 88, 195 124, 305 102 C355 92, 390 108, 415 116" stroke="rgba(246,200,143,0.16)" stroke-width="1.1" stroke-dasharray="3 4"/>
+            <circle cx="332" cy="48" r="36" stroke="rgba(246,200,143,0.18)" stroke-width="1.2"/>
+            <circle cx="332" cy="48" r="62" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>
           </svg>
-        </a>
-      </div>
+        </div>
+        <div class="plan-hero-top-row">
+          <a href="home.html" class="btn-plan-back-circle" id="btnPlanBack" aria-label="Quay lại trang trước" title="Quay lại">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 12H5"></path>
+              <path d="M12 19l-7-7 7-7"></path>
+            </svg>
+          </a>
+          <div class="tripwise-white-pill" aria-label="TripWise">
+            <img src="../../images/avatars/render_1376_4347.png" alt="TripWise" onerror="this.src='../../images/avatars/logo-circle.png'">
+          </div>
+        </div>
+        <h1 class="plan-hero-title">Lập kế hoạch chuyến đi</h1>
+      </header>
 
       <!-- Planning Form Body -->
       <form class="plan-form-body" id="planTripPageForm" autocomplete="off" novalidate>
@@ -36,7 +51,7 @@
           <label class="plan-label" for="planTripName">Tên chuyến đi</label>
           <div class="plan-input-container">
             <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
               </svg>
             </span>
@@ -49,7 +64,7 @@
           <label class="plan-label" for="planOriginCity">Điểm xuất phát</label>
           <div class="plan-input-container" id="originCityContainer">
             <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="9"></circle>
                 <circle cx="12" cy="12" r="3"></circle>
               </svg>
@@ -79,7 +94,7 @@
           <label class="plan-label" for="planDestination">Điểm đến <span class="plan-label-note">(chỉ chọn nơi đã có dữ liệu)</span></label>
           <div class="plan-input-container" id="destInputContainer">
             <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"></path>
                 <circle cx="12" cy="10" r="3"></circle>
               </svg>
@@ -152,7 +167,7 @@
           <label class="plan-label" for="planDates">Thời gian chuyến đi</label>
           <div class="plan-input-container" id="datesInputContainer" style="cursor: pointer;">
             <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect width="18" height="18" x="3" y="4" rx="2" ry="2"></rect>
                 <line x1="16" x2="16" y1="2" y2="6"></line>
                 <line x1="8" x2="8" y1="2" y2="6"></line>
@@ -208,7 +223,7 @@
           <label class="plan-label" for="planBudget">Chi phí / người</label>
           <div class="plan-input-container">
             <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
                 <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"></path>
                 <path d="M18 12a2 2 0 0 0 0 4h4v-4Z"></path>
@@ -318,7 +333,7 @@
           <label class="plan-label" for="planNotes">Ghi chú / Ràng buộc thêm</label>
           <div class="plan-input-container">
             <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 20h9"></path>
                 <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
               </svg>

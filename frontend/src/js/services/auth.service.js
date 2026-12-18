@@ -71,6 +71,32 @@ function markEmptyTripsForNewMockAccount() {
   }
 }
 
+const MOCK_RESET_PASSWORDS_KEY = 'tripwise_mock_reset_passwords_v1';
+const MOCK_RESET_TX_KEY = 'tripwise_pw_reset_tx_v1';
+
+function readMockResetPasswords() {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const parsed = JSON.parse(localStorage.getItem(MOCK_RESET_PASSWORDS_KEY) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMockResetPassword(contact, newPassword) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const key = String(contact || '').trim().toLowerCase();
+    if (!key) return;
+    const map = readMockResetPasswords();
+    map[key] = newPassword;
+    localStorage.setItem(MOCK_RESET_PASSWORDS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function simulateDelay(ms = 320) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -94,7 +120,13 @@ export const authService = {
     if (isMockApiEnabled()) {
       await simulateDelay(320);
 
-      if (cleanPassword === 'wrong' || cleanPassword === '000000') {
+      const mockPwdMap = readMockResetPasswords();
+      const customPwd = mockPwdMap[cleanEmail.toLowerCase()];
+      const isPasswordInvalid = customPwd
+        ? cleanPassword !== customPwd
+        : (cleanPassword === 'wrong' || cleanPassword === '000000');
+
+      if (isPasswordInvalid) {
         throw new ApiError({
           status: 401,
           code: 'UNAUTHORIZED',
@@ -333,6 +365,7 @@ export const authService = {
         });
         const merged = normalizeUserProfile({ ...(remote || {}), ...patch }, { useMockDefaults: false });
         updateStoredUser(merged);
+        groupService.syncOwnerFromUser(merged);
         return merged;
       } catch (err) {
         if (err?.status === 404 || err?.status === 405) {
@@ -388,11 +421,311 @@ export const authService = {
       }
     } else {
       await simulateDelay(320);
+      try {
+        const cur = getCurrentUser();
+        const emailKey = String(cur?.email || '').trim().toLowerCase();
+        if (emailKey && typeof localStorage !== 'undefined') {
+          const map = readMockResetPasswords();
+          if (emailKey in map) {
+            delete map[emailKey];
+            localStorage.setItem(MOCK_RESET_PASSWORDS_KEY, JSON.stringify(map));
+          }
+        }
+      } catch {
+        // Ignore storage cleanup error
+      }
     }
 
     // Chỉ xóa phiên & cache dữ liệu người dùng sau khi API thành công (giữ nguyên cấu hình kết nối)
     clearAuthSession();
     return { deleted: true };
+  },
+
+  /**
+   * Bước 1: Gửi mã xác nhận khôi phục mật khẩu qua Email hoặc SĐT
+   */
+  async requestPasswordReset({ method = 'email', contact = '' } = {}) {
+    const cleanMethod = method === 'phone' ? 'phone' : 'email';
+    const rawContact = String(contact || '').trim();
+
+    if (cleanMethod === 'email') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawContact)) {
+        throw new ApiError({
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Vui lòng nhập địa chỉ email hợp lệ.'
+        });
+      }
+    } else {
+      const normalizedPhone = rawContact.replace(/[\s.-]/g, '');
+      if (!/^(?:\+?84|0)\d{8,10}$/.test(normalizedPhone)) {
+        throw new ApiError({
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Vui lòng nhập số điện thoại hợp lệ (9–11 chữ số).'
+        });
+      }
+    }
+
+    if (isMockApiEnabled()) {
+      await simulateDelay(260);
+      const otp = '482910';
+      const tx = {
+        method: cleanMethod,
+        contact: rawContact,
+        otp,
+        verified: false,
+        expiresAt: Date.now() + 5 * 60 * 1000
+      };
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(MOCK_RESET_TX_KEY, JSON.stringify(tx));
+        }
+      } catch {
+        // Ignore session storage errors
+      }
+      return {
+        sent: true,
+        method: cleanMethod,
+        contact: rawContact,
+        demo_otp: otp,
+        expires_in: 45
+      };
+    }
+
+    try {
+      return await apiRequest('/api/v1/auth/forgot-password', {
+        method: 'POST',
+        body: { method: cleanMethod, contact: rawContact },
+        auth: false
+      });
+    } catch (err) {
+      if (err?.status === 404 || err?.status === 405) {
+        throw new ApiError({
+          status: err.status,
+          code: err.code || 'NOT_IMPLEMENTED',
+          message: 'Máy chủ hiện chưa hỗ trợ khôi phục mật khẩu (/api/v1/auth/forgot-password).'
+        });
+      }
+      throw err;
+    }
+  },
+
+  /**
+   * Bước 2: Xác thực mã OTP 6 chữ số
+   */
+  async verifyPasswordResetOtp({ contact = '', otp = '' } = {}) {
+    const cleanOtp = String(otp || '').replace(/\D/g, '');
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      throw new ApiError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Vui lòng nhập đủ 6 chữ số mã xác thực OTP.'
+      });
+    }
+
+    if (isMockApiEnabled()) {
+      await simulateDelay(220);
+      let tx = null;
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          tx = JSON.parse(sessionStorage.getItem(MOCK_RESET_TX_KEY) || 'null');
+        }
+      } catch {
+        tx = null;
+      }
+
+      if (!tx || Date.now() > Number(tx.expiresAt || 0)) {
+        throw new ApiError({
+          status: 410,
+          code: 'OTP_EXPIRED',
+          message: 'Mã xác thực đã hết hạn. Vui lòng gửi lại mã mới.'
+        });
+      }
+
+      if (tx.otp !== cleanOtp) {
+        throw new ApiError({
+          status: 422,
+          code: 'INVALID_OTP',
+          message: 'Mã xác thực chưa đúng. Vui lòng kiểm tra lại.'
+        });
+      }
+
+      tx.verified = true;
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(MOCK_RESET_TX_KEY, JSON.stringify(tx));
+        }
+      } catch {
+        // Ignore session storage errors
+      }
+      return { verified: true, contact: tx.contact || contact };
+    }
+
+    try {
+      return await apiRequest('/api/v1/auth/verify-reset-otp', {
+        method: 'POST',
+        body: { contact: String(contact || '').trim(), otp: cleanOtp },
+        auth: false
+      });
+    } catch (err) {
+      if (err?.status === 404 || err?.status === 405) {
+        throw new ApiError({
+          status: err.status,
+          code: err.code || 'NOT_IMPLEMENTED',
+          message: 'Máy chủ hiện chưa hỗ trợ xác thực OTP (/api/v1/auth/verify-reset-otp).'
+        });
+      }
+      throw err;
+    }
+  },
+
+  /**
+   * Bước 3: Cập nhật mật khẩu mới sau khi xác thực OTP
+   */
+  async confirmPasswordReset({ contact = '', otp = '', new_password = '' } = {}) {
+    const cleanPwd = String(new_password || '');
+    const cleanOtp = String(otp || '').replace(/\D/g, '');
+
+    if (cleanPwd.length < 8 || !/[A-Z]/.test(cleanPwd) || !/[0-9]/.test(cleanPwd)) {
+      throw new ApiError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Mật khẩu mới cần ít nhất 8 ký tự, gồm chữ hoa và chữ số.'
+      });
+    }
+
+    if (isMockApiEnabled()) {
+      await simulateDelay(260);
+      let tx = null;
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          tx = JSON.parse(sessionStorage.getItem(MOCK_RESET_TX_KEY) || 'null');
+        }
+      } catch {
+        tx = null;
+      }
+
+      if (!tx || !tx.verified || tx.otp !== cleanOtp) {
+        throw new ApiError({
+          status: 401,
+          code: 'UNAUTHORIZED',
+          message: 'Phiên xác thực OTP chưa hợp lệ. Vui lòng thực hiện lại.'
+        });
+      }
+
+      const targetContact = String(tx.contact || contact || '').trim();
+      saveMockResetPassword(targetContact, cleanPwd);
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem(MOCK_RESET_TX_KEY);
+        }
+      } catch {
+        // Ignore session storage errors
+      }
+      return { updated: true, contact: targetContact };
+    }
+
+    try {
+      return await apiRequest('/api/v1/auth/reset-password', {
+        method: 'POST',
+        body: {
+          contact: String(contact || '').trim(),
+          otp: cleanOtp,
+          new_password: cleanPwd
+        },
+        auth: false
+      });
+    } catch (err) {
+      if (err?.status === 404 || err?.status === 405) {
+        throw new ApiError({
+          status: err.status,
+          code: err.code || 'NOT_IMPLEMENTED',
+          message: 'Máy chủ hiện chưa hỗ trợ đặt lại mật khẩu (/api/v1/auth/reset-password).'
+        });
+      }
+      throw err;
+    }
+  },
+
+  /**
+   * Đổi mật khẩu từ Hồ sơ cá nhân
+   */
+  async changePassword({ current_password = '', new_password = '' } = {}) {
+    const cleanCurrent = String(current_password || '');
+    const cleanNew = String(new_password || '');
+
+    if (!cleanCurrent) {
+      throw new ApiError({
+        status: 422,
+        code: 'CURRENT_PASSWORD_REQUIRED',
+        message: 'Vui lòng nhập mật khẩu hiện tại.'
+      });
+    }
+    if (cleanNew.length < 8) {
+      throw new ApiError({
+        status: 422,
+        code: 'NEW_PASSWORD_TOO_SHORT',
+        message: 'Mật khẩu mới phải có tối thiểu 8 ký tự.'
+      });
+    }
+    if (cleanNew === cleanCurrent) {
+      throw new ApiError({
+        status: 422,
+        code: 'NEW_PASSWORD_SAME',
+        message: 'Mật khẩu mới phải khác mật khẩu hiện tại.'
+      });
+    }
+
+    if (isMockApiEnabled()) {
+      await simulateDelay(240);
+      const user = getCurrentUser();
+      const emailKey = String(user?.email || MOCK_USER.email).trim().toLowerCase();
+      const mockPwdMap = readMockResetPasswords();
+      const savedPwd = mockPwdMap[emailKey];
+      const isCurrentInvalid = savedPwd
+        ? cleanCurrent !== savedPwd
+        : (cleanCurrent === 'wrong' || cleanCurrent === 'wrongpass' || cleanCurrent === '000000');
+
+      if (isCurrentInvalid) {
+        throw new ApiError({
+          status: 401,
+          code: 'INVALID_CURRENT_PASSWORD',
+          message: 'Mật khẩu hiện tại không đúng. Vui lòng thử lại.'
+        });
+      }
+
+      saveMockResetPassword(emailKey, cleanNew);
+      return { updated: true };
+    }
+
+    if (!getToken()) {
+      throw new ApiError({
+        status: 401,
+        code: 'UNAUTHORIZED',
+        message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+      });
+    }
+
+    try {
+      return await apiRequest('/api/v1/auth/change-password', {
+        method: 'POST',
+        body: {
+          current_password: cleanCurrent,
+          new_password: cleanNew
+        },
+        auth: true
+      });
+    } catch (err) {
+      if (err?.status === 404 || err?.status === 405) {
+        throw new ApiError({
+          status: err.status,
+          code: err.code || 'NOT_IMPLEMENTED',
+          message: 'Máy chủ hiện chưa hỗ trợ đổi mật khẩu (/api/v1/auth/change-password).'
+        });
+      }
+      throw err;
+    }
   },
 
   /**
@@ -410,6 +743,18 @@ export class AuthService {
   }
   static register(userData) {
     return authService.register(userData);
+  }
+  static requestPasswordReset(payload) {
+    return authService.requestPasswordReset(payload);
+  }
+  static verifyPasswordResetOtp(payload) {
+    return authService.verifyPasswordResetOtp(payload);
+  }
+  static confirmPasswordReset(payload) {
+    return authService.confirmPasswordReset(payload);
+  }
+  static changePassword(payload) {
+    return authService.changePassword(payload);
   }
   static fetchMe() {
     return authService.fetchMe();

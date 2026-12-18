@@ -21,8 +21,8 @@
   padding: 10px 14px;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.9);
-  border: 1px solid #d9e4d5;
-  box-shadow: 0 3px 12px rgba(30, 63, 32, 0.05);
+  border: 1px solid #E4DDD3;
+  box-shadow: 0 3px 12px rgba(15, 28, 48, 0.05);
 }
 
 .itin-meta-row {
@@ -32,7 +32,7 @@
   gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #1E3F20;
+  color: #162844;
 }
 
 .itin-status-badge {
@@ -41,7 +41,7 @@
   letter-spacing: 0.4px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #0B8457;
+  background: #D85A2B;
   color: #FFFFFF;
 }
 
@@ -52,7 +52,7 @@
   flex-wrap: wrap;
   gap: 6px;
   font-size: 11.5px;
-  color: #5D705F;
+  color: #5B6472;
 }
 
 /* Budget View */
@@ -122,7 +122,7 @@
   width: 120px;
   height: 120px;
   border-radius: 999px;
-  background: var(--c-bg-tint, #edf2e5);
+  background: var(--c-bg-tint, #FAF8F4);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -156,7 +156,7 @@
   font-family: var(--font-main);
   font-size: 22px;
   font-weight: 800;
-  color: #1e3f20;
+  color: #162844;
   line-height: 1.1;
   letter-spacing: -0.5px;
 }
@@ -165,7 +165,7 @@
   font-family: var(--font-main);
   font-size: 14px;
   font-weight: 700;
-  color: #1e3f20;
+  color: #162844;
   line-height: 1.1;
 }
 
@@ -173,7 +173,7 @@
   font-family: var(--font-main);
   font-size: 8.5px;
   font-weight: 500;
-  color: #728172;
+  color: #64707D;
   margin-top: 4px;
   text-align: center;
   line-height: 1;
@@ -192,7 +192,7 @@
   justify-content: space-between;
   font-size: 13px;
   font-weight: 500;
-  color: #213a28;
+  color: #162844;
 }
 
 .legend-label-group {
@@ -219,7 +219,7 @@
 
 .breakdown-line-primary {
   font-size: 14px;
-  color: #213a28;
+  color: #162844;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -232,17 +232,17 @@
 
 .breakdown-value {
   font-weight: 700;
-  color: #1e3f20;
+  color: #162844;
 }
 
 .breakdown-line-primary .bullet-dot {
-  color: #8b9987;
+  color: #94A3B8;
   margin: 0 2px;
 }
 
 .breakdown-line-secondary {
   font-size: 14px;
-  color: #1e3f20;
+  color: #162844;
 }
 
 .budget-summary-card {
@@ -270,7 +270,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 4px 14px rgba(11, 132, 87, 0.35);
+  box-shadow: 0 4px 14px rgba(216, 90, 43, 0.35);
 }
 
 .btn-calc-actual-cost:hover {
@@ -349,7 +349,7 @@
   font-family: var(--font-main);
   font-size: 13px;
   font-weight: 500;
-  color: #6E7C6A;
+  color: #64707D;
   margin-bottom: 2px;
 }
 
@@ -357,7 +357,7 @@
   font-family: var(--font-main);
   font-size: 13px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
   line-height: 1.45;
 }
 
@@ -372,7 +372,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(30, 63, 32, 0.05);
+  box-shadow: 0 2px 6px rgba(15, 28, 48, 0.05);
   flex-shrink: 0;
   transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
   padding: 0;
@@ -390,12 +390,12 @@
 
 /* Primary Dark Green Card: Ngân sách mỗi người */
 .budget-main-card {
-  background: linear-gradient(135deg, #1E3F20 0%, #2D5A27 100%);
+  background: linear-gradient(135deg, #162844 0%, #1F3659 100%);
   border-radius: 24px;
   padding: 20px 22px;
   margin: 0 16px 14px 16px;
   color: #ffffff;
-  box-shadow: 0 8px 24px rgba(30, 63, 32, 0.16);
+  box-shadow: 0 8px 24px rgba(15, 28, 48, 0.16);
   position: relative;
   overflow: hidden;
 }
@@ -496,7 +496,7 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-radius: 24px;
-  border: 1px solid rgba(223, 228, 216, 0.85);
+  border: 1px solid rgba(236, 231, 223, 0.85);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
   padding: 20px 18px 18px 18px;
   margin: 0 16px 14px 16px;
@@ -561,7 +561,7 @@
   font-family: var(--font-main);
   font-size: 21px;
   font-weight: 800;
-  color: #1E3F20;
+  color: #162844;
   line-height: 1.1;
   letter-spacing: -0.4px;
 }
@@ -570,7 +570,7 @@
   font-family: var(--font-main);
   font-size: 12px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
   line-height: 1.1;
 }
 
@@ -578,7 +578,7 @@
   font-family: var(--font-main);
   font-size: 15px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
   line-height: 1.05;
 }
 
@@ -586,7 +586,7 @@
   font-family: var(--font-main);
   font-size: 8px;
   font-weight: 500;
-  color: #728172;
+  color: #64707D;
   margin-top: 3px;
   text-align: center;
   line-height: 1.1;
@@ -617,25 +617,25 @@
 
 .legend-name {
   font-family: var(--font-main);
-  color: #1E3F20;
+  color: #162844;
   font-weight: 500;
   flex: 1;
 }
 
 .legend-pct {
   font-family: var(--font-main);
-  color: #1E3F20;
+  color: #162844;
   font-weight: 700;
   margin-left: 8px;
 }
 
 .breakdown-footer-text {
-  border-top: 1px solid #ECEEEA;
+  border-top: 1px solid #ECE7DF;
   margin-top: 16px;
   padding-top: 14px;
   font-family: var(--font-main);
   font-size: 13px;
-  color: #1E3F20;
+  color: #162844;
   line-height: 1.5;
   display: flex;
   flex-wrap: wrap;
@@ -653,7 +653,7 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-radius: 20px;
-  border: 1px solid rgba(223, 228, 216, 0.85);
+  border: 1px solid rgba(236, 231, 223, 0.85);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
   padding: 16px 20px;
   margin: 0 16px 0 16px;
@@ -665,7 +665,7 @@
 .summary-label {
   font-family: var(--font-main);
   font-size: 13px;
-  color: #75816F;
+  color: #64707D;
   font-weight: 500;
 }
 
@@ -673,7 +673,7 @@
   font-family: var(--font-main);
   font-size: 26px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
   letter-spacing: -0.5px;
 }
 
@@ -698,7 +698,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  box-shadow: 0 4px 16px rgba(11, 132, 87, 0.4);
+  box-shadow: 0 4px 16px rgba(216, 90, 43, 0.4);
   transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   padding: 0 20px;
   text-decoration: none !important;
@@ -706,7 +706,7 @@
 
 .btn-actual-calc:hover {
   background: var(--c-emerald-hover);
-  box-shadow: 0 6px 22px rgba(11, 132, 87, 0.55);
+  box-shadow: 0 6px 22px rgba(216, 90, 43, 0.55);
   transform: translateY(-1px);
   color: #ffffff !important;
   text-decoration: none !important;
@@ -714,7 +714,7 @@
 
 .btn-actual-calc:active {
   transform: translateY(1px);
-  box-shadow: 0 2px 8px rgba(11, 132, 87, 0.3);
+  box-shadow: 0 2px 8px rgba(216, 90, 43, 0.3);
 }
 
 .btn-bill-icon {
@@ -776,7 +776,7 @@
   flex-shrink: 0;
   border-radius: 50%;
   background: #ffffff;
-  border: 1px solid #DFE7DC;
+  border: 1px solid #ECE7DF;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -792,8 +792,8 @@
 }
 
 .btn-spending-back:hover {
-  background: #F1F6EE;
-  border-color: #0B8457;
+  background: #F7F4EE;
+  border-color: #D85A2B;
   transform: translateY(-1px);
 }
 
@@ -805,7 +805,7 @@
   font-family: var(--font-main);
   font-size: 32px;
   font-weight: 700;
-  color: #1E3F20 !important;
+  color: #162844 !important;
   margin: 4px 0 16px 0;
   letter-spacing: -0.0375em;
   line-height: 1.15;
@@ -815,7 +815,7 @@
 .spending-add-card {
   background: #ffffff;
   border-radius: 20px;
-  border: 1px solid #DFE7DC;
+  border: 1px solid #ECE7DF;
   padding: 18px 16px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
   margin-bottom: 20px;
@@ -826,7 +826,7 @@
   font-family: var(--font-main);
   font-size: 15px;
   font-weight: 700;
-  color: #14301C;
+  color: #0F1C30;
   margin: 0 0 14px 0;
 }
 
@@ -841,34 +841,34 @@
   font-family: var(--font-main);
   font-size: 12px;
   font-weight: 600;
-  color: #38503C;
+  color: #1F3659;
 }
 
 .spending-input-field {
   width: 100%;
   height: 46px;
   background: #ffffff;
-  border: 1px solid #DCE5D8;
+  border: 1px solid #E4DDD3;
   border-radius: 10px;
   padding: 0 12px;
   font-family: var(--font-main);
   font-size: 13.5px;
-  color: #1F3D2E;
+  color: #162844;
   box-sizing: border-box;
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .spending-input-field:focus {
-  border-color: #0B8457;
-  box-shadow: 0 0 0 3px rgba(11, 132, 87, 0.12);
+  border-color: #D85A2B;
+  box-shadow: 0 0 0 3px rgba(216, 90, 43, 0.12);
 }
 
 .spending-amount-wrap {
   width: 100%;
   height: 46px;
   background: #ffffff;
-  border: 1px solid #DCE5D8;
+  border: 1px solid #E4DDD3;
   border-radius: 10px;
   padding: 0 12px;
   display: flex;
@@ -878,8 +878,8 @@
 }
 
 .spending-amount-wrap:focus-within {
-  border-color: #0B8457;
-  box-shadow: 0 0 0 3px rgba(11, 132, 87, 0.12);
+  border-color: #D85A2B;
+  box-shadow: 0 0 0 3px rgba(216, 90, 43, 0.12);
 }
 
 .spending-amount-input {
@@ -890,7 +890,7 @@
   background: transparent;
   font-family: var(--font-main);
   font-size: 13.5px;
-  color: #1F3D2E;
+  color: #162844;
   box-sizing: border-box;
 }
 
@@ -898,7 +898,7 @@
   font-family: var(--font-main);
   font-size: 12px;
   font-weight: 700;
-  color: #6F8273;
+  color: #64707D;
   margin-left: 6px;
 }
 
@@ -906,7 +906,7 @@
   width: 100%;
   height: 44px;
   border-radius: 999px;
-  background: #0B8457;
+  background: #D85A2B;
   border: none;
   color: #ffffff;
   font-family: var(--font-main);
@@ -917,15 +917,15 @@
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(11, 132, 87, 0.28);
+  box-shadow: 0 4px 12px rgba(216, 90, 43, 0.28);
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   margin-top: 4px;
 }
 
 .btn-spending-submit:hover {
-  background: #097249;
+  background: #BF4A1F;
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(11, 132, 87, 0.35);
+  box-shadow: 0 6px 16px rgba(216, 90, 43, 0.35);
 }
 
 .btn-spending-submit:active {
@@ -935,7 +935,7 @@
 .spending-payer-note {
   font-family: var(--font-main);
   font-size: 11px;
-  color: #728574;
+  color: #64707D;
   text-align: center;
   margin-top: 8px;
 }
@@ -944,7 +944,7 @@
 .spending-recorded-card {
   background: #ffffff;
   border-radius: 20px;
-  border: 1px solid #DFE7DC;
+  border: 1px solid #ECE7DF;
   padding: 16px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
   margin-bottom: 20px;
@@ -962,7 +962,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 8px 0;
-  border-bottom: 1px solid #F0F4ED;
+  border-bottom: 1px solid #F7F4EE;
 }
 
 .spending-recorded-item:last-child {
@@ -980,13 +980,13 @@
   font-family: var(--font-main);
   font-size: 13.5px;
   font-weight: 700;
-  color: #14301C;
+  color: #0F1C30;
 }
 
 .spending-rec-payer {
   font-family: var(--font-main);
   font-size: 11px;
-  color: #728574;
+  color: #64707D;
 }
 
 .spending-rec-right {
@@ -999,7 +999,7 @@
   font-family: var(--font-main);
   font-size: 13.5px;
   font-weight: 700;
-  color: #14301C;
+  color: #0F1C30;
 }
 
 .btn-rec-delete {
@@ -1007,8 +1007,8 @@
   height: 24px;
   border-radius: 50%;
   border: none;
-  background: #F1F5EE;
-  color: #8A9B8C;
+  background: #F5F2EC;
+  color: #94A3B8;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1018,7 +1018,7 @@
 
 .btn-rec-delete:hover {
   background: #FDE8E8;
-  color: #C53030;
+  color: #C93B3B;
 }
 
 /* Section: Chia tiền */
@@ -1033,15 +1033,15 @@
   font-family: var(--font-main);
   font-size: 15px;
   font-weight: 700;
-  color: #14301C;
+  color: #0F1C30;
 }
 
 .spending-split-pill {
   display: inline-block;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #E1EFE4;
-  color: #1E3F20;
+  background: #F5F2EC;
+  color: #162844;
   font-family: var(--font-main);
   font-size: 11.5px;
   font-weight: 700;
@@ -1050,7 +1050,7 @@
 .spending-split-card {
   background: #ffffff;
   border-radius: 20px;
-  border: 1px solid #DFE7DC;
+  border: 1px solid #ECE7DF;
   padding: 18px 16px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
   box-sizing: border-box;
@@ -1062,7 +1062,7 @@
   align-items: center;
   font-family: var(--font-main);
   font-size: 12px;
-  color: #728574;
+  color: #64707D;
   font-weight: 500;
 }
 
@@ -1070,7 +1070,7 @@
   font-family: var(--font-main);
   font-size: 24px;
   font-weight: 800;
-  color: #14301C;
+  color: #0F1C30;
   letter-spacing: -0.3px;
   margin: 6px 0 16px 0;
 }
@@ -1086,13 +1086,13 @@
   font-family: var(--font-main);
   font-size: 13.5px;
   font-weight: 700;
-  color: #14301C;
+  color: #0F1C30;
 }
 
 .spending-person-paid {
   font-family: var(--font-main);
   font-size: 11px;
-  color: #728574;
+  color: #64707D;
   margin-top: 1px;
 }
 
@@ -1105,26 +1105,26 @@
 .spending-share-sub {
   font-family: var(--font-main);
   font-size: 11px;
-  color: #8A9B8C;
+  color: #94A3B8;
 }
 
 .spending-share-val {
   font-family: var(--font-main);
   font-size: 13.5px;
   font-weight: 700;
-  color: #14301C;
+  color: #0F1C30;
 }
 
 .spending-row-divider {
   width: 100%;
   height: 1px;
-  background: #EDF3EC;
+  background: #ECE7DF;
   margin: 2px 0;
 }
 
 /* Khung thông báo thanh toán / chia tiền */
 .spending-notice-box {
-  background: #EAF2E8;
+  background: #F7F4EE;
   border-radius: 12px;
   padding: 12px 14px;
   margin-top: 14px;
@@ -1137,13 +1137,13 @@
   font-family: var(--font-main);
   font-size: 12.5px;
   font-weight: 700;
-  color: #2F4E34;
+  color: #1F3659;
 }
 
 .spending-notice-desc {
   font-family: var(--font-main);
   font-size: 11px;
-  color: #556B59;
+  color: #5B6472;
 }
 
 
@@ -1159,7 +1159,7 @@
   font-family: var(--font-main) !important;
   font-size: 13.5px !important;
   font-weight: 600 !important;
-  color: #526855 !important;
+  color: #5B6472 !important;
   margin-bottom: 3px !important;
 }
 
@@ -1167,7 +1167,7 @@
   font-family: var(--font-main) !important;
   font-size: 14px !important;
   font-weight: 700 !important;
-  color: #1E3F20 !important;
+  color: #162844 !important;
   line-height: 1.45 !important;
 }
 
@@ -1176,18 +1176,18 @@
   height: 38px !important;
   border-radius: 50% !important;
   background: #ffffff !important;
-  border: 1.5px solid #4D6B50 !important;
+  border: 1.5px solid #5B6472 !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  color: #1E3F20 !important;
+  color: #162844 !important;
   cursor: pointer !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04) !important;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .btn-circle-edit:hover {
-  background: #F0F4EE !important;
+  background: #F7F4EE !important;
   transform: scale(1.06) !important;
 }
 
@@ -1196,7 +1196,7 @@
 }
 
 .btn-circle-edit svg {
-  stroke: #1E3F20 !important;
+  stroke: #162844 !important;
 }
 
 
@@ -1223,7 +1223,7 @@
   gap: 10px;
   height: 48px;
   background: #FFFFFF;
-  border: 1px solid #D6E4DD;
+  border: 1px solid #E6E0D6;
   border-radius: 10px;
   padding: 0 8px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
@@ -1231,17 +1231,17 @@
 }
 
 .budget-edit-stepper:focus-within {
-  border-color: #0B8457;
-  box-shadow: 0 0 0 3px rgba(11, 132, 87, 0.15);
+  border-color: #D85A2B;
+  box-shadow: 0 0 0 3px rgba(216, 90, 43, 0.15);
 }
 
 .btn-stepper-round {
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  background: #EEF3EB;
-  border: 1px solid #D6E4DD;
-  color: #1E3F20;
+  background: #F5F2EC;
+  border: 1px solid #E6E0D6;
+  color: #162844;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1251,7 +1251,7 @@
 }
 
 .btn-stepper-round:hover:not(.disabled) {
-  background: #DCE7D9;
+  background: #E4DDD3;
 }
 
 .btn-stepper-round.disabled {
@@ -1271,7 +1271,7 @@
   font-family: var(--font-main);
   font-size: 16px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
   -moz-appearance: textfield;
 }
 
@@ -1285,16 +1285,16 @@
   font-family: var(--font-main);
   font-size: 13px;
   font-weight: 700;
-  color: #5C7263;
+  color: #5B6472;
   padding-left: 10px;
-  border-left: 1px solid #E5EAE3;
+  border-left: 1px solid #ECE7DF;
   flex-shrink: 0;
   user-select: none;
 }
 
 .budget-edit-preview {
-  background: #EEF3EB;
-  border: 1px solid #D6E4DD;
+  background: #F5F2EC;
+  border: 1px solid #E6E0D6;
   border-radius: 12px;
   padding: 12px 14px;
   display: flex;
@@ -1308,12 +1308,12 @@
   justify-content: space-between;
   font-family: var(--font-main);
   font-size: 13px;
-  color: #4D6253;
+  color: #5B6472;
 }
 
 .budget-preview-row strong {
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
 }
 
 .budget-edit-error {
@@ -1321,7 +1321,7 @@
   font-family: var(--font-main);
   font-size: 12.5px;
   font-weight: 500;
-  color: #C62828;
+  color: #C93B3B;
   background: rgba(198, 40, 40, 0.08);
   border: 1px solid rgba(198, 40, 40, 0.22);
   border-radius: 10px;
@@ -1335,18 +1335,20 @@
 
 .budget-remain-over,
 .budget-remain-over strong {
-  color: #C62828 !important;
+  color: #C93B3B !important;
 }
 
 
-/* Brighter & Cleaner Theme: Budget & Spending Cards & Emerald Accents */
+/* TDTT Midnight Navy & Warm Cream Theme Overrides */
 .breakdown-card,
 .summary-card,
 .spending-add-card,
 .spending-recorded-card,
 .spending-split-card {
   background-color: #FFFFFF !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04) !important;
+  border: 1px solid #ECE7DF !important;
+  border-radius: 20px !important;
+  box-shadow: 0 8px 24px rgba(15, 28, 48, 0.05) !important;
 }
 
 .breakdown-card,
@@ -1356,8 +1358,29 @@
 
 .budget-main-card,
 .budget-hero-box {
-  background: linear-gradient(135deg, #1E6B47 0%, #2D8E62 100%) !important;
-  box-shadow: 0 8px 24px rgba(30, 107, 71, 0.22) !important;
+  background: radial-gradient(circle at 88% 12%, rgba(236, 123, 70, 0.22), transparent 52%),
+    linear-gradient(149.9deg, #0F1C30 3.65%, #162844 45.99%, #1F3659 76.64%) !important;
+  box-shadow: 0 12px 28px rgba(15, 28, 48, 0.2) !important;
+  border: 1px solid rgba(246, 200, 143, 0.16);
+}
+
+.budget-main-card .btn-budget-card-edit,
+.budget-main-card .btn-budget-edit-pill {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(246, 200, 143, 0.28);
+  color: #FFFFFF;
+}
+
+.budget-main-card .btn-budget-card-edit:hover,
+.budget-main-card .btn-budget-edit-pill:hover {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(246, 200, 143, 0.55);
+}
+
+.budget-main-card .budget-over-alert-pill {
+  background: rgba(254, 242, 242, 0.96);
+  border: 1px solid rgba(201, 59, 59, 0.3);
+  color: #B3261E;
 }
 
 /* ==========================================================================
@@ -1382,7 +1405,7 @@
 .budget-switcher-label {
   font-size: 12px;
   font-weight: 600;
-  color: #5D705F;
+  color: #5B6472;
   flex-shrink: 0;
 }
 
@@ -1392,12 +1415,12 @@
   height: 34px;
   padding: 0 10px;
   border-radius: 10px;
-  border: 1px solid #D9E4D5;
+  border: 1px solid #E4DDD3;
   background: rgba(255, 255, 255, 0.94);
   font-family: var(--font-main);
   font-size: 12.5px;
   font-weight: 600;
-  color: #1E3F20;
+  color: #162844;
   outline: none;
   cursor: pointer;
 }
@@ -1408,7 +1431,7 @@
   padding: 3px 10px;
   border-radius: 999px;
   background: rgba(254, 226, 226, 0.95);
-  color: #991B1B;
+  color: #B3261E;
   font-size: 11px;
   font-weight: 700;
   line-height: 1.2;
@@ -1450,12 +1473,12 @@
 .budget-overall-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: #A7F3D0;
-  transition: width 0.35s ease, background-color 0.25s ease;
+  background: linear-gradient(90deg, #F6C88F 0%, #EC7B46 100%);
+  transition: width 0.35s ease, background 0.25s ease;
 }
 
 .budget-overall-progress-fill.is-over {
-  background: #FCA5A5;
+  background: linear-gradient(90deg, #FCA5A5 0%, #C93B3B 100%);
 }
 
 /* Phân bổ nhóm chi tích hợp bên dưới biểu đồ & phía trên đường ngăn cách màu xám */
@@ -1495,14 +1518,14 @@
   margin: 0;
   font-size: 15px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
 }
 
 .budget-categories-badge {
   font-size: 11px;
   font-weight: 700;
-  color: #0B8457;
-  background: #E8F4EE;
+  color: #D85A2B;
+  background: #FEF0E8;
   padding: 3px 9px;
   border-radius: 999px;
   white-space: nowrap;
@@ -1545,7 +1568,7 @@
 .budget-cat-label {
   font-size: 13px;
   font-weight: 600;
-  color: #1E3F20;
+  color: #162844;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1554,8 +1577,8 @@
 .budget-cat-pct-pill {
   font-size: 10.5px;
   font-weight: 700;
-  color: #556657;
-  background: #F1F5EE;
+  color: #5B6472;
+  background: #F5F2EC;
   padding: 1px 6px;
   border-radius: 999px;
   flex-shrink: 0;
@@ -1564,20 +1587,20 @@
 .budget-cat-amount {
   font-size: 13px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .budget-cat-amount.is-over {
-  color: #C9563C;
+  color: #C93B3B;
 }
 
 .budget-cat-bar-track {
   width: 100%;
   height: 7px;
   border-radius: 999px;
-  background: #EEF3EB;
+  background: #F5F2EC;
   overflow: hidden;
 }
 
@@ -1593,13 +1616,13 @@
   justify-content: space-between;
   gap: 6px;
   font-size: 11px;
-  color: #6B7B6D;
+  color: #64707D;
 }
 
 .budget-cat-over-tag {
   font-size: 10px;
   font-weight: 700;
-  color: #B91C1C;
+  color: #B3261E;
   background: #FEE2E2;
   padding: 1px 6px;
   border-radius: 999px;
@@ -1618,34 +1641,34 @@
 .summary-remain-pill {
   font-size: 11.5px;
   font-weight: 700;
-  color: #0B8457;
-  background: #E8F4EE;
+  color: #D85A2B;
+  background: #FEF0E8;
   padding: 5px 10px;
   border-radius: 999px;
   white-space: nowrap;
 }
 
 .summary-remain-pill.is-over {
-  color: #B91C1C;
+  color: #B3261E;
   background: #FEE2E2;
 }
 
 .summary-actual-row {
   margin-top: 8px;
   padding-top: 10px;
-  border-top: 1px solid #ECEEEA;
+  border-top: 1px solid #ECE7DF;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
-  color: #5D705F;
+  color: #5B6472;
 }
 
 .summary-actual-row strong {
   font-size: 13px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
   white-space: nowrap;
 }
 
@@ -1703,7 +1726,7 @@
 .summary-actual-section {
   margin-top: 8px;
   padding-top: 12px;
-  border-top: 1px solid #ECEEEA;
+  border-top: 1px solid #ECE7DF;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1720,16 +1743,16 @@
   font-family: var(--font-main);
   font-size: 13px;
   font-weight: 500;
-  color: #5D705F;
+  color: #5B6472;
 }
 
 .summary-collapse-btn {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  border: 1px solid #DDE7DC;
-  background: #F6FAF5;
-  color: #1E3F20;
+  border: 1px solid #E6E0D6;
+  background: #FAF8F4;
+  color: #162844;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1740,9 +1763,9 @@
 }
 
 .summary-collapse-btn:hover {
-  background: #EAF5ED;
-  border-color: #0B8457;
-  color: #0B8457;
+  background: #FEF0E8;
+  border-color: #D85A2B;
+  color: #D85A2B;
 }
 
 .summary-collapse-btn svg {
@@ -1764,7 +1787,7 @@
   font-family: var(--font-main);
   font-size: 26px;
   font-weight: 700;
-  color: #1E3F20;
+  color: #162844;
   letter-spacing: -0.5px;
   line-height: 1.15;
   min-width: 0;
@@ -1774,9 +1797,9 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  border: 1px solid #CBE5D6;
-  background: #EAF5ED;
-  color: #0B8457;
+  border: 1px solid #F7CBB4;
+  background: #FEF0E8;
+  color: #D85A2B;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1787,8 +1810,8 @@
 }
 
 .summary-add-expense-btn:hover {
-  background: #0B8457;
-  border-color: #0B8457;
+  background: #D85A2B;
+  border-color: #D85A2B;
   color: #FFFFFF;
 }
 
@@ -1822,12 +1845,12 @@
   font-family: var(--font-main);
   font-size: 13px;
   font-weight: 500;
-  color: #5D705F;
+  color: #5B6472;
   line-height: 1.35;
 }
 
 .summary-actual-meta-text strong {
-  color: #1E3F20;
+  color: #162844;
   font-weight: 700;
 }
 
@@ -1835,9 +1858,9 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  border: 1px solid #DDE7DC;
-  background: #F6FAF5;
-  color: #1E3F20;
+  border: 1px solid #E6E0D6;
+  background: #FAF8F4;
+  color: #162844;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1848,9 +1871,9 @@
 }
 
 .btn-summary-detail-dots:hover {
-  background: #EAF5ED;
-  border-color: #0B8457;
-  color: #0B8457;
+  background: #FEF0E8;
+  border-color: #D85A2B;
+  color: #D85A2B;
 }
 
 /* Modal Popup: Chi tiết số tiền phải trả mỗi người (Image 1) */
@@ -1862,8 +1885,8 @@
   background: #ffffff;
   border-radius: 24px;
   padding: 18px 18px calc(18px + var(--safe-bottom)) 18px;
-  box-shadow: 0 20px 56px rgba(18, 38, 22, 0.26);
-  border: 1px solid #DFE7DC;
+  box-shadow: 0 20px 56px rgba(15, 28, 48, 0.26);
+  border: 1px solid #ECE7DF;
   box-sizing: border-box;
 }
 
@@ -1888,7 +1911,7 @@
 
 .summary-recorded-list .spending-recorded-item {
   padding: 12px 0;
-  border-top: 1px solid #EEF2EC;
+  border-top: 1px solid #ECE7DF;
   border-bottom: none;
 }
 
@@ -1900,29 +1923,33 @@
   margin: 0 16px 0 16px;
 }
 
-/* Modal Popup: Thêm khoản chi mới & Chi tiết chia tiền (luôn căn giữa khung nhìn viewport) */
-.app-container > #modalAddExpense.modal-backdrop-layer,
-.app-container > #modalSplitDetail.modal-backdrop-layer {
-  position: fixed !important;
+/* Modal Popup: Chỉnh sửa chi phí, Thêm khoản chi mới & Chi tiết chia tiền (căn giữa bên trong .app-container) */
+.app-container>#modalEditBudget.modal-backdrop-layer,
+.app-container>#modalAddExpense.modal-backdrop-layer,
+.app-container>#modalSplitDetail.modal-backdrop-layer {
+  position: absolute !important;
   inset: 0 !important;
-  z-index: 9999 !important;
+  z-index: 320 !important;
   align-items: center !important;
   justify-content: center !important;
-  padding: 16px 12px !important;
-  border-radius: 0 !important;
-  box-sizing: border-box;
+  padding: 16px 14px !important;
+  border-radius: inherit !important;
+  box-sizing: border-box !important;
 }
 
-.add-expense-dialog {
+.app-container>#modalEditBudget .budget-edit-dialog,
+.app-container>#modalAddExpense .add-expense-dialog,
+.app-container>#modalSplitDetail .split-detail-dialog {
   width: 100%;
-  max-width: 360px;
-  max-height: min(88dvh, 660px);
+  max-width: 100%;
+  margin: auto;
+  max-height: calc(100% - 32px);
   overflow-y: auto;
   background: #ffffff;
   border-radius: 24px;
-  padding: 18px 18px calc(18px + var(--safe-bottom)) 18px;
-  box-shadow: 0 20px 56px rgba(18, 38, 22, 0.26);
-  border: 1px solid #DFE7DC;
+  padding: 18px;
+  box-shadow: 0 20px 56px rgba(15, 28, 48, 0.26);
+  border: 1px solid #ECE7DF;
   box-sizing: border-box;
 }
 
@@ -1937,7 +1964,7 @@
   margin: 0;
   font-size: 16px;
   font-weight: 800;
-  color: #14301C;
+  color: #0F1C30;
 }
 
 .add-expense-form-body {
@@ -1970,9 +1997,9 @@
   max-width: calc(100% - 54px);
   padding: 5px 12px;
   border-radius: 999px;
-  background: #EEF5EF;
-  border: 1px solid #D6E4D8;
-  color: #1E3F20;
+  background: #F5F2EC;
+  border: 1px solid #E6E0D6;
+  color: #162844;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -1990,21 +2017,21 @@
   width: 100%;
   height: 46px;
   background: #ffffff;
-  border: 1px solid #DCE5D8;
+  border: 1px solid #E4DDD3;
   border-radius: 10px;
   padding: 0 10px;
   font-family: var(--font-main);
   font-size: 13px;
   font-weight: 500;
-  color: #1F3D2E;
+  color: #162844;
   box-sizing: border-box;
   outline: none;
   cursor: pointer;
 }
 
 .spending-select-field:focus {
-  border-color: #0B8457;
-  box-shadow: 0 0 0 3px rgba(11, 132, 87, 0.12);
+  border-color: #D85A2B;
+  box-shadow: 0 0 0 3px rgba(216, 90, 43, 0.12);
 }
 
 .spending-participants-head {
@@ -2017,7 +2044,7 @@
 .btn-toggle-all-participants {
   border: none;
   background: transparent;
-  color: #0B8457;
+  color: #D85A2B;
   font-size: 12px;
   font-weight: 700;
   padding: 2px 4px;
@@ -2037,11 +2064,11 @@
   gap: 6px;
   padding: 7px 11px;
   border-radius: 999px;
-  border: 1px solid #DCE5D8;
-  background: #F8FAF7;
+  border: 1px solid #E4DDD3;
+  background: #F7F4EE;
   font-size: 12.5px;
   font-weight: 600;
-  color: #38503C;
+  color: #1F3659;
   cursor: pointer;
   user-select: none;
   transition: all 0.16s ease;
@@ -2049,7 +2076,7 @@
 }
 
 .spending-participant-chip input {
-  accent-color: #0B8457;
+  accent-color: #D85A2B;
   width: 14px;
   height: 14px;
   cursor: pointer;
@@ -2057,17 +2084,17 @@
 }
 
 .spending-participant-chip.is-selected {
-  background: #E6F4EC;
-  border-color: #0B8457;
-  color: #14301C;
+  background: #FEF0E8;
+  border-color: #D85A2B;
+  color: #0F1C30;
 }
 
 .spending-split-preview {
   margin-top: 4px;
   font-size: 11.5px;
   line-height: 1.4;
-  color: #4D6A54;
-  background: #F3F8F4;
+  color: #5B6472;
+  background: #F7F4EE;
   border-radius: 10px;
   padding: 7px 10px;
 }
@@ -2078,7 +2105,7 @@
   border-radius: 10px;
   background: #FEF2F2;
   border: 1px solid #FECACA;
-  color: #B91C1C;
+  color: #B3261E;
   font-size: 12.5px;
   font-weight: 500;
 }
@@ -2098,14 +2125,14 @@
   gap: 10px;
   padding: 12px;
   border-radius: 14px;
-  background: #F7FAF6;
-  border: 1px solid #DCE8DB;
+  background: #FAF8F4;
+  border: 1px solid #ECE7DF;
   box-sizing: border-box;
 }
 
 .spending-settlement-row.is-settled {
-  background: #F2F9F5;
-  border-color: #BFE3CE;
+  background: #FAF8F4;
+  border-color: #F7CBB4;
 }
 
 .spending-settlement-info {
@@ -2118,13 +2145,13 @@
 
 .spending-settlement-pair {
   font-size: 13px;
-  color: #1E3F20;
+  color: #162844;
   line-height: 1.35;
   word-break: break-word;
 }
 
 .spending-arrow {
-  color: #0B8457;
+  color: #D85A2B;
   font-weight: 800;
   margin: 0 4px;
 }
@@ -2132,7 +2159,7 @@
 .spending-settlement-amount {
   font-size: 14.5px;
   font-weight: 800;
-  color: #0B8457;
+  color: #D85A2B;
 }
 
 .spending-settlement-action {
@@ -2142,9 +2169,9 @@
 .btn-settle-debt {
   padding: 7px 11px;
   border-radius: 999px;
-  border: 1px solid #0B8457;
+  border: 1px solid #D85A2B;
   background: #ffffff;
-  color: #0B8457;
+  color: #D85A2B;
   font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
@@ -2152,7 +2179,7 @@
 }
 
 .btn-settle-debt:hover {
-  background: #0B8457;
+  background: #D85A2B;
   color: #ffffff;
 }
 
@@ -2161,28 +2188,28 @@
   align-items: center;
   padding: 6px 10px;
   border-radius: 999px;
-  background: #DCFCE7;
-  color: #166534;
+  background: #EEF2F7;
+  color: #162844;
   font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
 }
 
 .spending-notice-box.is-balanced {
-  background: #ECFDF5;
-  border: 1px solid #A7F3D0;
+  background: #EEF2F7;
+  border: 1px solid #D8E1EE;
 }
 
 /* Balances Section */
 .spending-balances-section {
-  border-top: 1px solid #EDF3EC;
+  border-top: 1px solid #ECE7DF;
   padding-top: 12px;
 }
 
 .spending-balances-heading {
   font-size: 12px;
   font-weight: 700;
-  color: #5D705F;
+  color: #5B6472;
   margin-bottom: 6px;
   text-transform: uppercase;
   letter-spacing: 0.3px;
@@ -2203,18 +2230,18 @@
 }
 
 .spending-net-pill.is-positive {
-  background: #E6F6EE;
-  color: #0B8457;
+  background: #EEF2F7;
+  color: #D85A2B;
 }
 
 .spending-net-pill.is-negative {
   background: #FEE2E2;
-  color: #B91C1C;
+  color: #B3261E;
 }
 
 .spending-net-pill.is-neutral {
-  background: #F1F5EE;
-  color: #5D705F;
+  background: #F5F2EC;
+  color: #5B6472;
 }
 
 /* Recorded Expenses V4 Card */
@@ -2229,8 +2256,8 @@
 .spending-recorded-badge {
   font-size: 11px;
   font-weight: 700;
-  color: #556657;
-  background: #F1F5EE;
+  color: #5B6472;
+  background: #F5F2EC;
   padding: 3px 9px;
   border-radius: 999px;
 }
@@ -2265,14 +2292,14 @@
   flex-wrap: wrap;
   gap: 6px;
   font-size: 11px;
-  color: #6B7B6D;
+  color: #64707D;
 }
 
 .spending-cat-tag {
   font-size: 10.5px;
   font-weight: 700;
-  color: #1E3F20;
-  background: #EEF4EC;
+  color: #162844;
+  background: #EEF2F7;
   padding: 1px 7px;
   border-radius: 999px;
 }
@@ -2280,7 +2307,7 @@
 .spending-rec-splits {
   font-size: 11px;
   line-height: 1.4;
-  color: #556657;
+  color: #5B6472;
   word-break: break-word;
 }
 
@@ -2320,4 +2347,231 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+}
+
+/* ==========================================================================
+   TDTT DESIGN SYSTEM: ADD EXPENSE BOTTOM-SHEET / CHIPS / PAYER PILL / CTA
+   ========================================================================== */
+.sr-only-select {
+  display: none !important;
+}
+
+.expense-cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.expense-cat-chip {
+  appearance: none;
+  border: 1px solid #E4DDD3;
+  background: #F7F4EE;
+  color: #5B6472;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.expense-cat-chip:hover {
+  border-color: #D85A2B;
+  color: #162844;
+}
+
+.expense-cat-chip.active {
+  background: #FEF0E8;
+  border-color: #F7CBB4;
+  color: #D85A2B;
+  font-weight: 700;
+}
+
+.add-expense-dialog .spending-input-field,
+.add-expense-dialog .spending-amount-wrap {
+  background: #F7F4EE;
+  border: 1px solid #E4DDD3;
+  border-radius: 12px;
+}
+
+.add-expense-dialog .spending-input-field:focus,
+.add-expense-dialog .spending-amount-wrap:focus-within {
+  background: #FFFFFF;
+  border-color: #D85A2B;
+  box-shadow: 0 0 0 3px rgba(216, 90, 43, 0.14);
+}
+
+.vnd-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #EEF2F7;
+  color: #162844;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.payer-pill-wrap {
+  width: 100%;
+}
+
+.payer-pill-select {
+  background: #EEF2F7 !important;
+  border: 1px solid #D8E1EE !important;
+  border-radius: 12px !important;
+  color: #162844 !important;
+  font-weight: 600 !important;
+}
+
+.payer-pill-select:focus {
+  border-color: #162844 !important;
+  box-shadow: 0 0 0 3px rgba(22, 40, 68, 0.1) !important;
+}
+
+.add-expense-submit-btn.cta-ghi-nhan {
+  background: linear-gradient(135deg, #EC7B46 0%, #D85A2B 100%) !important;
+  box-shadow: 0 8px 20px rgba(216, 90, 43, 0.28) !important;
+  color: #FFFFFF !important;
+}
+
+.add-expense-submit-btn.cta-ghi-nhan:hover {
+  filter: brightness(0.97);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(216, 90, 43, 0.36) !important;
+}
+
+.spending-settled-pill {
+  background: #EEF2F7;
+  border: 1px solid #D8E1EE;
+  color: #162844;
+}
+
+.spending-notice-box.is-balanced {
+  background: #EEF2F7;
+  border: 1px solid #D8E1EE;
+  color: #162844;
+}
+
+.spending-split-preview {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #5B6472;
+  background: #FAF8F4;
+  border: 1px dashed #E4DDD3;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-top: 2px;
+}
+
+/* ==========================================================================
+   UPPER HERO & BUDGET CARD REFINEMENT (MATCH SCREENSHOT)
+   ========================================================================== */
+.budget-main-card {
+  margin: 12px 16px 14px 16px;
+  border-radius: 20px;
+  padding: 18px 20px;
+}
+
+.budget-top-group-stack {
+  margin-top: 14px;
+  margin-bottom: 0;
+}
+
+.budget-top-group-stack .itin-group-bar {
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: #FFFFFF;
+  border: 1px solid #E6E0D6;
+  box-shadow: 0 3px 10px rgba(15, 28, 48, 0.04);
+}
+
+.budget-top-group-stack .btn-itin-invite-group {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: linear-gradient(90deg, #EC7B46 0%, #D85A2B 100%) !important;
+  color: #FFFFFF !important;
+  border: none !important;
+}
+
+.budget-main-top {
+  margin-bottom: 4px;
+}
+
+.budget-main-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.budget-main-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.budget-main-amount {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+.budget-main-subline {
+  margin-top: 6px;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.78);
+  line-height: 1.4;
+}
+
+.budget-main-subline strong {
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.budget-main-card .btn-budget-card-edit {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.breakdown-card-title {
+  font-family: var(--font-main);
+  font-size: 16px;
+  font-weight: 700;
+  color: #162844;
+  margin: 0 0 10px 0;
+  line-height: 1.3;
+}
+
+.budget-lower-group-stack {
+  margin-top: 14px;
+  margin-bottom: 14px;
+}
+
+.trip-hero-upper-content .page-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100% !important;
+  box-sizing: border-box;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+.trip-hero-upper-content .page-main-title {
+  margin-left: 0 !important;
+  padding-left: 0 !important;
 }

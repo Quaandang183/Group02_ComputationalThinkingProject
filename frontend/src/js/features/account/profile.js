@@ -28,6 +28,7 @@ import {
   setButtonLoading,
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
+import { resolvePlaceImageUrl } from '../../core/place-image-mapper.js';
 
 const DEFAULT_AVATAR_URL = '../../images/avatars/avatar.png';
 
@@ -206,8 +207,38 @@ function initProfilePage() {
     scrollContent.insertBefore(profileStateSlot, scrollContent.firstChild);
   }
 
-  // Modals & Controls (Gu du lịch đã được gộp trực tiếp vào modalChangeProfile)
+  // Modals & Controls (UI_REF: Passport Hero + Taste Card + Menu Cards + History/Profile Overlays)
+  const tasteCardBtn = document.getElementById('btnOpenTasteCard');
+  const tastePctEl = document.getElementById('profileTastePct');
+  const tasteFillEl = document.getElementById('profileTasteFill');
+  const menuCards = Array.from(document.querySelectorAll('.profile-account-menu-card'));
+  const menuHistoryCountEl = document.getElementById('menuHistoryCount');
+  const menuLovedCountEl = document.getElementById('menuLovedCount');
+  const menuLangCurrencyPill = document.getElementById('menuLangCurrencyPill');
+
   const modalChangeProfile = document.getElementById('modalChangeProfile');
+  const modalEditProfileSheet = document.getElementById('modalEditProfileSheet');
+  const modalChangePasswordSheet = document.getElementById('modalChangePasswordSheet');
+  const btnOpenEditProfileSheet = document.getElementById('btnOpenEditProfileSheet');
+  const btnOpenEditPasswordSheet = document.getElementById('btnOpenEditPasswordSheet');
+  const btnModalStatTrips = document.getElementById('btnModalStatTrips');
+  const btnModalStatLoved = document.getElementById('btnModalStatLoved');
+  const editProfileSheetTitle = document.getElementById('editProfileSheetTitle');
+  const editProfileEmailGroup = document.getElementById('editProfileEmailGroup');
+  const editProfileNameGroup = document.getElementById('editProfileNameGroup');
+  const editProfileBioGroup = document.getElementById('editProfileBioGroup');
+
+  const viewEmailEl = document.getElementById('viewProfileEmail');
+  const viewFullNameEl = document.getElementById('viewProfileFullName');
+  const viewBioEl = document.getElementById('viewProfileBio');
+  const profilePrefsGroupEl = document.getElementById('profilePrefsGroup');
+
+  const modalSummaryNameEl = document.getElementById('modalSummaryName');
+  const modalSummaryStyleEl = document.getElementById('modalSummaryStyle');
+  const modalStatTripsEl = document.getElementById('modalStatTrips');
+  const modalStatLovedEl = document.getElementById('modalStatLoved');
+  const modalStatCheckinsEl = document.getElementById('modalStatCheckins');
+
   const editProfileForm = document.getElementById('formEditProfile');
   const previewAvatarImg = document.getElementById('previewProfileAvatarImg');
   const inputAvatarFile = document.getElementById('inputProfileAvatarFile');
@@ -215,9 +246,24 @@ function initProfilePage() {
   const inputEmail = document.getElementById('inputProfileEmail');
   const inputFullName = document.getElementById('inputProfileFullName');
   const inputBio = document.getElementById('inputProfileBio');
-  const prefTagBtns = Array.from(document.querySelectorAll('#modalChangeProfile .plan-tag-btn'));
+  const prefTagBtns = Array.from(document.querySelectorAll('#modalEditProfileSheet .plan-tag-btn, #modalChangeProfile .plan-tag-btn'));
   const btnSubmitProfile = document.getElementById('btnSubmitEditProfile');
-  const editProfileErrorBox = ensureModalErrorBox(modalChangeProfile, 'editProfileErrorBox');
+  const editProfileErrorBox = ensureModalErrorBox(modalEditProfileSheet || modalChangeProfile, 'editProfileErrorBox');
+
+  const changePwdForm = document.getElementById('formChangePassword');
+  const inputCurrentPwd = document.getElementById('inputCurrentPassword');
+  const inputNewPwd = document.getElementById('inputNewPassword');
+  const inputConfirmNewPwd = document.getElementById('inputConfirmNewPassword');
+  const currentPwdWrap = document.getElementById('currentPwdInputWrap');
+  const newPwdWrap = document.getElementById('newPwdInputWrap');
+  const confirmPwdWrap = document.getElementById('confirmPwdInputWrap');
+  const currentPwdErr = document.getElementById('currentPwdFieldError');
+  const newPwdErr = document.getElementById('newPwdFieldError');
+  const confirmPwdErr = document.getElementById('confirmPwdFieldError');
+  const btnToggleCurrentPwd = document.getElementById('btnToggleCurrentPwd');
+  const btnToggleModalNewPwd = document.getElementById('btnToggleModalNewPwd');
+  const btnToggleModalConfirmPwd = document.getElementById('btnToggleModalConfirmPwd');
+  const btnSubmitChangePwd = document.getElementById('btnSubmitChangePassword');
 
   const langModal = document.getElementById('modalLanguage');
   const selectLang = document.getElementById('selectProfileLanguage');
@@ -225,14 +271,15 @@ function initProfilePage() {
   const btnSaveLang = document.getElementById('btnSaveLanguage');
   const langErrorBox = ensureModalErrorBox(langModal, 'langErrorBox');
 
-  const tabLovedBtn = document.getElementById('tabProfileLoved');
-  const tabHistoryBtn = document.getElementById('tabProfileHistory');
-  const panelLoved = document.getElementById('panelProfileLoved');
-  const panelHistory = document.getElementById('panelProfileHistory');
+  const lovedModalEl = document.getElementById('modalLovedPlaces');
+  const lovedFiltersRow = document.getElementById('profileLovedFiltersRow') || lovedModalEl?.querySelector('.loved-filters-row');
+  const lovedCardsGrid = document.getElementById('profileLovedCardsGrid') || document.getElementById('lovedCardsGrid');
   const lovedSearchInput = document.getElementById('profileLovedSearchInput');
-  const lovedFiltersRow = document.getElementById('profileLovedFiltersRow');
-  const lovedCardsGrid = document.getElementById('profileLovedCardsGrid');
 
+  const modalHistoryTrips = document.getElementById('modalHistoryTrips');
+  const historyTotalCountPill = document.getElementById('historyTotalCountPill');
+  const historyStatusFilters = document.getElementById('historyStatusFilters');
+  const btnToggleHistorySort = document.getElementById('btnToggleHistorySort');
   const historySearchInput = document.getElementById('profileHistorySearchInput');
   const historyList = document.getElementById('historyTripsList');
   const filterMonth = document.getElementById('historyFilterMonth');
@@ -245,8 +292,8 @@ function initProfilePage() {
   let currentUser = getCurrentUser() || (isMockApiEnabled() ? MOCK_USER : null);
   let loadedTrips = null;
   let currentSortOrder = 'newest';
+  let currentHistoryStatusFilter = 'all';
   let currentLovedCategory = 'all';
-  let activeProfileTab = 'loved';
   let pendingAvatarUrl = initialDefaultAvatar;
 
   function resizeAvatarFileToDataUrl(file) {
@@ -290,32 +337,24 @@ function initProfilePage() {
   function setProfileMainVisible(visible) {
     const val = visible ? '' : 'none';
     if (heroSection) heroSection.style.display = val;
-    if (tabsSection) tabsSection.style.display = val;
+    if (tasteCardBtn) tasteCardBtn.style.display = val;
+    menuCards.forEach((c) => {
+      c.style.display = val;
+    });
     if (bottomActionsRow) bottomActionsRow.style.display = val;
   }
 
   function setActiveProfileTab(tabName) {
-    const isHistory = tabName === 'history';
-    activeProfileTab = isHistory ? 'history' : 'loved';
-
-    tabLovedBtn?.classList.toggle('active', !isHistory);
-    tabLovedBtn?.setAttribute('aria-selected', !isHistory ? 'true' : 'false');
-    tabHistoryBtn?.classList.toggle('active', isHistory);
-    tabHistoryBtn?.setAttribute('aria-selected', isHistory ? 'true' : 'false');
-
-    if (panelLoved) {
-      panelLoved.classList.toggle('active', !isHistory);
-      panelLoved.hidden = isHistory;
-    }
-    if (panelHistory) {
-      panelHistory.classList.toggle('active', isHistory);
-      panelHistory.hidden = !isHistory;
-    }
-
-    if (isHistory) {
+    if (tabName === 'history') {
       renderHistory();
+      openModal('modalHistoryTrips');
     } else {
       renderProfileLovedPlaces();
+      if (typeof window.openLovedModal === 'function') {
+        window.openLovedModal();
+      } else {
+        openModal('modalLovedPlaces');
+      }
     }
   }
 
@@ -329,7 +368,7 @@ function initProfilePage() {
     const displayName = user.full_name || user.name || (isMockApiEnabled() ? 'Linh Nguyễn' : 'Người dùng TripWise');
     const email = user.email || '';
     const avatarUrl = sanitizeImageUrl(user.avatar_url, initialDefaultAvatar);
-    const bio = typeof user.bio === 'string' && user.bio.trim() ? user.bio.trim() : 'Chưa có mô tả cá nhân';
+    const bio = typeof user.bio === 'string' && user.bio.trim() ? user.bio.trim() : 'Yêu thiên nhiên & văn hóa';
     const styles = Array.isArray(user.preferences?.travel_styles) ? user.preferences.travel_styles : [];
 
     pendingAvatarUrl = avatarUrl;
@@ -337,6 +376,13 @@ function initProfilePage() {
     if (fullNameEl) fullNameEl.textContent = displayName;
     if (emailSubEl) emailSubEl.textContent = email;
     if (bioEl) bioEl.textContent = bio;
+    if (viewEmailEl) viewEmailEl.textContent = email || '—';
+    if (viewFullNameEl) viewFullNameEl.textContent = displayName;
+    if (viewBioEl) viewBioEl.textContent = bio;
+    if (modalSummaryNameEl) modalSummaryNameEl.textContent = displayName;
+    if (modalSummaryStyleEl) {
+      modalSummaryStyleEl.textContent = 'Hộ chiếu Du lịch • Hạng Khám phá';
+    }
     if (avatarImg) {
       avatarImg.src = avatarUrl;
       avatarImg.alt = displayName;
@@ -353,46 +399,64 @@ function initProfilePage() {
     if (inputBio) inputBio.value = typeof user.bio === 'string' ? user.bio : '';
 
     const normalizedStyles = new Set(styles.map((s) => String(s).trim().toLowerCase()));
+    let selectedStylesCount = 0;
     prefTagBtns.forEach((btn) => {
       const tagValue = btn.dataset.prefTag || btn.textContent.replace(/^✓\s*/, '').trim();
       const isSelected = normalizedStyles.has(tagValue.toLowerCase());
+      if (isSelected) selectedStylesCount += 1;
       btn.classList.toggle('selected', isSelected);
       btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
       btn.textContent = isSelected ? `✓ ${tagValue}` : tagValue;
     });
 
+    const tasteScore = Math.min(100, Math.max(60, 60 + selectedStylesCount * 10 + (user.bio ? 10 : 0)));
+    if (tastePctEl) tastePctEl.textContent = `${tasteScore}%`;
+    if (tasteFillEl) tasteFillEl.style.width = `${tasteScore}%`;
+
+    const prefLang = user.preferences?.language || selectLang?.value || 'vi-VN';
+    const prefCurrency = user.preferences?.currency || selectCurrency?.value || 'VND';
     if (selectLang && user.preferences?.language) {
       selectLang.value = user.preferences.language;
     }
     if (selectCurrency && user.preferences?.currency) {
       selectCurrency.value = user.preferences.currency;
     }
+    if (menuLangCurrencyPill) {
+      const shortLang = prefLang.toLowerCase().startsWith('en') ? 'EN' : 'VI';
+      menuLangCurrencyPill.textContent = `${shortLang} • ${prefCurrency}`;
+    }
 
     const trips = buildSyncedHistoryList(tripsList);
     if (statTripsEl) statTripsEl.textContent = String(trips.length);
+    if (menuHistoryCountEl) menuHistoryCountEl.textContent = String(trips.length);
+    if (modalStatTripsEl) modalStatTripsEl.textContent = String(trips.length);
+    if (historyTotalCountPill) historyTotalCountPill.textContent = `${trips.length} chuyến`;
 
     const lovedPlaces = lovedPlacesService.getAll();
     const lovedCount = lovedPlaces.length || (!isMockApiEnabled() ? Number(user.stats?.saved_places || 0) : 0);
-    if (statLovedEl) {
-      statLovedEl.textContent = String(lovedCount);
-    }
+    if (statLovedEl) statLovedEl.textContent = String(lovedCount);
+    if (menuLovedCountEl) menuLovedCountEl.textContent = String(lovedCount);
+    if (modalStatLovedEl) modalStatLovedEl.textContent = String(lovedCount);
 
     const liveCheckins = countUserCheckins();
     const displayCheckins = liveCheckins > 0 ? liveCheckins : Number(user.stats?.checkins || user.stats?.checked_in_places || 0);
-    if (statCheckinsEl) {
-      statCheckinsEl.textContent = String(displayCheckins);
-    }
+    if (statCheckinsEl) statCheckinsEl.textContent = String(displayCheckins);
+    if (modalStatCheckinsEl) modalStatCheckinsEl.textContent = String(displayCheckins);
   }
 
   // ---------------------------------------------------------------------------
   // 2A. Render Synchronized Loved Places Inline Tab
   // ---------------------------------------------------------------------------
   function renderProfileLovedPlaces() {
-    if (!lovedCardsGrid) return;
+    const grid = document.getElementById('profileLovedCardsGrid') || document.getElementById('lovedCardsGrid');
     const allPlaces = lovedPlacesService.getAll();
-    if (statLovedEl) {
-      statLovedEl.textContent = String(allPlaces.length);
-    }
+    if (statLovedEl) statLovedEl.textContent = String(allPlaces.length);
+    if (menuLovedCountEl) menuLovedCountEl.textContent = String(allPlaces.length);
+    if (modalStatLovedEl) modalStatLovedEl.textContent = String(allPlaces.length);
+    document.querySelectorAll('.loved-header-count').forEach((el) => {
+      el.textContent = String(allPlaces.length);
+    });
+    if (!grid) return;
 
     const query = lovedSearchInput?.value || '';
     const filtered = lovedPlacesService.filterAndSearch(allPlaces, {
@@ -401,8 +465,8 @@ function initProfilePage() {
     });
 
     if (allPlaces.length === 0) {
-      lovedCardsGrid.innerHTML = '';
-      renderEmptyState(lovedCardsGrid, {
+      grid.innerHTML = '';
+      renderEmptyState(grid, {
         title: 'Chưa có địa điểm yêu thích',
         description: 'Hãy khám phá thêm các điểm đến văn hóa & ẩm thực để lưu lại cho chuyến đi của bạn.',
         icon: 'compass',
@@ -412,8 +476,8 @@ function initProfilePage() {
     }
 
     if (filtered.length === 0) {
-      lovedCardsGrid.innerHTML = '';
-      renderEmptyState(lovedCardsGrid, {
+      grid.innerHTML = '';
+      renderEmptyState(grid, {
         title: 'Không tìm thấy địa điểm',
         description: 'Thử từ khóa khác hoặc bỏ bộ lọc danh mục đang chọn.',
         icon: 'search',
@@ -431,15 +495,16 @@ function initProfilePage() {
       return;
     }
 
-    lovedCardsGrid.innerHTML = lovedPlacesService.buildCardsHtml(filtered);
+    grid.innerHTML = lovedPlacesService.buildCardsHtml(filtered);
   }
 
   // ---------------------------------------------------------------------------
-  // 2B. Render Synced Trip History (ACTIVE -> itinerary.html, DRAFT -> proposal.html)
+  // 2B. Render Synced Trip History (Grouped UI_REF Cards: SẮP TỚI & Years)
   // ---------------------------------------------------------------------------
   function renderHistory() {
     if (!historyList) return;
     const trips = buildSyncedHistoryList(loadedTrips);
+    if (historyTotalCountPill) historyTotalCountPill.textContent = `${trips.length} chuyến`;
     const selMonth = filterMonth ? filterMonth.value : 'all';
     const selYear = filterYear ? filterYear.value : 'all';
     const searchQuery = normalizeVietnameseText(historySearchInput?.value || '');
@@ -461,6 +526,8 @@ function initProfilePage() {
 
     const filtered = trips
       .filter((trip) => {
+        if (currentHistoryStatusFilter === 'upcoming' && trip.status === 'COMPLETED') return false;
+        if (currentHistoryStatusFilter === 'completed' && trip.status !== 'COMPLETED') return false;
         if (selMonth !== 'all' && trip.month !== parseInt(selMonth, 10)) return false;
         if (selYear !== 'all' && trip.year !== parseInt(selYear, 10)) return false;
         if (searchQuery) {
@@ -476,10 +543,16 @@ function initProfilePage() {
     if (filtered.length === 0) {
       renderEmptyState(historyList, {
         title: 'Không có chuyến đi nào',
-        description: 'Không tìm thấy chuyến đi phù hợp với từ khóa hoặc bộ lọc đang chọn.',
+        description: 'Không tìm thấy chuyến đi phù hợp với bộ lọc đang chọn.',
         icon: 'compass',
         actionLabel: 'Xem tất cả chuyến đi',
         onAction: () => {
+          currentHistoryStatusFilter = 'all';
+          historyStatusFilters?.querySelectorAll('.history-pill-btn').forEach((b) => {
+            const isAll = b.dataset.historyStatus === 'all';
+            b.classList.toggle('active', isAll);
+            b.setAttribute('aria-selected', isAll ? 'true' : 'false');
+          });
           if (filterMonth) filterMonth.value = 'all';
           if (filterYear) filterYear.value = 'all';
           if (historySearchInput) historySearchInput.value = '';
@@ -490,51 +563,78 @@ function initProfilePage() {
       return;
     }
 
+    const groups = new Map();
     filtered.forEach((trip) => {
-      const badge = getStatusBadgeMeta(trip.status);
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'history-trip-card';
-      card.dataset.tripId = trip.trip_id;
-      card.dataset.tripStatus = trip.status;
-      card.innerHTML = `
-        <div class="history-trip-main">
-          <div class="history-trip-title-row">
-            <span class="history-trip-title">${escapeHtml(trip.title)}</span>
-            <span class="history-status-badge ${badge.cls}">${escapeHtml(badge.label)}</span>
-          </div>
-          <div class="history-trip-location">${escapeHtml(trip.location)}</div>
-          <div class="history-trip-date-row">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1F3D2E" stroke-width="2"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            <span>${escapeHtml(trip.date)}</span>
-          </div>
-        </div>
-        <div class="history-trip-right">
-          <span class="history-trip-count-badge">${escapeHtml(trip.places)}</span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#75816F" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
-        </div>
-      `;
+      const groupKey = trip.status === 'COMPLETED' ? String(trip.year || 2026) : 'SẮP TỚI';
+      if (!groups.has(groupKey)) groups.set(groupKey, []);
+      groups.get(groupKey).push(trip);
+    });
 
-      card.addEventListener('click', async () => {
-        const qs = trip.trip_id ? `?trip_id=${encodeURIComponent(trip.trip_id)}` : '';
-        if (trip.status === 'DRAFT') {
-          if (trip.raw && trip.raw.days) {
-            tripsService.saveDraftTrip(trip.raw);
+    groups.forEach((groupTrips, groupLabel) => {
+      const section = document.createElement('div');
+      section.className = 'history-group-section';
+      const heading = document.createElement('div');
+      heading.className = 'history-group-heading';
+      heading.textContent = groupLabel;
+      section.appendChild(heading);
+
+      groupTrips.forEach((trip) => {
+        const isUpcoming = trip.status !== 'COMPLETED';
+        const badgeLabel = trip.status === 'DRAFT' ? 'Bản nháp' : isUpcoming ? 'Sắp tới' : 'Hoàn thành';
+        const badgeCls = trip.status === 'DRAFT' ? 'is-draft' : isUpcoming ? 'is-active' : 'is-completed';
+        const thumbUrl = resolvePlaceImageUrl(
+          trip.location || trip.title,
+          trip.raw?.hero_image_url || trip.raw?.image_url || ''
+        );
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `history-trip-card ${isUpcoming ? 'is-upcoming-highlight' : ''}`;
+        card.dataset.tripId = trip.trip_id;
+        card.dataset.tripStatus = trip.status;
+        card.innerHTML = `
+          <img class="history-trip-thumb" src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(trip.location || trip.title)}"
+            onerror="this.onerror=null;this.src='../../images/destinations/dest_dalat.png';">
+          <div class="history-trip-main">
+            <div class="history-trip-title">${escapeHtml(trip.title)}</div>
+            <div class="history-trip-location">${escapeHtml(trip.location)}</div>
+            <div class="history-trip-date-row">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#64707D" stroke-width="2"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span>${escapeHtml(trip.date)}</span>
+            </div>
+          </div>
+          <div class="history-trip-right-col">
+            <span class="history-status-badge ${badgeCls}">${escapeHtml(badgeLabel)}</span>
+            <span class="history-trip-spots-row">
+              <span>${escapeHtml(trip.places)}</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+            </span>
+          </div>
+        `;
+
+        card.addEventListener('click', async () => {
+          const qs = trip.trip_id ? `?trip_id=${encodeURIComponent(trip.trip_id)}` : '';
+          if (trip.status === 'DRAFT') {
+            if (trip.raw && trip.raw.days) {
+              tripsService.saveDraftTrip(trip.raw);
+            }
+            window.location.href = `../trip/proposal.html${qs}`;
+            return;
           }
-          window.location.href = `../trip/proposal.html${qs}`;
-          return;
-        }
-        try {
-          if (trip.trip_id) {
-            await tripsService.getActiveTripOrById(trip.trip_id);
+          try {
+            if (trip.trip_id) {
+              await tripsService.getActiveTripOrById(trip.trip_id);
+            }
+          } catch {
+            // Proceed directly with trip_id query string
           }
-        } catch {
-          // Proceed directly with trip_id query string
-        }
-        window.location.href = `../trip/itinerary.html${qs}`;
+          window.location.href = `../trip/itinerary.html${qs}`;
+        });
+
+        section.appendChild(card);
       });
 
-      historyList.appendChild(card);
+      historyList.appendChild(section);
     });
   }
 
@@ -545,19 +645,136 @@ function initProfilePage() {
     if (currentUser) applyUserToProfileDom(currentUser, loadedTrips);
     openModal('modalChangeProfile');
   });
-  tabLovedBtn?.addEventListener('click', () => setActiveProfileTab('loved'));
-  tabHistoryBtn?.addEventListener('click', () => setActiveProfileTab('history'));
-
-  document.getElementById('btnStatTrips')?.addEventListener('click', () => {
+  tasteCardBtn?.addEventListener('click', () => {
+    if (currentUser) applyUserToProfileDom(currentUser, loadedTrips);
+    if (editProfileSheetTitle) editProfileSheetTitle.textContent = 'Gu du lịch của tôi';
+    if (editProfileEmailGroup) editProfileEmailGroup.hidden = true;
+    if (editProfileNameGroup) editProfileNameGroup.hidden = true;
+    if (editProfileBioGroup) editProfileBioGroup.hidden = true;
+    if (profilePrefsGroupEl) profilePrefsGroupEl.hidden = false;
+    openModal('modalEditProfileSheet');
+  });
+  btnOpenEditProfileSheet?.addEventListener('click', () => {
+    if (currentUser) applyUserToProfileDom(currentUser, loadedTrips);
+    if (editProfileSheetTitle) editProfileSheetTitle.textContent = 'Chỉnh sửa hồ sơ';
+    if (editProfileEmailGroup) editProfileEmailGroup.hidden = false;
+    if (editProfileNameGroup) editProfileNameGroup.hidden = false;
+    if (editProfileBioGroup) editProfileBioGroup.hidden = false;
+    if (profilePrefsGroupEl) profilePrefsGroupEl.hidden = true;
+    openModal('modalEditProfileSheet');
+  });
+  btnModalStatTrips?.addEventListener('click', () => {
     setActiveProfileTab('history');
-    tabsSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-  document.getElementById('btnStatLoved')?.addEventListener('click', () => {
+  btnModalStatLoved?.addEventListener('click', () => {
     setActiveProfileTab('loved');
-    tabsSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+
+  function setPwdFieldError(wrapEl, errEl, message = '') {
+    if (wrapEl) wrapEl.classList.toggle('is-error', Boolean(message));
+    if (errEl) {
+      errEl.hidden = !message;
+      errEl.textContent = message;
+    }
+  }
+
+  function clearChangePwdErrors() {
+    setPwdFieldError(currentPwdWrap, currentPwdErr, '');
+    setPwdFieldError(newPwdWrap, newPwdErr, '');
+    setPwdFieldError(confirmPwdWrap, confirmPwdErr, '');
+  }
+
+  btnOpenEditPasswordSheet?.addEventListener('click', () => {
+    changePwdForm?.reset();
+    clearChangePwdErrors();
+    openModal('modalChangePasswordSheet');
+  });
+
+  [
+    [btnToggleCurrentPwd, inputCurrentPwd],
+    [btnToggleModalNewPwd, inputNewPwd],
+    [btnToggleModalConfirmPwd, inputConfirmNewPwd]
+  ].forEach(([btn, input]) => {
+    btn?.addEventListener('click', () => {
+      if (!input) return;
+      input.type = input.type === 'password' ? 'text' : 'password';
+    });
+  });
+
+  inputCurrentPwd?.addEventListener('input', () => setPwdFieldError(currentPwdWrap, currentPwdErr, ''));
+  inputNewPwd?.addEventListener('input', () => setPwdFieldError(newPwdWrap, newPwdErr, ''));
+  inputConfirmNewPwd?.addEventListener('input', () => setPwdFieldError(confirmPwdWrap, confirmPwdErr, ''));
+
+  changePwdForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearChangePwdErrors();
+
+    const currentPassword = inputCurrentPwd?.value || '';
+    const newPassword = inputNewPwd?.value || '';
+    const confirmPassword = inputConfirmNewPwd?.value || '';
+
+    if (!currentPassword) {
+      setPwdFieldError(currentPwdWrap, currentPwdErr, 'Vui lòng nhập mật khẩu hiện tại.');
+      inputCurrentPwd?.focus();
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPwdFieldError(newPwdWrap, newPwdErr, 'Mật khẩu mới phải có tối thiểu 8 ký tự.');
+      inputNewPwd?.focus();
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwdFieldError(confirmPwdWrap, confirmPwdErr, 'Xác nhận mật khẩu mới chưa khớp.');
+      inputConfirmNewPwd?.focus();
+      return;
+    }
+
+    setButtonLoading(btnSubmitChangePwd, true, 'Đang cập nhật...');
+    try {
+      await authService.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword
+      });
+      closeModal('modalChangePasswordSheet');
+      showToast('Đã cập nhật mật khẩu thành công!', 'success');
+    } catch (err) {
+      const msg = err?.message || 'Mật khẩu hiện tại không đúng. Vui lòng thử lại.';
+      if (err?.code === 'NEW_PASSWORD_TOO_SHORT' || err?.code === 'NEW_PASSWORD_SAME') {
+        setPwdFieldError(newPwdWrap, newPwdErr, msg);
+        inputNewPwd?.focus();
+      } else {
+        setPwdFieldError(currentPwdWrap, currentPwdErr, msg);
+        inputCurrentPwd?.focus();
+      }
+    } finally {
+      setButtonLoading(btnSubmitChangePwd, false, 'Cập nhật mật khẩu');
+    }
+  });
+  document.getElementById('btnOpenHistory')?.addEventListener('click', () => setActiveProfileTab('history'));
+  document.getElementById('btnOpenLovedMenu')?.addEventListener('click', () => setActiveProfileTab('loved'));
+  document.getElementById('btnStatTrips')?.addEventListener('click', () => setActiveProfileTab('history'));
+  document.getElementById('btnStatLoved')?.addEventListener('click', () => setActiveProfileTab('loved'));
   document.getElementById('btnOpenLanguage')?.addEventListener('click', () => openModal('modalLanguage'));
   document.getElementById('btnOpenLogout')?.addEventListener('click', () => openModal('modalLogoutSheet'));
+
+  historyStatusFilters?.querySelectorAll('.history-pill-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      historyStatusFilters.querySelectorAll('.history-pill-btn').forEach((b) => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
+      btn.classList.add('active');
+      btn.setAttribute('aria-selected', 'true');
+      currentHistoryStatusFilter = btn.dataset.historyStatus || 'all';
+      renderHistory();
+    });
+  });
+
+  btnToggleHistorySort?.addEventListener('click', () => {
+    currentSortOrder = currentSortOrder === 'newest' ? 'oldest' : 'newest';
+    btnToggleHistorySort.classList.toggle('is-oldest', currentSortOrder === 'oldest');
+    renderHistory();
+  });
 
   document.querySelectorAll('[data-close]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -574,6 +791,22 @@ function initProfilePage() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      const topmostOrder = [
+        '#modalEditProfileSheet',
+        '#modalChangePasswordSheet',
+        '#modalLanguage',
+        '#modalLogoutSheet',
+        '#modalLovedPlaces',
+        '#modalHistoryTrips',
+        '#modalChangeProfile'
+      ];
+      for (const sel of topmostOrder) {
+        const activeEl = document.querySelector(`${sel}.active`);
+        if (activeEl) {
+          activeEl.classList.remove('active');
+          return;
+        }
+      }
       document.querySelectorAll('.modal-backdrop-layer.active').forEach((m) => m.classList.remove('active'));
     }
   });
@@ -649,8 +882,12 @@ function initProfilePage() {
       const safe = sanitizeImageUrl(dataUrl, initialDefaultAvatar);
       pendingAvatarUrl = safe;
       if (previewAvatarImg) previewAvatarImg.src = safe;
+      const updatedAvatarUser = await authService.updateProfile({ avatar_url: safe });
+      applyUserToProfileDom(updatedAvatarUser, loadedTrips);
+      showToast('Đã cập nhật ảnh đại diện.', 'success', 2000);
     } catch (err) {
       setBoxError(editProfileErrorBox, err?.message || 'Không thể xử lý ảnh đã chọn.');
+      showToast(err?.message || 'Không thể cập nhật ảnh đại diện.', 'error');
     }
   });
 
@@ -669,9 +906,14 @@ function initProfilePage() {
     e.preventDefault();
     setBoxError(editProfileErrorBox, '');
 
-    const fullName = inputFullName?.value?.trim() || '';
+    const isTasteOnlyMode = Boolean(editProfileNameGroup?.hidden);
+    const fullName = isTasteOnlyMode
+      ? (currentUser?.full_name || currentUser?.name || inputFullName?.value?.trim() || 'Người dùng TripWise')
+      : (inputFullName?.value?.trim() || '');
     const email = (currentUser?.email || inputEmail?.value || '').trim();
-    const bio = inputBio?.value?.trim() || '';
+    const bio = isTasteOnlyMode
+      ? (typeof currentUser?.bio === 'string' ? currentUser.bio : (inputBio?.value?.trim() || ''))
+      : (inputBio?.value?.trim() || '');
     const nextAvatarUrl = sanitizeImageUrl(pendingAvatarUrl, initialDefaultAvatar);
 
     const selectedTags = prefTagBtns
@@ -679,14 +921,14 @@ function initProfilePage() {
       .map((b) => b.dataset.prefTag || b.textContent.replace(/^✓\s*/, '').trim())
       .filter(Boolean);
 
-    if (!fullName) {
+    if (!isTasteOnlyMode && !fullName) {
       setBoxError(editProfileErrorBox, 'Vui lòng nhập họ và tên của bạn.');
       inputFullName?.focus();
       return;
     }
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setBoxError(editProfileErrorBox, 'Vui lòng nhập địa chỉ email hợp lệ.');
-      inputEmail?.focus();
+      if (!isTasteOnlyMode) inputEmail?.focus();
       return;
     }
 
@@ -703,8 +945,8 @@ function initProfilePage() {
         }
       });
       applyUserToProfileDom(updated, loadedTrips);
-      closeModal('modalChangeProfile');
-      showToast('Đã cập nhật hồ sơ & gu du lịch thành công!', 'success');
+      closeModal('modalEditProfileSheet');
+      showToast(isTasteOnlyMode ? 'Đã cập nhật gu du lịch thành công!' : 'Đã cập nhật hồ sơ thành công!', 'success');
     } catch (err) {
       const msg = err?.message || 'Không thể cập nhật hồ sơ lúc này. Vui lòng thử lại.';
       setBoxError(editProfileErrorBox, msg);

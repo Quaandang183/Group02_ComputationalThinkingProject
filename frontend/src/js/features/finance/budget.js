@@ -18,6 +18,7 @@ import {
   showToast,
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
+import { enhanceSelectWithMapsDropdown } from '../../components/custom-select.js';
 
 const EXPENSES_STORE_PREFIX = 'tripwise_expenses_v1_';
 const DONUT_RADIUS = 48;
@@ -31,42 +32,42 @@ export const BUDGET_CATEGORIES_META = [
     key: 'accommodation',
     aliases: ['accommodation', 'stay', 'hotel', 'homestay', 'luu_tru'],
     label: 'Lưu trú',
-    color: '#2D4D32',
+    color: '#162844',
     defaultRatio: 0.30
   },
   {
     key: 'food',
     aliases: ['food', 'dining', 'meal', 'am_thuc', 'an_uong'],
     label: 'Ăn uống',
-    color: '#DDA83B',
+    color: '#D85A2B',
     defaultRatio: 0.25
   },
   {
     key: 'tickets',
     aliases: ['tickets', 'ticket', 'sightseeing', 'tour', 've_tham_quan', 'culture', 'nature'],
     label: 'Vé tham quan',
-    color: '#6799AD',
+    color: '#E5A14B',
     defaultRatio: 0.10
   },
   {
     key: 'transport',
     aliases: ['transport', 'transportation', 'move', 'di_chuyen'],
     label: 'Di chuyển',
-    color: '#CD7958',
+    color: '#4F6F96',
     defaultRatio: 0.20
   },
   {
     key: 'shopping_cafe',
     aliases: ['shopping_cafe', 'activities', 'activity', 'cafe', 'coffee', 'shopping', 'mua_sam'],
     label: 'Mua sắm / Cà phê',
-    color: '#4F9A76',
+    color: '#EC7B46',
     defaultRatio: 0.10
   },
   {
     key: 'contingency',
     aliases: ['contingency', 'other', 'misc', 'du_phong', 'khac'],
     label: 'Dự phòng',
-    color: '#B2A294',
+    color: '#94A3B8',
     defaultRatio: 0.05
   }
 ];
@@ -334,6 +335,8 @@ function initBudgetPage() {
   // Overview & Chart DOM
   const elParticipantsText = document.getElementById('budgetParticipantsText');
   const elTotalText = document.getElementById('budgetTotalText');
+  const elHeroPeople = document.getElementById('budgetHeroPeople');
+  const elHeroTotal = document.getElementById('budgetHeroTotal');
   const elPerPersonAmount = document.getElementById('budgetPerPersonAmount');
   const elOverBudgetPill = document.getElementById('budgetOverAlertPill');
   const elOverallPctLabel = document.getElementById('budgetOverallPctLabel');
@@ -411,40 +414,57 @@ function initBudgetPage() {
   // ---------------------------------------------------------------------------
   // 1. Render Trip Switcher (when trips_history has > 1 trip)
   // ---------------------------------------------------------------------------
+  function formatTripBadgeLabel(status) {
+    const s = String(status || '').toUpperCase();
+    if (s === 'COMPLETED' || s === 'DONE') return { text: 'Hoàn thành', variant: 'done' };
+    if (s === 'DRAFT') return { text: 'Nháp', variant: 'muted' };
+    return { text: 'Đang đi', variant: 'active' };
+  }
+
   function renderTripSwitcher(activeTrip) {
     if (!tripSwitcherWrap || !tripSwitcherSelect) return;
     const history = tripsService.getTripsHistory();
     const seen = new Set();
     const options = [];
 
-    if (activeTrip?.trip_id) {
-      seen.add(activeTrip.trip_id);
+    const pushTripOpt = (t) => {
+      if (!t?.trip_id || seen.has(t.trip_id)) return;
+      seen.add(t.trip_id);
+      const dates =
+        t.start_date && t.end_date
+          ? `${formatIsoDateVN(t.start_date)} – ${formatIsoDateVN(t.end_date)}`
+          : `${t.days?.length || 1} ngày`;
+      const badge = formatTripBadgeLabel(t.status);
       options.push({
-        trip_id: activeTrip.trip_id,
-        title: activeTrip.title || activeTrip.destination || 'Chuyến đi hiện tại'
+        trip_id: t.trip_id,
+        title: t.title || t.destination || 'Chuyến đi',
+        dates,
+        badgeText: badge.text,
+        badgeVariant: badge.variant
       });
-    }
-    history.forEach((h) => {
-      if (!h?.trip_id || seen.has(h.trip_id)) return;
-      seen.add(h.trip_id);
-      options.push({
-        trip_id: h.trip_id,
-        title: h.title || h.destination || 'Chuyến đi'
-      });
-    });
+    };
 
-    if (options.length <= 1) {
+    pushTripOpt(activeTrip);
+    history.forEach(pushTripOpt);
+
+    if (options.length === 0) {
       tripSwitcherWrap.style.display = 'none';
       return;
     }
 
     tripSwitcherWrap.style.display = 'flex';
+    tripSwitcherSelect.disabled = false;
     tripSwitcherSelect.innerHTML = options
       .map(
         (opt) =>
-          `<option value="${escapeHtml(opt.trip_id)}" ${opt.trip_id === activeTrip?.trip_id ? 'selected' : ''}>${escapeHtml(opt.title)}</option>`
+          `<option value="${escapeHtml(opt.trip_id)}" data-subtitle="${escapeHtml(opt.dates)}" data-badge="${escapeHtml(opt.badgeText)}" data-badge-variant="${escapeHtml(opt.badgeVariant)}" ${opt.trip_id === activeTrip?.trip_id ? 'selected' : ''}>${escapeHtml(opt.title)}</option>`
       )
       .join('');
+
+    enhanceSelectWithMapsDropdown(tripSwitcherSelect, {
+      anchorEl: tripSwitcherWrap,
+      placeholder: 'Chọn chuyến đi'
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -453,7 +473,7 @@ function initBudgetPage() {
   function renderDonutChart(data) {
     if (elDonutSvg) {
       const baseTrack = `
-        <circle class="donut-track-ring" cx="65" cy="65" r="${DONUT_RADIUS}" fill="none" stroke="#E8EFE4" stroke-width="19"></circle>
+        <circle class="donut-track-ring" cx="65" cy="65" r="${DONUT_RADIUS}" fill="none" stroke="#EFECE6" stroke-width="19"></circle>
       `;
 
       if (!data.hasChartData) {
@@ -516,7 +536,7 @@ function initBudgetPage() {
 
     elCategoriesList.innerHTML = data.categories
       .map((cat) => {
-        const barColor = cat.isOverAllocated ? '#C9563C' : cat.color;
+        const barColor = cat.isOverAllocated ? '#C93B3B' : cat.color;
         const barWidth = Math.max(0, Math.min(100, cat.usagePct));
         const subMetaParts = [];
         if (cat.allocated > 0) {
@@ -586,6 +606,8 @@ function initBudgetPage() {
     // Meta Strip & Main Card
     if (elParticipantsText) elParticipantsText.textContent = `${data.numPeople} người`;
     if (elTotalText) elTotalText.textContent = formatVnd(data.totalBudget);
+    if (elHeroPeople) elHeroPeople.textContent = `${data.numPeople} người`;
+    if (elHeroTotal) elHeroTotal.textContent = formatVnd(data.totalBudget);
     if (elPerPersonAmount) elPerPersonAmount.textContent = formatVnd(data.perPersonBudget);
 
     if (elOverBudgetPill) {
@@ -816,8 +838,8 @@ function initBudgetPage() {
     showToast('Đã cập nhật ngân sách & phân bổ 6 hạng mục thành công!', 'success');
   });
 
-  // Collapse / Expand Phân bổ nhóm chi inside Breakdown Card
-  let isCategoriesCollapsed = false;
+  // Collapse / Expand Phân bổ nhóm chi inside Breakdown Card (mặc định thu gọn)
+  let isCategoriesCollapsed = true;
   btnToggleCategoriesCollapse?.addEventListener('click', () => {
     isCategoriesCollapsed = !isCategoriesCollapsed;
     elCategoriesCard?.classList.toggle('is-collapsed', isCategoriesCollapsed);

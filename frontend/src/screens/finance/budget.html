@@ -18,36 +18,76 @@
       <!-- White Background Layer -->
       <img src="../../images/backgrounds/white_bg.png" alt="White Background" class="bg-botanical-art">
 
-      <header class="traveler-header">
-        <div class="traveler-left">
-          <a href="../account/profile.html" class="avatar-ring" title="Xem hồ sơ cá nhân"
-            aria-label="Xem hồ sơ cá nhân">
-            <img src="../../images/avatars/avatar.png" alt="Linh Nguyễn">
-          </a>
-          <div class="greeting-block">
-            <span class="welcome-msg">Xin chào,</span>
-            <span class="traveler-name">Linh Nguyễn</span>
+      <div class="trip-navy-top-hero">
+        <div class="trip-hero-bg-clip" aria-hidden="true">
+          <svg class="trip-hero-deco-waves" viewBox="0 0 393 210" fill="none" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M-20 42 C60 12, 145 72, 235 42 C310 17, 360 32, 415 58" stroke="rgba(255,255,255,0.08)" stroke-width="1.2"/>
+            <path d="M-20 82 C75 48, 165 112, 265 76 C335 50, 380 68, 415 92" stroke="rgba(255,255,255,0.07)" stroke-width="1.2"/>
+            <path d="M-15 138 C85 108, 195 154, 305 124 C355 110, 390 126, 415 140" stroke="rgba(246,200,143,0.16)" stroke-width="1.1" stroke-dasharray="3 4"/>
+            <circle cx="338" cy="48" r="56" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
+            <circle cx="338" cy="48" r="88" stroke="rgba(246,200,143,0.06)" stroke-width="1"/>
+          </svg>
+        </div>
+
+        <header class="traveler-header">
+          <div class="traveler-left">
+            <a href="../account/profile.html" class="avatar-ring" title="Xem hồ sơ cá nhân"
+              aria-label="Xem hồ sơ cá nhân">
+              <img src="../../images/avatars/avatar.png" alt="Linh Nguyễn">
+            </a>
+            <div class="greeting-block">
+              <span class="welcome-msg">Xin chào,</span>
+              <span class="traveler-name">Linh Nguyễn</span>
+            </div>
+          </div>
+          <div class="traveler-actions">
+            <!-- Nút chuông thông báo -->
+            <button type="button" class="btn-header-round" id="btnOpenNotification" title="Xem thông báo"
+              aria-label="Xem thông báo">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+              <span class="notif-badge-pill">2</span>
+            </button>
+
+            <!-- Nút Yêu thích luôn hiển thị trên header -->
+            <button type="button" class="btn-header-round" id="btnOpenHeaderLoved" title="Địa điểm yêu thích"
+              aria-label="Địa điểm yêu thích">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="trip-hero-upper-content">
+          <div class="page-heading-row">
+            <h1 class="page-main-title">Chi phí</h1>
+          </div>
+
+          <div class="budget-trip-switcher-wrap hero-trip-switcher-pill" id="budgetTripSwitcherWrap">
+            <label for="budgetTripSwitcher" class="budget-switcher-label">Chuyến đi:</label>
+            <div class="hero-trip-select-box">
+              <select id="budgetTripSwitcher" class="budget-switcher-select"
+                aria-label="Chọn chuyến đi xem ngân sách">
+                <option value="">Đang tải chuyến đi...</option>
+              </select>
+              <svg class="hero-trip-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Toggle Tabs: Lịch trình | Chi phí (Phía trên nút mời thành viên) -->
+          <div class="hero-pill-tab-toggle" role="tablist" aria-label="Chuyển đổi Lịch trình và Chi phí">
+            <a href="../trip/itinerary.html" class="hero-pill-tab-btn" id="tabItineraryLink">Lịch trình</a>
+            <a href="budget.html" class="hero-pill-tab-btn active" id="tabBudgetLink">Chi phí</a>
           </div>
         </div>
-        <div class="traveler-actions">
-          <!-- Nút chuông thông báo -->
-          <button type="button" class="btn-header-round" id="btnOpenNotification" title="Xem thông báo"
-            aria-label="Xem thông báo">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1e3f20" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-            </svg>
-            <span class="notif-badge-pill">2</span>
-          </button>
-
-          <!-- Nút Yêu thích luôn hiển thị trên header -->
-          <button type="button" class="btn-header-round" id="btnOpenHeaderLoved" title="Địa điểm yêu thích"
-            aria-label="Địa điểm yêu thích">
-            <img src="../../images/icons/icon-heart.svg" alt="Yêu thích" width="18" height="18">
-          </button>
-        </div>
-      </header>
+      </div>
 
       <!-- Bảng Dropdown Thông Báo ngay bên dưới nút chuông -->
       <div class="notification-dropdown-panel" id="notificationDropdownPanel" role="dialog" aria-label="Bảng thông báo">
@@ -64,7 +104,7 @@
         <div class="notif-card-box">
           <div class="notif-card-heading">
             <div class="notif-sculptural-icon rain">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2"
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path>
                 <path d="M16 14v6"></path>
@@ -76,7 +116,7 @@
               <div class="notif-card-title">Thời tiết tại Đà Lạt</div>
               <div class="notif-card-meta">
                 <span class="notif-smart-pill">
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="#0B8457">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="#D85A2B">
                     <path
                       d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
                   </svg>
@@ -120,7 +160,7 @@
               <div class="notif-card-title">Tối ưu lộ trình</div>
               <div class="notif-card-meta">
                 <span class="notif-smart-pill">
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="#0B8457">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="#D85A2B">
                     <path
                       d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
                   </svg>
@@ -156,13 +196,13 @@
         <div class="notif-progress-banner">
           <div class="notif-progress-ring">100%</div>
           <div style="flex: 1;">
-            <div style="font-size: 15px; font-weight: 700; color: #1E3F20;">Tuyệt vời!</div>
-            <div style="font-size: 11px; color: #657064;">Đã cập nhật 3/3 lịch trình</div>
+            <div style="font-size: 15px; font-weight: 700; color: #162844;">Tuyệt vời!</div>
+            <div style="font-size: 11px; color: #64707D;">Đã cập nhật 3/3 lịch trình</div>
           </div>
           <button type="button"
-            style="width: 40px; height: 40px; border-radius: 12px; background: rgba(30, 63, 32, 0.05); border: 1px solid rgba(30, 63, 32, 0.08); display: flex; align-items: center; justify-content: center; cursor: pointer;"
+            style="width: 40px; height: 40px; border-radius: 12px; background: rgba(22, 40, 68, 0.06); border: 1px solid rgba(22, 40, 68, 0.1); display: flex; align-items: center; justify-content: center; cursor: pointer;"
             onclick="window.location.reload()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2">
               <path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
               <path d="m9 16 2 2 4-4" />
             </svg>
@@ -173,47 +213,13 @@
       <!-- Scrollable Itinerary Content -->
 
       <div class="subpage-scroll-content">
-        <!-- Group Header: Tiêu đề, Tên chuyến đi, Tab chuyển đổi với khoảng cách gap 12px -->
-        <div class="trip-header-section">
-          <!-- Budget Heading: Tiêu đề "Chi phí" -->
-          <div class="page-heading-row">
-            <h1 class="page-main-title">Chi phí</h1>
-          </div>
-
-
-          <div class="budget-trip-switcher-wrap" id="budgetTripSwitcherWrap" style="display: none;">
-            <label for="budgetTripSwitcher" class="budget-switcher-label">Chọn chuyến đi:</label>
-            <select id="budgetTripSwitcher" class="budget-switcher-select"
-              aria-label="Chọn chuyến đi xem ngân sách"></select>
-          </div>
-
-          <!-- Toggle Tabs: Lịch trình | Chi phí (Node 1376:4103) -->
-          <div class="pill-tab-toggle">
-            <a href="../trip/itinerary.html" class="pill-tab-btn" id="tabItineraryLink">Lịch trình</a>
-            <a href="budget.html" class="pill-tab-btn active" id="tabBudgetLink">Chi phí</a>
-          </div>
-        </div>
-
         <!-- State Slot (Loading Skeleton / Empty State / Error + Retry) -->
         <div class="budget-state-slot" id="budgetStateSlot" style="display: none;"></div>
 
         <!-- Dynamic Budget Content Wrapper -->
         <div id="budgetDynamicContent">
-          <!-- Thanh trạng thái ACTIVE & Thanh thành viên nhóm (đồng bộ 100% với itinerary.html) -->
-          <div class="itin-status-group-stack">
-            <div class="itin-meta-summary" id="budgetMetaSummary">
-              <div class="itin-meta-row">
-                <span class="itin-status-badge" id="budgetStatusBadge">ACTIVE</span>
-                <span class="itin-meta-dest" id="budgetTripDest">—</span>
-                <span class="itin-meta-sep">•</span>
-                <span id="budgetParticipantsText">—</span>
-              </div>
-              <div class="itin-meta-subrow">
-                <span id="budgetTripDates">—</span>
-                <span>Ngân sách: <strong id="budgetTotalText">0 ₫</strong></span>
-              </div>
-            </div>
-
+          <!-- Thanh thành viên nhóm ngay dưới Hero & trên khung Ngân sách -->
+          <div class="itin-status-group-stack budget-top-group-stack">
             <div class="itin-group-bar" id="itineraryGroupBar">
               <div class="itin-group-left">
                 <div class="itin-group-avatars" id="itineraryGroupAvatars"></div>
@@ -221,27 +227,32 @@
               </div>
               <button type="button" class="btn-itin-invite-group" id="btnOpenGroupInvite"
                 aria-label="Chia sẻ & mời bạn đồng hành">
-                <span>+ Mời</span>
+                <span>+ Mời thành viên</span>
               </button>
             </div>
           </div>
 
-          <!-- Primary Forest Green Card (Tổng quan ngân sách + Thanh tiến trình tổng + Thực chi) -->
+          <!-- Primary Midnight Navy Budget Card (Khớp bố cục ảnh mẫu phía trên) -->
           <div class="budget-main-card">
             <div class="budget-main-top">
-              <span class="budget-main-label">Ngân sách mỗi người</span>
-              <span class="budget-over-alert-pill" id="budgetOverAlertPill" style="display: none;">Vượt ngân sách</span>
+              <span class="budget-main-label">Ngân sách</span>
+              <div class="budget-main-top-actions">
+                <span class="budget-over-alert-pill" id="budgetOverAlertPill" style="display: none;">Vượt ngân sách</span>
+                <button class="btn-budget-card-edit" type="button" id="btnEditBudget"
+                  title="Chỉnh sửa số người & ngân sách" aria-label="Chỉnh sửa chi phí">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20h9"></path>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                  </svg>
+                </button>
+              </div>
             </div>
             <div class="budget-main-amount-row">
               <div class="budget-main-amount" id="budgetPerPersonAmount">0 ₫</div>
-              <button class="btn-budget-card-edit" type="button" id="btnEditBudget"
-                title="Chỉnh sửa số người & ngân sách" aria-label="Chỉnh sửa chi phí">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 20h9"></path>
-                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-                </svg>
-              </button>
+            </div>
+            <div class="budget-main-subline">
+              Mỗi người • <span id="budgetHeroPeople">1 người</span> • Tổng ngân sách <strong id="budgetHeroTotal">0 ₫</strong>
             </div>
 
             <div class="budget-overall-progress-block">
@@ -257,11 +268,12 @@
 
           <!-- Donut Breakdown Card (Biểu đồ + Phân bổ nhóm chi + Đường ngăn cách + Footer) -->
           <div class="breakdown-card">
+            <h2 class="breakdown-card-title">Cơ cấu chi phí dự kiến</h2>
             <div class="donut-chart-row">
               <div class="donut-container">
                 <svg class="donut-svg" id="budgetDonutSvg" width="130" height="130" viewBox="0 0 130 130" role="img"
                   aria-label="Biểu đồ phân bổ ngân sách các nhóm chi">
-                  <circle class="donut-track-ring" cx="65" cy="65" r="48" fill="none" stroke="#E8EFE4"
+                  <circle class="donut-track-ring" cx="65" cy="65" r="48" fill="none" stroke="#EFECE6"
                     stroke-width="19"></circle>
                 </svg>
                 <div class="donut-center-info">
@@ -276,16 +288,16 @@
               <div class="donut-legend-col" id="budgetDonutLegend"></div>
             </div>
 
-            <!-- Phân bổ nhóm chi: bên dưới biểu đồ và phía trên đường thẳng ngăn cách màu xám -->
-            <section class="budget-categories-inline" id="budgetCategoriesCard" aria-label="Chi tiết phân bổ nhóm chi phí">
+            <!-- Phân bổ nhóm chi: mặc định thu gọn -->
+            <section class="budget-categories-inline is-collapsed" id="budgetCategoriesCard" aria-label="Chi tiết phân bổ nhóm chi phí">
               <div class="budget-categories-head">
                 <div class="budget-categories-title-group">
                   <h2 class="budget-categories-title">Phân bổ nhóm chi</h2>
                   <span class="budget-categories-badge" id="budgetCategoriesCountBadge">6 hạng mục</span>
                 </div>
                 <button type="button" class="summary-collapse-btn" id="btnToggleCategoriesCollapse"
-                  aria-expanded="true" aria-controls="budgetCategoriesList"
-                  title="Thu gọn phân bổ nhóm chi" aria-label="Thu gọn phân bổ nhóm chi">
+                  aria-expanded="false" aria-controls="budgetCategoriesList"
+                  title="Mở rộng phân bổ nhóm chi" aria-label="Mở rộng phân bổ nhóm chi">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="18 15 12 9 6 15"></polyline>
@@ -311,12 +323,12 @@
               <span class="summary-remain-pill" id="budgetSummaryRemainPill">Còn lại: 0 ₫</span>
             </div>
 
-            <div class="summary-actual-section" id="budgetActualSection">
+            <div class="summary-actual-section is-collapsed" id="budgetActualSection">
               <div class="summary-actual-header-row">
                 <span class="summary-actual-label">Tổng chi thực tế</span>
-                <button type="button" class="summary-collapse-btn" id="btnToggleActualCollapse" aria-expanded="true"
-                  aria-controls="budgetActualCollapsibleBody" title="Thu gọn danh sách khoản chi"
-                  aria-label="Thu gọn danh sách khoản chi">
+                <button type="button" class="summary-collapse-btn" id="btnToggleActualCollapse" aria-expanded="false"
+                  aria-controls="budgetActualCollapsibleBody" title="Mở rộng danh sách khoản chi"
+                  aria-label="Mở rộng danh sách khoản chi">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="18 15 12 9 6 15"></polyline>
@@ -362,91 +374,108 @@
 
       </div>
 
-      <!-- Bottom Navigation Bar (STRICT: Giữ nguyên vị trí dưới cùng, chữ & icon 1 hàng ngang) -->
-      <nav class="bottom-nav-static-container" aria-label="Điều hướng chính">
-        <a href="../trip/home.html" class="dock-btn-row">
-          <img src="../../images/icons/icon-home.svg" alt="Home">
-          <span>Trang chủ</span>
-        </a>
-        <a href="../trip/itinerary.html" class="dock-btn-row active">
-          <img src="../../images/icons/icon-calendar.svg" alt="Itinerary">
-          <span>Lịch trình</span>
-        </a>
-        <a href="../trip/map.html" class="dock-btn-row">
-          <img src="../../images/icons/icon-map.svg" alt="Map">
-          <span>Bản đồ</span>
-        </a>
-        <a href="../account/profile.html" class="dock-btn-row">
-          <img src="../../images/icons/icon-user.svg" alt="Profile">
-          <span>Cá nhân</span>
-        </a>
-      </nav>
+      <!-- Bottom Navigation Bar (Component 5 tab chuẩn TDTT với FAB Thu chi ở giữa) -->
+      <app-bottom-bar active="budget"></app-bottom-bar>
 
     </div>
 
     <!-- Centered Loved Places Popup (Node 1376:3515) -->
-    <div class="modal-backdrop-layer" id="modalLovedPlaces">
+    <div class="modal-backdrop-layer" id="modalLovedPlaces" role="dialog" aria-modal="true" aria-label="Địa điểm đã lưu">
       <div class="loved-places-dialog">
-        <div class="loved-dialog-header">
-          <button type="button" class="btn-modal-close" id="btnCloseLovedPlaces" aria-label="Đóng popup"
-            style="width: 36px; height: 36px; border-radius: 50%; border: 1px solid #DFE4D8; background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; color: #1E3F20;">✕</button>
-          <div class="loved-header-pill">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="#D6455D">
-              <path
-                d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+        <div class="loved-navy-hero">
+          <div class="trip-hero-bg-clip" aria-hidden="true">
+            <svg class="trip-hero-deco-waves" viewBox="0 0 393 170" fill="none" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M-20 34 C60 8, 145 58, 235 32 C310 8, 360 28, 415 44" stroke="rgba(246,200,143,0.18)" stroke-width="1.2"/>
+              <path d="M-20 68 C75 40, 165 92, 265 64 C335 42, 380 64, 415 78" stroke="rgba(255,255,255,0.1)" stroke-width="1.1"/>
+              <path d="M-15 112 C85 88, 195 124, 305 102 C355 92, 390 108, 415 116" stroke="rgba(246,200,143,0.16)" stroke-width="1.1" stroke-dasharray="3 4"/>
+              <circle cx="332" cy="48" r="36" stroke="rgba(246,200,143,0.18)" stroke-width="1.2"/>
+              <circle cx="332" cy="48" r="62" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>
             </svg>
-            <span>Yêu thích</span>
-            <span class="loved-header-count">12</span>
+          </div>
+          <div class="loved-navy-top-row">
+            <div class="loved-navy-left">
+              <button type="button" class="loved-navy-back-btn" id="btnCloseLovedPlaces" aria-label="Quay lại" title="Đóng">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M19 12H5"></path>
+                  <path d="m12 19-7-7 7-7"></path>
+                </svg>
+              </button>
+              <h2 class="loved-navy-title">Địa điểm đã lưu</h2>
+            </div>
+            <div class="loved-navy-count-pill">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true">
+                <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+              </svg>
+              <span class="loved-header-count">12</span>
+            </div>
+          </div>
+
+          <div class="loved-filters-row">
+            <button type="button" class="btn-loved-filter active" data-filter="all">Tất cả</button>
+            <button type="button" class="btn-loved-filter" data-filter="food">Ẩm thực</button>
+            <button type="button" class="btn-loved-filter" data-filter="cafe">Cà phê</button>
+            <button type="button" class="btn-loved-filter" data-filter="nature">Thiên nhiên</button>
           </div>
         </div>
 
-        <!-- Filter tabs -->
-        <div class="loved-filters-row">
-          <button type="button" class="btn-loved-filter active" data-filter="all">Tất cả</button>
-          <button type="button" class="btn-loved-filter" data-filter="food">Ẩm thực</button>
-          <button type="button" class="btn-loved-filter" data-filter="nature">Thiên nhiên</button>
-        </div>
-
-        <!-- Grid 4 saved places from Figma Node 1376:3515 -->
         <div class="loved-cards-grid" id="lovedCardsGrid">
           <!-- Card 1 -->
           <div class="loved-card-item" data-category="food">
             <div class="loved-photo-wrap">
               <img src="../../images/destinations/lau_ga_la_e.png" alt="Lẩu gà lá é Tao Ngộ">
               <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946">
-                  <path
-                    d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="#E63946">
+                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
                 </svg>
               </button>
+              <span class="loved-rating-badge">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="#F59E0B"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <span>4.7</span>
+              </span>
             </div>
             <div class="loved-card-body">
-              <div class="loved-card-title">Lẩu gà lá é Tao Ngộ</div>
-              <div class="loved-card-sub">Ăn uống • ~150.000đ/người</div>
+              <div class="loved-card-top-meta">
+                <div class="loved-card-title">Lẩu gà lá é Tao Ngộ</div>
+                <div class="loved-meta-row">
+                  <span class="loved-cat-chip">Ẩm thực</span>
+                  <span class="loved-meta-price">~150.000đ</span>
+                </div>
+              </div>
+              <a href="../trip/edit_plan.html?tab=manual" class="loved-add-link">Thêm vào lịch trình →</a>
             </div>
           </div>
 
           <!-- Card 2 -->
-          <div class="loved-card-item" data-category="food">
+          <div class="loved-card-item" data-category="cafe">
             <div class="loved-photo-wrap">
               <img src="../../images/destinations/place_camp.png" alt="Tiệm Cà Phê Túi Mơ To">
               <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946">
-                  <path
-                    d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="#E63946">
+                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
                 </svg>
               </button>
+              <span class="loved-rating-badge">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="#F59E0B"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <span>4.8</span>
+              </span>
             </div>
             <div class="loved-card-body">
-              <div class="loved-card-title">Tiệm Cà Phê Túi Mơ To</div>
-              <div class="loved-card-sub">Cà phê • Chờ bàn ~25p</div>
-              <div class="loved-alert-tag">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                  <line x1="12" y1="9" x2="12" y2="13" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
+              <div class="loved-card-top-meta">
+                <div class="loved-card-title">Tiệm Cà Phê Túi Mơ To</div>
+                <div class="loved-meta-row">
+                  <span class="loved-cat-chip">Cà phê</span>
+                  <span class="loved-meta-price">Chờ ~25p</span>
+                </div>
+              </div>
+              <div class="loved-warn-pill">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="2" y1="2" x2="22" y2="22"></line>
+                  <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+                  <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+                  <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+                  <line x1="12" y1="20" x2="12.01" y2="20"></line>
                 </svg>
-                <span>Sóng yếu (tiền mặt)</span>
+                <span>Sóng yếu • Tiền mặt</span>
               </div>
             </div>
           </div>
@@ -456,15 +485,24 @@
             <div class="loved-photo-wrap">
               <img src="../../images/destinations/dinh_iii_bao_dai.png" alt="Dinh III Bảo Đại">
               <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946">
-                  <path
-                    d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="#E63946">
+                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
                 </svg>
               </button>
+              <span class="loved-rating-badge">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="#F59E0B"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <span>4.6</span>
+              </span>
             </div>
             <div class="loved-card-body">
-              <div class="loved-card-title">Dinh III Bảo Đại</div>
-              <div class="loved-card-sub">Tham quan • 40.000đ</div>
+              <div class="loved-card-top-meta">
+                <div class="loved-card-title">Dinh III Bảo Đại</div>
+                <div class="loved-meta-row">
+                  <span class="loved-cat-chip">Tham quan</span>
+                  <span class="loved-meta-price">Vé 40.000đ</span>
+                </div>
+              </div>
+              <a href="../trip/edit_plan.html?tab=manual" class="loved-add-link">Thêm vào lịch trình →</a>
             </div>
           </div>
 
@@ -473,15 +511,24 @@
             <div class="loved-photo-wrap">
               <img src="../../images/destinations/place_waterfall.png" alt="Bánh Căn Lệ">
               <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946">
-                  <path
-                    d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="#E63946">
+                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
                 </svg>
               </button>
+              <span class="loved-rating-badge">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="#F59E0B"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <span>4.8</span>
+              </span>
             </div>
             <div class="loved-card-body">
-              <div class="loved-card-title">Bánh Căn Lệ</div>
-              <div class="loved-card-sub">Ăn uống • ~40.000đ/người</div>
+              <div class="loved-card-top-meta">
+                <div class="loved-card-title">Bánh Căn Lệ</div>
+                <div class="loved-meta-row">
+                  <span class="loved-cat-chip">Ẩm thực</span>
+                  <span class="loved-meta-price">~40.000đ</span>
+                </div>
+              </div>
+              <a href="../trip/edit_plan.html?tab=manual" class="loved-add-link">Thêm vào lịch trình →</a>
             </div>
           </div>
         </div>
@@ -593,25 +640,31 @@
             <div class="spending-amount-wrap">
               <input type="text" id="inputExpenseAmount" class="spending-amount-input" placeholder="100.000" required
                 inputmode="numeric" autocomplete="off">
+              <span class="spending-amount-unit vnd-badge">VND</span>
             </div>
           </div>
 
           <div class="spending-field-group">
             <label for="selectExpensePayer" class="spending-field-label">Người trả tiền</label>
-            <select id="selectExpensePayer" class="spending-select-field" aria-label="Chọn người trả tiền"></select>
+            <div class="payer-pill-wrap">
+              <select id="selectExpensePayer" class="spending-select-field payer-pill-select" aria-label="Chọn người trả tiền"></select>
+            </div>
           </div>
 
           <div class="spending-field-group">
             <div class="spending-participants-head">
               <label class="spending-field-label">Người tham gia chia tiền</label>
+              <button type="button" class="btn-toggle-all-participants" id="btnToggleAllParticipants">Bỏ chọn tất cả</button>
             </div>
             <div class="spending-participants-grid" id="expenseParticipantsWrap" role="group"
               aria-label="Danh sách thành viên chia tiền"></div>
           </div>
 
+          <div class="spending-split-preview" id="expenseSplitPreview">Nhập số tiền để xem mức chia chính xác từng người.</div>
+
           <div class="spending-form-error" id="expenseFormError" role="alert" style="display: none;"></div>
 
-          <button type="submit" class="btn-spending-submit add-expense-submit-btn" id="btnSubmitExpense">
+          <button type="submit" class="btn-spending-submit add-expense-submit-btn cta-ghi-nhan" id="btnSubmitExpense">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -713,6 +766,7 @@
       });
     });
   </script>
+  <script type="module" src="../../js/components/BottomBar.js"></script>
   <script type="module" src="../../js/features/auth/session-sync.js"></script>
   <script type="module" src="../../js/features/notifications/notice.js"></script>
   <script type="module" src="../../js/features/trips/group-invite.js"></script>

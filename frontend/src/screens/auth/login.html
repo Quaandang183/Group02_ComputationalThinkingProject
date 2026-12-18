@@ -14,74 +14,108 @@
 <body class="phone-screen-body">
   <div class="app-container auth-form-container">
 
-    <!-- Background văn hóa làm mờ 20% khớp yêu cầu (Figma Node 1376:4304 - 1376:4306) -->
-    <div class="auth-bg-layer">
-      <img src="../../images/backgrounds/cultural_pattern.png" alt="Cultural Background" class="auth-bg-img">
-      <div class="auth-cream-overlay"></div>
-      <div class="auth-gradient-overlay"></div>
-    </div>
-
-    <!-- Nút Back quay lại màn hình Intro (Node 1376:4307) -->
-    <header class="auth-nav-header">
-      <a href="intro.html" class="btn-auth-back" title="Quay lại màn hình giới thiệu" aria-label="Quay lại giới thiệu">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1e3f20" stroke-width="2.2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M19 12H5"></path>
-          <path d="M12 19l-7-7 7-7"></path>
+    <!-- Curved Midnight Navy Header -->
+    <header class="auth-hero-header auth-hero-header--tall">
+      <div class="auth-hero-wave" aria-hidden="true">
+        <svg viewBox="0 0 400 44" fill="none">
+          <path d="M0 28C96 -6 210 50 310 14C350 0 380 12 400 2" stroke="#F6C88F" stroke-width="1.3" stroke-opacity="0.22" stroke-dasharray="4 5"></path>
         </svg>
-      </a>
+      </div>
+
+      <div class="auth-hero-top-row">
+        <a href="intro.html" class="btn-auth-back" title="Quay lại màn hình giới thiệu" aria-label="Quay lại giới thiệu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 12H5"></path>
+            <path d="M12 19l-7-7 7-7"></path>
+          </svg>
+        </a>
+        <div class="tripwise-white-pill" aria-label="TripWise">
+          <img src="../../images/avatars/render_1376_4347.png" alt="TripWise" onerror="this.src='../../images/avatars/logo-circle.png'">
+        </div>
+      </div>
+
+      <div class="auth-hero-copy">
+        <h1 class="auth-hero-heading">Chào mừng trở lại</h1>
+        <p class="auth-hero-subtitle">Đăng nhập để tiếp tục lên kế hoạch cho chuyến đi sắp tới.</p>
+      </div>
     </header>
 
-    <!-- Content Form Container (Node 1376:4310) -->
+    <!-- White Card Overlapping Header -->
     <main class="auth-main-content">
+      <div class="auth-form-card">
 
-      <!-- Tiêu đề: Đăng nhập ở dưới nút mũi tên -->
-      <h1 class="auth-page-title">Đăng nhập</h1>
+        <form class="auth-fields-form" id="loginForm" autocomplete="off" novalidate>
 
-      <!-- Form Đăng nhập -->
-      <form class="auth-fields-form" id="loginForm" autocomplete="off" novalidate>
-
-        <!-- Trường 1: Email đăng nhập -->
-        <div class="auth-field-group">
-          <label class="auth-field-label" for="login-identity">Email đăng nhập</label>
-          <div class="auth-input-box">
-            <input type="text" id="login-identity" class="auth-input" placeholder="Nhập email đăng nhập"
-              autocomplete="off">
+          <!-- Trường 1: Email hoặc Tên đăng nhập -->
+          <div class="auth-field-group">
+            <label class="auth-field-label" for="login-identity">Email hoặc Tên đăng nhập</label>
+            <div class="auth-input-box">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                  <path d="M3 7l9 6 9-6"></path>
+                </svg>
+              </span>
+              <input type="text" id="login-identity" name="identity" class="auth-input" placeholder="name@example.com" autocomplete="off">
+            </div>
           </div>
-        </div>
 
-        <!-- Trường 2: Mật khẩu & Quên mật khẩu -->
-        <div class="auth-field-group">
-          <label class="auth-field-label" for="login-pwd">Mật khẩu</label>
-          <div class="auth-input-box">
-            <input type="password" id="login-pwd" class="auth-input" placeholder="Nhập mật khẩu" autocomplete="off">
-            <button type="button" class="btn-pwd-eye" id="btnToggleLoginPwd" aria-label="Hiện hoặc ẩn mật khẩu">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#758071" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
-                <circle cx="12" cy="12" r="3"></circle>
+          <!-- Trường 2: Mật khẩu & Quên mật khẩu -->
+          <div class="auth-field-group">
+            <label class="auth-field-label" for="login-pwd">Mật khẩu</label>
+            <div class="auth-input-box">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                </svg>
+              </span>
+              <input type="password" id="login-pwd" name="password" class="auth-input" placeholder="Nhập mật khẩu của bạn" autocomplete="off">
+              <button type="button" class="btn-pwd-eye" id="btnToggleLoginPwd" aria-label="Hiện hoặc ẩn mật khẩu">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+            <div class="auth-forgot-row">
+              <button type="button" class="auth-forgot-link" id="btnForgotPassword">Quên mật khẩu?</button>
+            </div>
+          </div>
+
+          <!-- Nút Đăng nhập chính -->
+          <button type="submit" class="btn-auth-submit" id="btnSubmitLogin" aria-label="Xác nhận đăng nhập">
+            <span>Đăng nhập</span>
+          </button>
+
+          <div class="auth-or-divider" aria-hidden="true">
+            <span class="divider-line"></span>
+            <span class="divider-text">Hoặc tiếp tục với</span>
+            <span class="divider-line"></span>
+          </div>
+
+          <div class="auth-social-row">
+            <button type="button" class="btn-social-half google" id="btnLoginGoogle">
+              <img src="../../images/icons/icon-google.svg" alt="Google" width="18" height="18">
+              <span>Google</span>
+            </button>
+            <button type="button" class="btn-social-half apple" id="btnLoginApple">
+              <svg width="16" height="18" viewBox="0 0 15 18" fill="#182433" aria-hidden="true">
+                <path d="M12.46 9.97C12.49 12.68 14.9 13.58 14.93 13.59C14.91 13.65 14.54 14.87 13.66 16.13C12.89 17.22 12.1 18.31 10.85 18.33C9.62 18.35 9.23 17.62 7.83 17.62C6.42 17.62 5.98 18.31 4.82 18.35C3.62 18.4 2.7 17.18 1.93 16.09C0.35 13.87 -0.85 9.82 0.77 7.07C1.57 5.71 3 4.85 4.56 4.83C5.74 4.81 6.86 5.61 7.59 5.61C8.31 5.61 9.67 4.65 11.1 4.79C11.7 4.81 13.38 5.02 14.46 6.58C14.37 6.63 12.45 7.72 12.48 9.97M10.32 2.86C10.96 2.1 11.4 1.05 11.28 0C10.36 0.04 9.24 0.6 8.58 1.36C7.99 2.03 7.47 3.1 7.61 4.13C8.63 4.2 9.68 3.61 10.32 2.86Z"></path>
               </svg>
+              <span>Apple</span>
             </button>
           </div>
-          <div class="auth-forgot-row">
-            <button type="button" class="auth-forgot-link" id="btnForgotPassword"
-              style="background:none;border:none;padding:0;font:inherit;cursor:pointer;">Quên mật khẩu?</button>
-          </div>
-        </div>
 
-        <!-- Nút Đăng nhập chính -->
-        <button type="submit" class="btn-auth-submit" id="btnSubmitLogin" aria-label="Xác nhận đăng nhập">
-          <span>Đăng nhập</span>
-        </button>
+        </form>
 
-      </form>
-
+      </div>
     </main>
 
-    <!-- Footer chuyển sang Đăng ký (Node 1376:4328) -->
+    <!-- Footer chuyển sang Đăng ký -->
     <footer class="auth-footer-prompt">
       <span>Chưa có tài khoản?</span>
-      <a href="register.html" class="link-bold-green">Đăng ký ngay</a>
+      <a href="register.html" class="link-bold-orange">Đăng ký ngay</a>
     </footer>
 
   </div>

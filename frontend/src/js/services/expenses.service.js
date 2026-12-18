@@ -15,12 +15,12 @@ export const EXPENSES_STORE_PREFIX = 'tripwise_expenses_v1_';
 export const SETTLEMENTS_STORE_PREFIX = 'tripwise_settlements_v1_';
 
 export const EXPENSE_CATEGORIES = [
-  { key: 'food', label: 'Ăn uống', color: '#DDA83B' },
-  { key: 'accommodation', label: 'Lưu trú', color: '#2D4D32' },
-  { key: 'transport', label: 'Di chuyển', color: '#CD7958' },
-  { key: 'tickets', label: 'Vé tham quan', color: '#6799AD' },
-  { key: 'shopping_cafe', label: 'Mua sắm / Cà phê', color: '#4F9A76' },
-  { key: 'contingency', label: 'Dự phòng', color: '#B2A294' }
+  { key: 'food', label: 'Ăn uống', color: '#D85A2B' },
+  { key: 'accommodation', label: 'Lưu trú', color: '#162844' },
+  { key: 'transport', label: 'Di chuyển', color: '#4F6F96' },
+  { key: 'tickets', label: 'Vé tham quan', color: '#E5A14B' },
+  { key: 'shopping_cafe', label: 'Mua sắm / Cà phê', color: '#EC7B46' },
+  { key: 'contingency', label: 'Dự phòng', color: '#94A3B8' }
 ];
 
 function deepClone(obj) {

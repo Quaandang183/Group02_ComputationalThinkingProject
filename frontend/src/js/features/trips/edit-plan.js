@@ -278,6 +278,29 @@ function initEditPlanPage() {
   tabSmartBtn?.addEventListener('click', () => setActiveTab('smart'));
   tabManualBtn?.addEventListener('click', () => setActiveTab('manual'));
 
+  const btnFeedbackMic = document.getElementById('btnFeedbackMic');
+  if (btnFeedbackMic) {
+    btnFeedbackMic.addEventListener('click', () => {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        showToast('Trình duyệt hiện tại chưa hỗ trợ nhập giọng nói. Vui lòng nhập trực tiếp.', 'info', 2600);
+        document.getElementById('customFeedbackInput')?.focus();
+        return;
+      }
+      const rec = new SpeechRec();
+      rec.lang = 'vi-VN';
+      rec.onresult = (e) => {
+        const transcript = e?.results?.[0]?.[0]?.transcript || '';
+        const ta = document.getElementById('customFeedbackInput');
+        if (ta && transcript) {
+          ta.value = ta.value ? `${ta.value.trim()} ${transcript}` : transcript;
+        }
+      };
+      rec.onerror = () => showToast('Không thể thu âm lúc này. Vui lòng nhập văn bản.', 'info', 2500);
+      try { rec.start(); showToast('Đang nghe phản hồi của bạn...', 'info', 2000); } catch {}
+    });
+  }
+
   // "+ Thêm / Thay thế từ Explore" -> suggestion.html
   btnAddStop?.addEventListener('click', async () => {
     await saveWorkingDraftQuietly();
@@ -408,9 +431,10 @@ function initEditPlanPage() {
         matchedByDate?.day_number || matchedByNum?.day_number || workingDays[0]?.day_number || 1
       );
 
-      if (btnBack) {
-        btnBack.href = `itinerary.html?trip_id=${encodeURIComponent(currentTrip.trip_id)}&day=${encodeURIComponent(activeDayNumber)}`;
-      }
+      const cancelHref = `itinerary.html?trip_id=${encodeURIComponent(currentTrip.trip_id)}&day=${encodeURIComponent(activeDayNumber)}`;
+      if (btnBack) btnBack.href = cancelHref;
+      const btnCancel = document.getElementById('btnEditCancel');
+      if (btnCancel) btnCancel.href = cancelHref;
 
       setActiveTab(initialTab);
       renderDayTabs();

@@ -17,6 +17,7 @@ import {
   showToast,
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
+import { enhanceSelectWithMapsDropdown } from '../../components/custom-select.js';
 
 const FALLBACK_IMAGE = '../../images/destinations/dest_dalat.png';
 
@@ -66,6 +67,7 @@ function initItineraryPage() {
   const aiBox = document.getElementById('aiReplanningBox');
   const aiDescEl = document.getElementById('aiReplanningDesc');
   const btnAiSuggestion = document.getElementById('btnAiPillGreen');
+  const btnAiManualEdit = document.getElementById('btnAiManualEdit');
   const btnHeaderEdit = document.getElementById('btnEditItinerary');
   const tabBudgetLink = document.getElementById('tabBudgetLink');
   const tabItineraryLink = document.getElementById('tabItineraryLink');
@@ -86,7 +88,7 @@ function initItineraryPage() {
 
   let activeTrip = null;
   let activeDayIndex = 0;
-  let isChecklistCollapsed = false;
+  let isChecklistCollapsed = true;
   let isChecklistSyncing = false;
   const expandedItemIds = new Set();
 
@@ -124,6 +126,9 @@ function initItineraryPage() {
     if (tabBudgetLink) tabBudgetLink.href = `../finance/budget.html${suffix}`;
     if (navMapLink) navMapLink.href = `map.html${suffix}`;
     if (btnAiSuggestion) btnAiSuggestion.href = `suggestion.html${suffix}`;
+    if (btnAiManualEdit) {
+      btnAiManualEdit.href = `edit_plan.html${suffix ? `${suffix}&tab=manual` : '?tab=manual'}`;
+    }
 
     if (btnHeaderEdit) {
       btnHeaderEdit.onclick = () => {
@@ -136,40 +141,57 @@ function initItineraryPage() {
     }
   }
 
+  function formatTripBadgeLabel(status) {
+    const s = String(status || '').toUpperCase();
+    if (s === 'COMPLETED' || s === 'DONE') return { text: 'Hoàn thành', variant: 'done' };
+    if (s === 'DRAFT') return { text: 'Nháp', variant: 'muted' };
+    return { text: 'Đang đi', variant: 'active' };
+  }
+
   function renderTripSwitcher(trip) {
     if (!tripSwitcherWrap || !tripSwitcherSelect) return;
     const history = tripsService.getTripsHistory();
     const seen = new Set();
     const options = [];
 
-    if (trip?.trip_id) {
-      seen.add(trip.trip_id);
+    const pushTripOpt = (t) => {
+      if (!t?.trip_id || seen.has(t.trip_id)) return;
+      seen.add(t.trip_id);
+      const dates =
+        t.start_date && t.end_date
+          ? `${formatDateVN(t.start_date)} – ${formatDateVN(t.end_date)}`
+          : `${t.days?.length || 1} ngày`;
+      const badge = formatTripBadgeLabel(t.status);
       options.push({
-        trip_id: trip.trip_id,
-        title: trip.title || trip.destination || 'Chuyến đi hiện tại'
+        trip_id: t.trip_id,
+        title: t.title || t.destination || 'Chuyến đi',
+        dates,
+        badgeText: badge.text,
+        badgeVariant: badge.variant
       });
-    }
-    history.forEach((h) => {
-      if (!h?.trip_id || seen.has(h.trip_id)) return;
-      seen.add(h.trip_id);
-      options.push({
-        trip_id: h.trip_id,
-        title: h.title || h.destination || 'Chuyến đi'
-      });
-    });
+    };
 
-    if (options.length <= 1) {
+    pushTripOpt(trip);
+    history.forEach(pushTripOpt);
+
+    if (options.length === 0) {
       tripSwitcherWrap.style.display = 'none';
       return;
     }
 
     tripSwitcherWrap.style.display = 'flex';
+    tripSwitcherSelect.disabled = false;
     tripSwitcherSelect.innerHTML = options
       .map(
         (opt) =>
-          `<option value="${escapeHtml(opt.trip_id)}" ${opt.trip_id === trip?.trip_id ? 'selected' : ''}>${escapeHtml(opt.title)}</option>`
+          `<option value="${escapeHtml(opt.trip_id)}" data-subtitle="${escapeHtml(opt.dates)}" data-badge="${escapeHtml(opt.badgeText)}" data-badge-variant="${escapeHtml(opt.badgeVariant)}" ${opt.trip_id === trip?.trip_id ? 'selected' : ''}>${escapeHtml(opt.title)}</option>`
       )
       .join('');
+
+    enhanceSelectWithMapsDropdown(tripSwitcherSelect, {
+      anchorEl: tripSwitcherWrap,
+      placeholder: 'Chọn chuyến đi'
+    });
   }
 
   function renderTripHeader(trip) {
@@ -211,17 +233,19 @@ function initItineraryPage() {
     const days = Array.isArray(trip.days) ? trip.days : [];
     if (days.length === 0) return;
 
+    const SHORT_WEEKDAYS_VN = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
     if (activeDayIndex >= days.length) activeDayIndex = 0;
 
+    weekDatesTrack.classList.toggle('is-compact-grid', days.length <= 4);
     weekDatesTrack.innerHTML = days.map((dayObj, idx) => {
       const d = parseIsoDate(dayObj.date);
       const dayNum = d ? d.getDate() : dayObj.day_number;
-      const dow = d ? WEEKDAYS_VN[d.getDay()] : `Ngày ${dayObj.day_number}`;
+      const dow = d ? SHORT_WEEKDAYS_VN[d.getDay()] : `N${dayObj.day_number}`;
       const isActive = idx === activeDayIndex;
       return `
         <button type="button" class="date-pill-item ${isActive ? 'active' : ''}" data-day-index="${idx}" data-day-number="${dayObj.day_number}" aria-pressed="${isActive ? 'true' : 'false'}">
-          <span class="num">${escapeHtml(dayNum)}</span>
           <span class="dow">${escapeHtml(dow)}</span>
+          <span class="num">${escapeHtml(dayNum)}</span>
           <span class="indicator-dot"></span>
         </button>
       `;
@@ -348,7 +372,7 @@ function initItineraryPage() {
                 ${warning ? `<div class="timeline-card-alert-txt">${escapeHtml(warning.title)} · ${escapeHtml(warning.message)}</div>` : ''}
                 <div class="timeline-card-bottom-info">
                   <div class="timeline-info-chip">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1B3B2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"></path>
                       <path d="M13 5v2"></path><path d="M13 17v2"></path><path d="M13 11v2"></path>
                     </svg>
@@ -393,9 +417,9 @@ function initItineraryPage() {
       );
     }
 
-    // Giữ mô tả cố định cho ô Khám phá thêm địa điểm
+    // Đồng bộ mô tả phương án dự phòng theo thiết kế khung vàng
     if (aiBox && aiDescEl) {
-      aiDescEl.textContent = 'Khám phá và thêm vào chuyến đi';
+      aiDescEl.textContent = 'Bạn có thể đổi sang Ga Đà Lạt hoặc Bảo tàng Lâm Đồng.';
     }
   }
 

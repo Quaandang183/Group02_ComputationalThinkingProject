@@ -8,6 +8,7 @@
 
 import { escapeHtml } from '../../core/auth-storage.js';
 import { tripsService } from '../../services/trips.service.js';
+import mascotAiImg from '../../../images/avatars/Mascot_AI.png';
 
 const QUICK_PROMPTS = [
   'Hôm nay đi đâu?',
@@ -33,7 +34,7 @@ function getCurrentTripContext() {
 }
 
 function ensureAssistantDom() {
-  const host = document.querySelector('.subpage-container') || document.body;
+  const host = document.querySelector('.subpage-container') || document.querySelector('.app-container') || document.body;
 
   let triggerBtn = document.getElementById('btnOpenTripAssistant');
   if (!triggerBtn) {
@@ -42,11 +43,15 @@ function ensureAssistantDom() {
     triggerBtn.id = 'btnOpenTripAssistant';
     triggerBtn.className = 'tw-assistant-fab';
     triggerBtn.setAttribute('aria-label', 'Mở trợ lý TripWise AI');
-    triggerBtn.setAttribute('title', 'TripWise AI');
+    triggerBtn.setAttribute('title', 'Trợ lý AI');
     triggerBtn.setAttribute('aria-haspopup', 'dialog');
     triggerBtn.setAttribute('aria-expanded', 'false');
     triggerBtn.innerHTML = `
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <span class="tw-assistant-fab-avatar" aria-hidden="true">
+        <img src="${mascotAiImg}" alt="" class="tw-assistant-fab-mascot">
+      </span>
+      <span class="tw-assistant-fab-label">Trợ lý AI</span>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="#F6C88F" class="tw-assistant-fab-sparkle" aria-hidden="true">
         <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
       </svg>
     `;
@@ -69,9 +74,7 @@ function ensureAssistantDom() {
         <div class="tw-assistant-header">
           <div class="tw-assistant-head-left">
             <div class="tw-assistant-avatar" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
-              </svg>
+              <img src="${mascotAiImg}" alt="" class="tw-assistant-sheet-mascot">
             </div>
             <div class="tw-assistant-head-text">
               <h2 class="tw-assistant-title" id="tripAssistantHeading">TripWise AI Assistant</h2>
@@ -117,7 +120,7 @@ function ensureAssistantDom() {
 }
 
 function initTripAssistant() {
-  if (!document.getElementById('itineraryTimelineContainer')) return;
+  if (!document.getElementById('itineraryTimelineContainer') && !document.querySelector('.home-app-container')) return;
 
   const { triggerBtn, backdrop } = ensureAssistantDom();
   const btnClose = document.getElementById('btnCloseTripAssistant');

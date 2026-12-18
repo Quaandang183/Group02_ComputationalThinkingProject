@@ -65,6 +65,7 @@ export function createExpensesController(options = {}) {
   const nameInput = document.getElementById('inputExpenseName');
   const amountInput = document.getElementById('inputExpenseAmount');
   const categorySelect = document.getElementById('selectExpenseCategory');
+  const categoryChipsWrap = document.getElementById('expenseCatChips');
   const payerSelect = document.getElementById('selectExpensePayer');
   const participantsWrap = document.getElementById('expenseParticipantsWrap');
   const btnToggleAll = document.getElementById('btnToggleAllParticipants');
@@ -103,12 +104,38 @@ export function createExpensesController(options = {}) {
   let currentSummary = null;
   let currentMembers = [];
   let selectedParticipants = new Set();
-  let isCollapsed = false;
+  let isCollapsed = true;
+
+  function syncCategoryChips(activeKey) {
+    if (!categoryChipsWrap) return;
+    const key = activeKey || categorySelect?.value || 'food';
+    categoryChipsWrap.querySelectorAll('.expense-cat-chip').forEach((chip) => {
+      const isMatch = chip.dataset.expenseCat === key;
+      chip.classList.toggle('active', isMatch);
+      chip.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+    });
+  }
 
   if (categorySelect) {
     categorySelect.innerHTML = EXPENSE_CATEGORIES.map(
       (c) => `<option value="${escapeHtml(c.key)}">${escapeHtml(c.label)}</option>`
     ).join('');
+    categorySelect.addEventListener('change', () => syncCategoryChips(categorySelect.value));
+  }
+
+  if (categoryChipsWrap) {
+    categoryChipsWrap.innerHTML = EXPENSE_CATEGORIES.map(
+      (c, idx) =>
+        `<button type="button" class="expense-cat-chip ${idx === 0 ? 'active' : ''}" data-expense-cat="${escapeHtml(c.key)}" aria-pressed="${idx === 0 ? 'true' : 'false'}">${escapeHtml(c.label)}</button>`
+    ).join('');
+    categoryChipsWrap.querySelectorAll('.expense-cat-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const key = chip.dataset.expenseCat || 'food';
+        if (categorySelect) categorySelect.value = key;
+        syncCategoryChips(key);
+        showFormError('');
+      });
+    });
   }
 
   function getActiveTripId() {
@@ -159,6 +186,7 @@ export function createExpensesController(options = {}) {
     if (currentMembers.length === 0) {
       renderPayerAndParticipants([]);
     }
+    syncCategoryChips(categorySelect?.value || 'food');
     updateSplitPreview();
     modalAddExpense.classList.add('active');
     modalAddExpense.setAttribute('aria-hidden', 'false');
@@ -586,7 +614,7 @@ export function createExpensesController(options = {}) {
     }
   });
 
-  setCollapseState(false);
+  setCollapseState(true);
 
   return {
     setTripAndSummary(tripId, summary) {

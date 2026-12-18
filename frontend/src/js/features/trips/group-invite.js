@@ -16,7 +16,7 @@ import { setButtonLoading } from '../../components/ui-state.js';
 const FALLBACK_AVATAR = '../../images/avatars/avatar.png';
 const QR_PLACEHOLDER_SRC =
   'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22168%22 height=%22168%22 viewBox=%220 0 168 168%22%3E%3Crect width=%22168%22 height=%22168%22 fill=%22%23f5f8f3%22 rx=%228%22/%3E%3C/svg%3E';
-const AVATAR_TONES = ['#0B8457', '#CD7958', '#1E3F20', '#6799AD', '#B46D4D'];
+const AVATAR_TONES = ['#D85A2B', '#162844', '#EC7B46', '#2E5077', '#8B6038'];
 
 function getMemberInitials(fullName) {
   const parts = String(fullName || 'TW').trim().split(/\s+/).filter(Boolean);
@@ -137,7 +137,8 @@ function ensureGroupModalDom() {
     </div>
   `;
 
-  document.body.appendChild(modal);
+  const host = document.querySelector('.app-container') || document.body;
+  host.appendChild(modal);
   return modal;
 }
 
@@ -253,7 +254,7 @@ function initGroupInviteFeature() {
         const dataUrl = await QRCode.toDataURL(qrPayload, {
           width: 220,
           margin: 1,
-          color: { dark: '#1E3F20', light: '#FFFFFF' }
+          color: { dark: '#162844', light: '#FFFFFF' }
         });
         qrImgEl.src = dataUrl;
       }

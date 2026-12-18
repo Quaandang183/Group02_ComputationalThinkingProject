@@ -57,7 +57,7 @@ const TILE_LAYERS = [
   }
 ];
 
-const DAY_COLORS = ['#0B8457', '#1E3F20', '#CD7958', '#6799AD', '#D4AF37'];
+const DAY_COLORS = ['#162844', '#D85A2B', '#EC7B46', '#2E5077', '#D4AF37'];
 
 function escapeHtml(str) {
   return String(str || '')
@@ -86,7 +86,7 @@ function formatDistanceLabel(meters) {
   return `Cách bạn ${(meters / 1000).toFixed(1)} km`;
 }
 
-function createNumberedMarkerIcon(orderNum, isSelected, colorHex = '#0B8457') {
+function createNumberedMarkerIcon(orderNum, isSelected, colorHex = '#162844') {
   return L.divIcon({
     className: 'tw-leaflet-marker-shell',
     html: `
@@ -132,7 +132,7 @@ function initMapPage() {
   const placeCardDistance = document.getElementById('mapCardDistance');
   const btnCardDirections = document.getElementById('btnSelectedPlaceDirections');
   const stopsTrackEl = document.getElementById('mapStopsTrack');
-  const navItineraryLink = document.getElementById('mapNavItineraryLink');
+  const navItineraryLink = document.getElementById('mapNavItineraryLink') || document.querySelector('.dock-btn-row[data-tab="itinerary"]');
 
   let toastTimer = null;
   function showToast(message) {

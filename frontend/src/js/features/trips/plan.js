@@ -12,6 +12,7 @@ import {
   showToast,
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
+import { enhanceSelectWithMapsDropdown } from '../../components/custom-select.js';
 
 const MIN_BUDGET_VND = 200000;
 
@@ -150,6 +151,23 @@ function initPlanPage() {
   initGlobalNetworkAndKeyboardGuard();
   if (!requireAuth()) return;
   const formPlan = document.getElementById('planTripPageForm');
+  const btnPlanBack = document.getElementById('btnPlanBack');
+
+  btnPlanBack?.addEventListener('click', (e) => {
+    e.preventDefault();
+    try {
+      if (window.history.length > 1 && document.referrer) {
+        const ref = new URL(document.referrer);
+        if (ref.origin === window.location.origin && !ref.pathname.endsWith('/plan.html')) {
+          window.history.back();
+          return;
+        }
+      }
+    } catch {
+      // Ignore referrer parse errors and fallback cleanly
+    }
+    window.location.href = 'home.html';
+  });
   const inputTripName = document.getElementById('planTripName');
   const selectOriginCity = document.getElementById('planOriginCity');
   const originCityContainer = document.getElementById('originCityContainer');
@@ -207,6 +225,14 @@ function initPlanPage() {
   const adultsGroup = inputAdults.closest('.plan-field-group');
   const budgetContainer = inputBudget.closest('.plan-input-container');
   const budgetGroup = inputBudget.closest('.plan-field-group');
+
+  if (selectOriginCity && originCityContainer) {
+    enhanceSelectWithMapsDropdown(selectOriginCity, {
+      anchorEl: originCityContainer,
+      placeholder: 'Chọn điểm xuất phát',
+      defaultSubtitle: 'Điểm khởi hành hỗ trợ'
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // 1. Pre-fill destination from URL query (?destination=...)

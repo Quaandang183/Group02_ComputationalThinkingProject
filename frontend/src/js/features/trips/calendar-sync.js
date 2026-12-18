@@ -305,7 +305,7 @@ async function resolveCurrentTripForCalendar() {
 }
 
 function ensureCalendarSyncModal() {
-  const host = document.body;
+  const host = document.querySelector('.app-container') || document.body;
   let backdrop = document.getElementById('googleCalendarBackdrop');
   if (backdrop) return backdrop;
 

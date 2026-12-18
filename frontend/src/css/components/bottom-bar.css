@@ -10,100 +10,145 @@
    ========================================================================== */
 
 .bottom-nav-static-container {
-  width: calc(100% - 24px);
-  max-width: calc(100% - 24px);
-  margin: auto 12px calc(6px + var(--safe-bottom)) 12px;
-  /* STRICT REQUIREMENT: cách mép dưới 6px + Android safe-area-inset-bottom */
+  width: 100%;
+  max-width: 100%;
+  margin: auto 0 0 0;
   position: relative;
   z-index: 50;
-  min-height: 60px;
-  border-radius: 999px;
+  min-height: 64px;
+  border-top-left-radius: 22px;
+  border-top-right-radius: 22px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
   background: #ffffff;
-  box-shadow: var(--shadow-dock);
-  border: 1px solid var(--c-border-light);
+  box-shadow: 0px -4px 20px rgba(20, 36, 61, 0.08);
+  border: 1px solid #ece7df;
+  border-bottom: none;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) 8px;
-  gap: 4px;
+  padding: 8px 6px calc(10px + var(--safe-bottom)) 6px;
+  gap: 2px;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
 }
 
-/* Single Horizontal Row Item (Icon & Label side-by-side in 1 row) */
 .dock-btn-row {
   flex: 1;
   min-width: 0;
-  height: 44px;
-  padding: 0 6px;
-  border-radius: 100px;
+  height: 46px;
+  padding: 2px 4px;
+  border-radius: 12px;
   display: inline-flex;
-  flex-direction: row;
-  /* STRICT: 1 HÀNG NGANG */
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   text-decoration: none;
-  color: var(--c-forest-deep);
-  font-size: 11px;
+  color: #64707d;
+  font-family: var(--font-main);
+  font-size: 10.5px;
   font-weight: 500;
   background: transparent;
   white-space: nowrap;
-}
-
-@media (max-width: 380px) {
-  .bottom-nav-static-container {
-    width: calc(100% - 16px);
-    max-width: calc(100% - 16px);
-    margin-left: 8px;
-    margin-right: 8px;
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)) 6px;
-    gap: 2px;
-  }
-
-  .dock-btn-row {
-    padding: 0 4px;
-    gap: 3px;
-    font-size: 10.5px;
-  }
-
-  .dock-btn-row img,
-  .dock-btn-row svg {
-    width: 15px;
-    height: 15px;
-  }
+  transition: color 0.18s ease, transform 0.15s ease;
 }
 
 .dock-btn-row:hover {
-  background: var(--c-bg-tint);
+  color: #162844;
+  background: #faf8f4;
 }
 
 .dock-btn-row img,
 .dock-btn-row svg {
-  width: 17px;
-  height: 17px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
 
 .dock-btn-row.active {
-  background: var(--c-emerald);
-  color: #ffffff;
-  font-weight: 600;
-}
-
-.dock-btn-row.active img,
-.dock-btn-row.active svg {
-  filter: brightness(0) invert(1);
-}
-
-
-
-
-.dock-btn-row:hover {
-  filter: brightness(1.08) !important;
+  background: transparent;
+  color: #d85a2b;
+  font-weight: 700;
 }
 
 .dock-btn-row:active {
-  transform: scale(0.97) !important;
-  filter: brightness(0.95) !important;
+  transform: scale(0.95);
+}
+
+/* Center Raised Orange FAB (+ Thu chi) */
+.dock-fab-slot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  background: transparent;
+  border: none;
+  padding: 0 2px;
+  margin: 0;
+  cursor: pointer;
+  text-decoration: none;
+  font-family: var(--font-main);
+}
+
+.dock-fab-btn {
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ec7b46 0%, #d85a2b 100%);
+  border: 4px solid #ffffff;
+  box-shadow: 0px 6px 16px rgba(216, 90, 43, 0.36);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  margin-top: -26px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.dock-fab-slot:hover .dock-fab-btn {
+  transform: translateY(-2px);
+  box-shadow: 0px 8px 20px rgba(216, 90, 43, 0.44);
+}
+
+.dock-fab-slot:active .dock-fab-btn {
+  transform: scale(0.95);
+}
+
+.dock-fab-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: #64707d;
+  margin-top: 2px;
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+}
+
+.dock-fab-slot.active .dock-fab-label {
+  color: #d85a2b;
+  font-weight: 700;
+}
+
+@media (max-width: 380px) {
+  .bottom-nav-static-container {
+    padding: 8px 4px calc(8px + var(--safe-bottom)) 4px;
+  }
+
+  .dock-btn-row,
+  .dock-fab-label {
+    font-size: 9.5px;
+  }
+
+  .dock-btn-row svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .dock-fab-btn {
+    width: 52px;
+    height: 52px;
+    margin-top: -24px;
+  }
 }
