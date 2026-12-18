@@ -599,3 +599,32 @@ class ExpenseRequest(RequestModel):
 
 class EmptyApply(RequestModel):
     """An empty object applies a previously persisted draft."""
+
+
+class ChecklistItemInput(RequestModel):
+    """Single checklist entry submitted by owner or member (BE04.5-01)."""
+
+    checklist_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    category: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] = "Chuẩn bị"
+    checked: bool = Field(..., strict=True)
+    is_custom: bool | None = Field(default=None, strict=True)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    source: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)] | None = None
+
+
+class ChecklistUpdateRequest(RequestModel):
+    """Shared checklist update payload with optional expected_revision OCC guard (BE04.5-01)."""
+
+    checklist: list[ChecklistItemInput] = Field(max_length=200)
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
+
+
+class SettlementConfirmRequest(RequestModel):
+    """Debt settlement confirmation payload (BE04.5-05); Backend remains source of truth."""
+
+    is_settled: Literal[True]
+    amount: Amount | None = None
+    from_user_id: Id | None = None
+    to_user_id: Id | None = None
+    expected_ledger_version: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None

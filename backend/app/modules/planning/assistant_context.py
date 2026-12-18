@@ -7,6 +7,7 @@ or invoking live external providers.
 from __future__ import annotations
 
 import datetime as _dt
+import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -62,6 +63,47 @@ _SAFE_ACCOMMODATION_FIELDS = (
     "room_count",
     "booking_status",
     "verification_status",
+)
+
+_SAFE_FIXED_EVENT_FIELDS = (
+    "event_id",
+    "event_type",
+    "title",
+    "day_number",
+    "date",
+    "start_time",
+    "end_time",
+    "start_at",
+    "end_at",
+    "spans_overnight",
+    "is_continuation",
+    "continues_next_day",
+    "location_name",
+)
+
+_SENSITIVE_KEY_TOKENS = (
+    "note",
+    "booking_code",
+    "confirmation_code",
+    "pnr",
+    "payment",
+    "card",
+    "bank",
+    "cvv",
+    "password",
+    "token",
+    "jwt",
+    "secret",
+    "api_key",
+    "cccd",
+    "cmnd",
+    "passport",
+    "id_number",
+    "identity",
+    "phone",
+    "email",
+    "created_by",
+    "private",
 )
 
 _SAFE_BUDGET_FIELDS = (
@@ -184,6 +226,122 @@ def _safe_checklist_rows(trip: Trip, user_id: str) -> list[dict[str, Any]]:
                 "category": "Chuẩn bị",
             })
     return result
+
+
+_STRUCTURAL_SAFE_KEYS = frozenset({
+    "trip_id",
+    "item_id",
+    "place_id",
+    "affected_place_id",
+    "suggested_place_id",
+    "user_id",
+    "event_id",
+    "checklist_id",
+    "notification_id",
+    "current_item_id",
+    "start_date",
+    "end_date",
+    "date",
+    "start_time",
+    "end_time",
+    "start_at",
+    "end_at",
+    "checkin_at",
+    "checkout_at",
+    "departure_at",
+    "arrival_at",
+    "meeting_at",
+    "day_type",
+    "status",
+    "booking_status",
+    "verification_status",
+    "event_type",
+    "type",
+    "role",
+    "kind",
+    "direction",
+    "transport_mode",
+    "trigger",
+    "estimate_scope",
+})
+
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_BEARER_RE = re.compile(r"\b(Bearer\s+)[A-Za-z0-9\-._~+/]+=*\b", re.IGNORECASE)
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]{10,})?\b")
+_API_TOKEN_RE = re.compile(
+    r"\b(?:AIza[0-9A-Za-z\-_]{20,}|sk-[0-9A-Za-z\-_]{16,}|ghp_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z-]{16,})\b"
+)
+_LABELED_ID_DOC_RE = re.compile(
+    r"(?i)(\b(?:cccd|cmnd|căn\s*cước(?:\s*công\s*dân)?|hộ\s*chiếu|passport)\b(?:\s*(?:số|no\.?|#|:|-))?\s*)"
+    r"([A-Z]{1,2}\d{6,9}\b|\d(?:[\s.-]?\d){7,14}\b)"
+)
+_STANDALONE_CCCD_RE = re.compile(r"(?<![\d.,:-])\d{12}(?![\d.,]|(?:\s*(?:vnd|vnđ|đ|₫)\b))", re.IGNORECASE)
+_LABELED_PHONE_RE = re.compile(
+    r"(?i)(\b(?:sđt|sdt|điện\s*thoại|phone|tel|hotline|zalo)\b(?:\s*(?:số|:|-))?\s*)"
+    r"((?:\+?84|0)(?:[\s.-]?\d){8,10}\b)"
+)
+_VN_PHONE_RE = re.compile(r"(?<![\d.,:-])(?:\+?84[\s.-]?|0)(?:3|5|7|8|9)\d(?:[\s.-]?\d){7}(?![\d.,])")
+_CARD_NUMBER_RE = re.compile(r"(?<![\d.,:-])(?:\d{4}[\s-]){3}\d{3,4}(?![\d.,])|(?<![\d.,:-])\d{15,19}(?![\d.,])")
+_LABELED_SECRET_RE = re.compile(
+    r"(?i)(\b(?:mã\s*đặt\s*chỗ|mã\s*vé|booking\s*code|confirmation\s*code|pnr|mật\s*khẩu|password|secret|token|stk|số\s*tài\s*khoản)\b\s*[:=#-]\s*)(\S+)"
+)
+
+
+def _redact_free_text(text: str) -> str:
+    """Redact clear PII/secrets (email, phone, CCCD/passport, card, JWT/API token, labeled codes) in free text.
+
+    Preserves dates (YYYY-MM-DD), clock times (HH:MM), VND amounts, distances, and member counts.
+    Note: heuristic pattern-based redaction minimizes obvious leaks but cannot detect arbitrary unstructured PII.
+    """
+    if not text:
+        return text
+    out = _EMAIL_RE.sub("[REDACTED]", text)
+    out = _BEARER_RE.sub(r"\1[REDACTED]", out)
+    out = _JWT_RE.sub("[REDACTED]", out)
+    out = _API_TOKEN_RE.sub("[REDACTED]", out)
+    out = _LABELED_SECRET_RE.sub(r"\1[REDACTED]", out)
+    out = _LABELED_ID_DOC_RE.sub(r"\1[REDACTED]", out)
+    out = _LABELED_PHONE_RE.sub(r"\1[REDACTED]", out)
+    out = _CARD_NUMBER_RE.sub("[REDACTED]", out)
+    out = _STANDALONE_CCCD_RE.sub("[REDACTED]", out)
+    out = _VN_PHONE_RE.sub("[REDACTED]", out)
+    return out
+
+
+def _is_sensitive_key(key: str) -> bool:
+    low = key.strip().casefold()
+    return any(tok in low for tok in _SENSITIVE_KEY_TOKENS)
+
+
+def _sanitize_nested(value: Any, *, field_key: str | None = None) -> Any:
+    """Defense-in-depth recursive sanitizer stripping sensitive keys and redacting free-text PII/secrets."""
+    if isinstance(value, Mapping):
+        clean: dict[str, Any] = {}
+        for k, v in value.items():
+            key_str = str(k)
+            if _is_sensitive_key(key_str):
+                continue
+            clean[key_str] = _sanitize_nested(v, field_key=key_str)
+        return clean
+    if isinstance(value, list):
+        return [_sanitize_nested(item, field_key=field_key) for item in value]
+    if isinstance(value, tuple):
+        return [_sanitize_nested(item, field_key=field_key) for item in value]
+    if isinstance(value, str):
+        if field_key is not None and field_key in _STRUCTURAL_SAFE_KEYS:
+            return value
+        return _redact_free_text(value)
+    return value
+
+
+def _safe_fixed_events(raw_events: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Allow-list fixed event schedule fields only — never expose private notes or booking metadata."""
+    safe: list[dict[str, Any]] = []
+    for ev in raw_events:
+        if not isinstance(ev, Mapping):
+            continue
+        safe.append({field: ev.get(field) for field in _SAFE_FIXED_EVENT_FIELDS})
+    return safe
 
 
 def _safe_transport_rows(logistics: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -360,7 +518,7 @@ def build_authorized_trip_snapshot(
     for day_num in day_numbers:
         day_iso = (start_d + timedelta(days=day_num - 1)).isoformat() if start_d else None
         day_type = schedule.day_type(day_num) if schedule is not None else "SIGHTSEEING"
-        day_fixed = schedule.day_fixed_events(day_num) if schedule is not None else []
+        day_fixed = _safe_fixed_events(schedule.day_fixed_events(day_num)) if schedule is not None else []
         day_windows = (
             schedule.day_activity_windows(day_num)
             if (schedule is not None and schedule.has_constraints)
@@ -473,7 +631,7 @@ def build_authorized_trip_snapshot(
         actual_expenses_total=actual_expenses_total,
     )
 
-    return {
+    return _sanitize_nested({
         "trip_id": trip.id,
         "revision": revision,
         "destination": trip.destination_city,
@@ -490,7 +648,7 @@ def build_authorized_trip_snapshot(
         "accommodations": _safe_accommodation_rows(logistics),
         "budget_summary": budget_summary,
         "current_item_id": current_item_id,
-    }
+    })
 
 
 def validate_assistant_proposals(

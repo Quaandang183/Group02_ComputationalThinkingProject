@@ -20,6 +20,7 @@ import uuid
 from datetime import datetime, timezone
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -75,10 +76,13 @@ class UserProfile(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    bio = Column(Text, nullable=True)
     travel_styles = Column(get_json_type(), default=list)  # ["Chill & thư giãn", "Khám phá"]
     food_preferences = Column(get_json_type(), default=list)
     budget_level = Column(String(50), default="Trung bình")
     disliked_tags = Column(get_json_type(), default=list)
+    language = Column(String(20), nullable=True, default="vi-VN")
+    currency = Column(String(10), nullable=True, default="VND")
 
     # Relationship
     user = relationship("User", back_populates="profile")
@@ -281,6 +285,29 @@ class ExpenseSplit(Base):
 
     # Relationship
     expense = relationship("Expense", back_populates="splits")
+
+
+class TripSettlement(Base):
+    """Lịch sử giao dịch quyết toán công nợ giữa hai thành viên sau netting (BE04.5)."""
+    __tablename__ = "trip_settlements"
+
+    id = Column(String(64), primary_key=True)
+    trip_id = Column(String(36), ForeignKey("trips.id", ondelete="CASCADE"), nullable=False, index=True)
+    from_user_id = Column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    to_user_id = Column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    amount = Column(Numeric(12, 2), nullable=False)
+    currency = Column(String(10), nullable=False, default="VND")
+    settlement_key = Column(String(128), nullable=False)
+    confirmed_by_user_id = Column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    max_expense_id = Column(Integer, nullable=True)
+    settled_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("trip_id", "settlement_key", name="uq_trip_settlement_key"),
+        CheckConstraint("amount > 0", name="chk_trip_settlement_amount_positive"),
+        CheckConstraint("from_user_id <> to_user_id", name="chk_trip_settlement_distinct_users"),
+        Index("idx_trip_settlements_trip_settled_at", "trip_id", "settled_at"),
+    )
 
 
 # ==============================================================================

@@ -45,6 +45,7 @@ from app.modules.planning.feasibility_checker import (
 from app.modules.planning.json_schemas import (
     BookingStatusUpdateRequest,
     CheckinRequest,
+    ChecklistUpdateRequest,
     CreateTripRequest,
     EmptyApply,
     ExpenseRequest,
@@ -55,8 +56,22 @@ from app.modules.planning.json_schemas import (
     PlanSubmission,
     ReplanFeedbackRequest,
     ResolveConflictRequest,
+    SettlementConfirmRequest,
     TripLogisticsUpdateRequest,
     TripScheduleUpdateRequest,
+)
+from app.modules.planning.checklist_service import (
+    ChecklistError,
+    apply_checklist_update,
+    format_checklist_public,
+)
+from app.modules.planning.settlement_service import (
+    FinanceError,
+    bump_finance_revision,
+    compute_expenses_ledger,
+    confirm_trip_settlement_impl,
+    delete_trip_expense_impl,
+    format_settlement_public,
 )
 from app.modules.planning.logistics_service import (
     LOGISTICS_META_KEY,
@@ -922,10 +937,7 @@ def _trip_detail(
         "days": days,
         "members": q.list_trip_members(db, trip),
         "budget_summary": budget_summary,
-        "checklist": [
-            i if isinstance(i, dict) else {"checklist_id": f"chk_{j + 1}", "label": str(i), "category": "Chuẩn bị", "checked": False}
-            for j, i in enumerate(trip.checklist_items or [])
-        ],
+        "checklist": format_checklist_public(trip.checklist_items),
         "travel_style": _meta(trip).get("_travel_style", []),
         "preferences": _meta(trip).get("_preferences", []),
         "notes": _meta(trip).get("_notes", ""),
@@ -1221,7 +1233,12 @@ async def _save_draft(
     legs = await _compute_plan_legs(plan, places, route_cache=local_route_cache)
     _write_plan_sync(db, trip, plan, places, party_size, legs=legs)
     _store_meta(trip, _party_size=party_size, _warnings=_warnings(report))
-    trip.checklist_items = _build_checklist(start_d, _days_count_from_dates(start_d, end_d), forecasts, list(places.values()), trip.destination_city)
+    base_labels = _build_checklist(start_d, _days_count_from_dates(start_d, end_d), forecasts, list(places.values()), trip.destination_city)
+    trip.checklist_items = merge_checklist_items(
+        trip.checklist_items,
+        generated_base_labels=base_labels,
+        logistics=read_logistics_meta(_meta(trip)),
+    )
     return report
 
 
@@ -3063,27 +3080,51 @@ def _expense_public(exp: Expense) -> dict:
     }
 
 
-def _expenses_summary(db: Session, trip: Trip) -> dict:
-    rows = q.list_expenses(db, trip.id)
-    balances = calculate_balances(rows, _member_ids(db, trip))
-    transfers = simplify_debts(balances)
-    total = sum((Decimal(str(e.amount)) for e in rows), Decimal(0))
-    by_category: dict[str, Decimal] = {}
-    for e in rows:
-        key = e.category or "other"
-        by_category[key] = by_category.get(key, Decimal(0)) + Decimal(str(e.amount))
+@router.patch("/{trip_id}/checklist")
+def update_trip_checklist(
+    trip_id: str,
+    payload: ChecklistUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """BE04.5-01: Update shared trip checklist (owner or active member) with OCC revision & system protection."""
+    trip = _get_trip(db, trip_id, user, lock=True, dates=False)
+    _editable(trip)
+    current_rev = _revision(trip)
+    incoming = [
+        {**item.model_dump(exclude_unset=True), "checked": item.checked, "category": item.category}
+        for item in payload.checklist
+    ]
+    try:
+        next_items, changed = apply_checklist_update(
+            trip.checklist_items,
+            incoming,
+            actor_user_id=user.id,
+            current_revision=current_rev,
+            expected_revision=payload.expected_revision,
+        )
+    except ChecklistError as exc:
+        db.rollback()
+        _error(exc.status_code, exc.message, code=exc.code)
+
+    next_rev = current_rev
+    if changed:
+        next_rev = current_rev + 1
+        trip.checklist_items = next_items
+        _store_meta(trip, _revision=next_rev)
+        _commit_or_rollback(db)
+    else:
+        db.rollback()
+
     return {
         "trip_id": trip.id,
-        "currency": "VND",
-        "total_expenses": float(total),
-        "total_budget": float(trip.total_budget or 0),
-        "remaining_budget": float(Decimal(str(trip.total_budget or 0)) - total),
-        "expenses": [_expense_public(e) for e in rows],
-        "by_category": {k: float(v) for k, v in by_category.items()},
-        "balances": [{"user_id": uid, "net_amount": float(value)} for uid, value in sorted(balances.items())],
-        "transfers": [{**t, "amount": float(t["amount"])} for t in transfers],
-        "members": q.list_trip_members(db, trip),
+        "revision": next_rev,
+        "checklist": format_checklist_public(next_items),
     }
+
+
+def _expenses_summary(db: Session, trip: Trip) -> dict:
+    return compute_expenses_ledger(db, trip, expense_formatter=_expense_public)
 
 
 @router.get("/{trip_id}/expenses")
@@ -3135,8 +3176,73 @@ def add_expense(trip_id: str, payload: ExpenseRequest, db: Session = Depends(get
         shares=shares,
         itinerary_id=payload.itinerary_id,
     )
+    bump_finance_revision(trip)
     _commit_or_rollback(db)
     return {"expense": _expense_public(exp), **_expenses_summary(db, trip)}
+
+
+@router.delete("/{trip_id}/expenses/{expense_id}")
+def delete_trip_expense(
+    trip_id: str,
+    expense_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """BE04.5-04: Delete an unsettled expense (owner or payer only) and return recalculated ledger."""
+    trip = _get_trip(db, trip_id, user, lock=True, dates=False)
+    _editable(trip)
+    try:
+        delete_trip_expense_impl(
+            db,
+            trip=trip,
+            expense_id=expense_id,
+            actor_user_id=user.id,
+        )
+    except FinanceError as exc:
+        db.rollback()
+        _error(exc.status_code, exc.message, code=exc.code)
+    _commit_or_rollback(db)
+    return {
+        "deleted": True,
+        "deleted_expense_id": expense_id,
+        **_expenses_summary(db, trip),
+    }
+
+
+@router.patch("/{trip_id}/settlements/{settlement_id}")
+def confirm_trip_settlement(
+    trip_id: str,
+    settlement_id: str,
+    payload: SettlementConfirmRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """BE04.5-05: Confirm full debt settlement (creditor-only, idempotent, ledger-bound)."""
+    trip = _get_trip(db, trip_id, user, lock=True, dates=False)
+    _editable(trip)
+    try:
+        settlement_row, created_now = confirm_trip_settlement_impl(
+            db,
+            trip=trip,
+            settlement_id=settlement_id,
+            actor_user_id=user.id,
+            requested_amount=payload.amount,
+            requested_from_user_id=payload.from_user_id,
+            requested_to_user_id=payload.to_user_id,
+            expected_ledger_version=payload.expected_ledger_version,
+        )
+    except FinanceError as exc:
+        db.rollback()
+        _error(exc.status_code, exc.message, code=exc.code)
+    if created_now:
+        _commit_or_rollback(db, conflict_on_integrity="Giao dịch công nợ vừa được xác nhận đồng thời. Vui lòng tải lại.")
+    else:
+        db.rollback()
+    return {
+        "settlement": format_settlement_public(settlement_row),
+        "already_settled": not created_now,
+        **_expenses_summary(db, trip),
+    }
 
 
 @router.get("/{trip_id}/export/pdf")

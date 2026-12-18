@@ -23,6 +23,7 @@ os.environ["APP_ENV"] = "development"
 
 import main as app_main  # noqa: E402
 from app.core.config import settings  # noqa: E402
+from app.core.security import limiter  # noqa: E402
 from app.database import connection as db_connection  # noqa: E402
 from app.database.connection import Base, get_db  # noqa: E402
 
@@ -57,6 +58,7 @@ def isolate_external_apis_and_db(monkeypatch):
     monkeypatch.setattr(app_main, "engine", engine)
     monkeypatch.setattr(db_connection, "engine", engine)
     monkeypatch.setattr(db_connection, "SessionLocal", TestingSessionLocal)
+    limiter._storage.reset()
 
 
 @pytest.fixture(scope="function")

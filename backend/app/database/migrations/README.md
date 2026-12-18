@@ -64,3 +64,33 @@ python app/database/seed.py --no-demo
 
 - **Ưu tiên an toàn:** quay về commit code cũ nhưng **giữ nguyên các cột mới** trên DB để tránh mất dữ liệu đã thu thập/xác minh.
 - **Chỉ xóa cột khi thực sự cần** (sau khi đã xác nhận có bản backup `places_backup_20261217`): mở comment các dòng `DROP COLUMN` trong [20261217_03_places_metadata_rollback.sql](./20261217_03_places_metadata_rollback.sql) và chạy trong transaction.
+
+---
+
+### 3. BE04.5 — User Profile Fields & Durable Debt Settlements (`trip_settlements`)
+
+- **UP:** [20261218_04_be045_profile_and_settlements.sql](./20261218_04_be045_profile_and_settlements.sql)
+- **ROLLBACK:** [20261218_04_be045_profile_and_settlements.rollback.sql](./20261218_04_be045_profile_and_settlements.rollback.sql)
+
+#### 1. Thứ tự chạy Migration (Staging → Production)
+
+1. `20261217_01_be01r_trip_revision_and_cost_default.sql` (BE-01-R)
+2. `20261217_03_places_metadata.sql` (PR #38 / BE05.1)
+3. `20261218_04_be045_profile_and_settlements.sql` (BE04.5)
+
+#### 2. Sao lưu trước khi chạy (Bắt buộc trên PostgreSQL/Supabase)
+
+```sql
+CREATE TABLE user_profiles_backup_20261218 AS TABLE user_profiles;
+```
+
+#### 3. Nội dung thay đổi & bảo mật
+
+- Bổ sung `bio`, `language` (default `'vi-VN'`), `currency` (default `'VND'`) vào `user_profiles` (nullable/default, tương thích ngược).
+- Tạo bảng `trip_settlements` lưu lịch sử quyết toán công nợ với `CHECK (amount > 0)`, `CHECK (from_user_id <> to_user_id)`, `UNIQUE (trip_id, settlement_key)`, FK `ON DELETE RESTRICT` lên `users` để bảo toàn lịch sử tài chính nhóm.
+- Bật **Row Level Security (RLS)** và thu hồi quyền `anon`/`authenticated` trực tiếp qua Supabase PostgREST Data API trên `trip_settlements`; chỉ Backend truy cập qua kết nối DB chính thức.
+
+#### 4. Khôi phục (Rollback)
+
+- **Ưu tiên an toàn:** rollback mã nguồn ứng dụng nhưng **giữ nguyên bảng `trip_settlements` và các cột `user_profiles`** để không mất lịch sử thanh toán.
+- File [20261218_04_be045_profile_and_settlements.rollback.sql](./20261218_04_be045_profile_and_settlements.rollback.sql) comment sẵn toàn bộ lệnh phá hủy để tránh xóa nhầm dữ liệu.

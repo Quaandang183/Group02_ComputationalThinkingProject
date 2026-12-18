@@ -1039,7 +1039,12 @@ def merge_checklist_items(
         cid = str(item["checklist_id"])
         if cid.startswith(LOGISTICS_CHECKLIST_PREFIX):
             continue
-        if item.get("source") == "USER" or (not cid.startswith("chk_")):
+        if (
+            item.get("source") == "USER"
+            or item.get("is_custom") is True
+            or cid.startswith("chk_custom_")
+            or (not cid.startswith("chk_"))
+        ):
             user_items.append(item)
         else:
             prior_base_items.append(item)

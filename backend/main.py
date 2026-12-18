@@ -1,6 +1,6 @@
 """TripWise API entry point, with legacy /api and Frontend /api/v1 routes."""
 from contextlib import asynccontextmanager
-from fastapi import FastAPI,Request,APIRouter,Depends,HTTPException
+from fastapi import FastAPI,Request,APIRouter,Body,Depends,HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -14,7 +14,18 @@ from app.core.config import settings
 from app.core.security import limiter,create_access_token
 from app.database.connection import Base,engine,check_db_connection,get_db
 from app.database import models
-from app.api.auth_routes import router as auth_router,RegisterRequest,LoginRequest,register,login,UserPublic
+from app.api.auth_routes import (
+    router as auth_router,
+    RegisterRequest,
+    LoginRequest,
+    UpdateProfileRequest,
+    DeleteAccountRequest,
+    register,
+    login,
+    update_me_impl,
+    delete_me_impl,
+    UserPublic,
+)
 from app.api.dependencies import get_current_user
 from app.api.trip_routes import router as trip_router
 from app.api.culture_routes import router as culture_router
@@ -40,17 +51,61 @@ async def custom_rate_limit_handler(request:Request,exc:RateLimitExceeded):
         },
     )
 
+_SENSITIVE_VALIDATION_FIELDS = (
+    "password",
+    "current_password",
+    "hashed_password",
+    "token",
+    "access_token",
+    "refresh_token",
+    "authorization",
+    "secret",
+    "api_key",
+    "card",
+    "cvv",
+)
+
+
+def _is_sensitive_loc(loc_parts: list[str]) -> bool:
+    for part in loc_parts:
+        low = str(part).strip().casefold()
+        if any(tok in low for tok in _SENSITIVE_VALIDATION_FIELDS):
+            return True
+    return False
+
+
+def _sanitize_validation_msg(err_type: str, raw_msg: str, *, sensitive: bool) -> str:
+    """Return a safe, user-helpful message without echoing raw user input or sensitive values."""
+    if sensitive and err_type in ("value_error", "assertion_error", "json_invalid"):
+        return "Giá trị không hợp lệ."
+    if err_type == "json_invalid":
+        return "Định dạng JSON không hợp lệ."
+    # Cap length and drop any accidental newlines
+    cleaned = " ".join(str(raw_msg or "Giá trị không hợp lệ").split())
+    return cleaned[:300]
+
+
 @app.exception_handler(RequestValidationError)
 async def structured_validation_error(request: Request, exc: RequestValidationError):
-    """Keep FastAPI validation detail and add the Frontend Vietnamese error envelope."""
+    """Return allow-listed validation details and Vietnamese error envelope without echoing raw input/secrets."""
     raw_errors = exc.errors()
+    safe_detail = []
     details = []
     for err in raw_errors:
-        loc = [str(part) for part in err.get("loc", ()) if part != "body"]
+        raw_loc = [part for part in err.get("loc", ()) if isinstance(part, (str, int))]
+        loc_display = [str(part) for part in raw_loc if part != "body"]
+        err_type = str(err.get("type", "validation_error"))
+        sensitive = _is_sensitive_loc(loc_display)
+        safe_msg = _sanitize_validation_msg(err_type, str(err.get("msg", "Giá trị không hợp lệ")), sensitive=sensitive)
+        safe_detail.append({
+            "loc": raw_loc,
+            "msg": safe_msg,
+            "type": err_type,
+        })
         details.append({
-            "field": ".".join(loc) if loc else "body",
-            "message": str(err.get("msg", "Giá trị không hợp lệ")),
-            "type": str(err.get("type", "validation_error")),
+            "field": ".".join(loc_display) if loc_display else "body",
+            "message": safe_msg,
+            "type": err_type,
         })
     first_field = details[0]["field"] if details else ""
     message = (
@@ -61,7 +116,7 @@ async def structured_validation_error(request: Request, exc: RequestValidationEr
     return JSONResponse(
         status_code=422,
         content=jsonable_encoder({
-            "detail": raw_errors,
+            "detail": safe_detail,
             "error": {"code": "VALIDATION_ERROR", "message": message, "details": details},
         }),
     )
@@ -117,6 +172,14 @@ def login_v1(payload:LoginRequest,db:Session=Depends(get_db)):
 @auth_v1.get("/me")
 def me_v1(user:models.User=Depends(get_current_user)):
     return _user_json(UserPublic.from_user(user))
+
+@auth_v1.put("/me")
+def update_me_v1(payload:UpdateProfileRequest,db:Session=Depends(get_db),user:models.User=Depends(get_current_user)):
+    return _user_json(update_me_impl(payload,db,user))
+
+@auth_v1.delete("/me")
+def delete_me_v1(payload:DeleteAccountRequest|None=Body(default=None),db:Session=Depends(get_db),user:models.User=Depends(get_current_user)):
+    return delete_me_impl(payload,db,user)
 
 app.include_router(auth_v1,prefix="/api/v1/auth",tags=["Authentication v1"])
 
