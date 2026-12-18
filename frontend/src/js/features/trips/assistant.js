@@ -120,7 +120,13 @@ function ensureAssistantDom() {
 }
 
 function initTripAssistant() {
-  if (!document.getElementById('itineraryTimelineContainer') && !document.querySelector('.home-app-container')) return;
+  if (
+    !document.getElementById('itineraryTimelineContainer') &&
+    !document.querySelector('.home-app-container') &&
+    !document.getElementById('budgetDonutSvg')
+  ) {
+    return;
+  }
 
   const { triggerBtn, backdrop } = ensureAssistantDom();
   const btnClose = document.getElementById('btnCloseTripAssistant');

@@ -678,7 +678,7 @@
 }
 
 .subpage-container .subpage-scroll-content {
-  padding-bottom: 12px;
+  padding-bottom: calc(72px + var(--safe-bottom));
 }
 
 /* Action Button: Tính tổng chi tiêu (Kiểu thiết kế & màu sắc giống nút Lập kế hoạch chuyến đi, icon cũ, đã xóa mũi tên) */

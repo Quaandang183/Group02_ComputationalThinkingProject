@@ -171,6 +171,8 @@ function initPlanPage() {
   const inputTripName = document.getElementById('planTripName');
   const selectOriginCity = document.getElementById('planOriginCity');
   const originCityContainer = document.getElementById('originCityContainer');
+  const transportModeContainer = document.getElementById('transportModeContainer');
+  const stayTypeContainer = document.getElementById('stayTypeContainer');
   const inputOriginAddress = document.getElementById('planOriginAddress');
   const selectTransportMode = document.getElementById('planTransportMode');
   const inputDepartureTime = document.getElementById('planDepartureTime');
@@ -231,6 +233,20 @@ function initPlanPage() {
       anchorEl: originCityContainer,
       placeholder: 'Chọn điểm xuất phát',
       defaultSubtitle: 'Điểm khởi hành hỗ trợ'
+    });
+  }
+  if (selectTransportMode && transportModeContainer) {
+    enhanceSelectWithMapsDropdown(selectTransportMode, {
+      anchorEl: transportModeContainer,
+      placeholder: 'Chọn phương tiện',
+      showLeadingIcon: false
+    });
+  }
+  if (selectStayType && stayTypeContainer) {
+    enhanceSelectWithMapsDropdown(selectStayType, {
+      anchorEl: stayTypeContainer,
+      placeholder: 'Chọn lưu trú',
+      showLeadingIcon: false
     });
   }
 

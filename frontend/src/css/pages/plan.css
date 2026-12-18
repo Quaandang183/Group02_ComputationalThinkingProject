@@ -134,12 +134,13 @@
 
 /* 2 Columns: Người lớn & Trẻ em */
 .plan-dual-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
 .plan-dual-row .plan-field-group {
-  flex: 1;
+  min-width: 0;
 }
 
 .plan-select-box {
@@ -1968,8 +1969,8 @@
   background-color: var(--c-bg-cream, #faf8f4) !important;
 }
 
-.plan-page-container > .bg-cultural-pattern,
-.proposal-page-container > .bg-botanical-art {
+.plan-page-container>.bg-cultural-pattern,
+.proposal-page-container>.bg-botanical-art {
   opacity: 0.08 !important;
 }
 

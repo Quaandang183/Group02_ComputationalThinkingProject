@@ -63,6 +63,7 @@ export function enhanceSelectWithMapsDropdown(selectEl, options = {}) {
   const anchorEl = options.anchorEl || parentBox;
   const placeholder = options.placeholder || 'Chọn mục';
   const defaultSubtitle = options.defaultSubtitle || '';
+  const showLeadingIcon = options.showLeadingIcon !== false;
 
   selectEl.classList.add('tw-native-select-hidden');
   selectEl.tabIndex = -1;
@@ -119,7 +120,7 @@ export function enhanceSelectWithMapsDropdown(selectEl, options = {}) {
 
         return `
           <button type="button" class="tw-select-option-item ${isActive ? 'active' : ''}" role="option" aria-selected="${isActive ? 'true' : 'false'}" data-value="${escapeHtml(opt.value)}">
-            <span class="tw-select-option-icon">${PIN_ICON_SVG}</span>
+            ${showLeadingIcon ? `<span class="tw-select-option-icon">${PIN_ICON_SVG}</span>` : ''}
             <span class="tw-select-option-details">
               <span class="tw-select-option-title">${escapeHtml(title)}</span>
               ${sub ? `<span class="tw-select-option-sub">${escapeHtml(sub)}</span>` : ''}
