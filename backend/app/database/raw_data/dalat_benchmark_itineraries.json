@@ -34,7 +34,8 @@
             "time": "08:30 - 11:30",
             "activity": "Hạ cánh / đến Đà Lạt, gửi hành lý tại Nhà Gió Homestay (Túi Mơ To Stays). Dạo bộ check-in Ga Xe Lửa Cổ Đà Lạt với kiến trúc đỉnh mái Langbiang.",
             "matched_place_id": "guide_dl_007",
-            "meal": "Ăn trưa bánh ướt lòng gà Long Chuyên (Phan Đình Phùng) - thanh nhẹ thơm mùi rau răm."
+            "meal": "Ăn trưa bánh ướt lòng gà Long Chuyên (Phan Đình Phùng) - thanh nhẹ thơm mùi rau răm.",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "afternoon": {
             "time": "14:30 - 17:30",
@@ -46,7 +47,8 @@
             "time": "18:30 - 22:30",
             "activity": "Thưởng thức BBQ nướng xèo xèo tại Tiệm Nướng Hoàng Hôn Trại Mát ngắm thung lũng đèn lồng. Sau đó ghé Léon Bar nhâm nhi ly cocktail Mathilda ngắm phim kinh điển.",
             "matched_place_id": "dalat_ec14e0777a",
-            "nightlife_id": "bar_dl_002"
+            "nightlife_id": "bar_dl_002",
+            "matched_place_link_status": "unverified_missing_place"
           }
         },
         {
@@ -56,7 +58,8 @@
             "time": "05:00 - 11:00",
             "activity": "Dậy sớm 04:45 đi Cung Cầu Đất săn biển mây bồng bềnh tại Thiên Đường Săn Mây. Sau đó check-in Đồi chè Cầu Đất & Tuabin gió khổng lồ. Ghé Chùa Ve Chai Linh Phước chiêm ngưỡng tháp chuông khảm sành.",
             "matched_place_id": "dalat_94b60d2a53",
-            "meal": "Ăn sáng bánh mì xíu mại chén giòn cay nóng hổi chân đồi Cầu Đất."
+            "meal": "Ăn sáng bánh mì xíu mại chén giòn cay nóng hổi chân đồi Cầu Đất.",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "afternoon": {
             "time": "14:00 - 18:30",
@@ -77,12 +80,14 @@
             "time": "08:30 - 11:30",
             "activity": "Tham quan Dinh I Bảo Đại (King Palace) cổ kính lãng mạn giữa rừng tràm trăm tuổi. Chụp ảnh phong cách quý tộc châu Âu.",
             "matched_place_id": "dalat_1902b6e0e1",
-            "meal": "Ăn trưa cơm niêu gà nướng ống tre đậm vị núi rừng."
+            "meal": "Ăn trưa cơm niêu gà nướng ống tre đậm vị núi rừng.",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "afternoon": {
             "time": "13:30 - 16:30",
             "activity": "Ghé showroom Ladophar và Hợp tác xã Trại Mát mua hồng treo gió công nghệ Nhật Bản và trà Atiso chính gốc làm quà. Ra sân bay Liên Khương kết thúc chuyến đi tuyệt vời.",
-            "matched_place_id": "gift_dl_001"
+            "matched_place_id": "gift_dl_001",
+            "matched_place_link_status": "unverified_missing_place"
           }
         }
       ]
@@ -124,19 +129,22 @@
             "time": "07:30 - 12:00",
             "activity": "Lái xe số lên chân núi Langbiang. Trekking xuyên rừng thông lên đỉnh Yên Ngựa 2.167m ngắm toàn cảnh thị trấn Lạc Dương và dòng suối Vàng suối Bạc.",
             "matched_place_id": "guide_dl_002",
-            "meal": "Ăn trưa cơm lam gà đồi nướng mọi chấm muối ớt hột é cay nồng tại chân núi."
+            "meal": "Ăn trưa cơm lam gà đồi nướng mọi chấm muối ớt hột é cay nồng tại chân núi.",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "afternoon": {
             "time": "13:30 - 17:00",
             "activity": "Di chuyển về Cung Nam, trải nghiệm Canyoning đu dây vượt thác 7 tầng Datanla và trượt máng Alpine Coaster 2.400m xuyên rừng sâu.",
             "matched_place_id": "guide_dl_001",
-            "safety_tip": "Tuân thủ 100% áo phao bảo hộ và hướng dẫn viên chuyên nghiệp."
+            "safety_tip": "Tuân thủ 100% áo phao bảo hộ và hướng dẫn viên chuyên nghiệp.",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "evening": {
             "time": "18:30 - 22:30",
             "activity": "Tham gia Đêm hội Giao lưu Cồng Chiêng Tây Nguyên dưới chân núi Langbiang, uống rượu cần bên đống lửa. Tối khuya ghé Cửa Rừng Cafe & Bar ngồi quanh đống lửa sưởi ấm giữa rừng.",
             "matched_place_id": "guide_dl_005",
-            "nightlife_id": "bar_dl_005"
+            "nightlife_id": "bar_dl_005",
+            "matched_place_link_status": "unverified_missing_place"
           }
         },
         {
@@ -151,7 +159,8 @@
           "afternoon": {
             "time": "11:30 - 16:30",
             "activity": "Chinh phục cung Đèo Tà Nung uốn lượn hùng vĩ. Thưởng thức cà phê chồn tại Mê Linh Coffee Garden. Khám phá Thác Voi gầm vang và chiêm ngưỡng tượng Phật Quan Âm khổng lồ tại Chùa Linh Ẩn.",
-            "matched_place_id": "guide_dl_015"
+            "matched_place_id": "guide_dl_015",
+            "matched_place_link_status": "unverified_missing_place"
           }
         }
       ]
@@ -200,7 +209,8 @@
             "time": "09:00 - 11:30",
             "activity": "Đến Đà Lạt nhận phòng tại Terracotta Resort bên hồ Tuyền Lâm. Dạo bước trong khuôn viên thông xanh bằng phẳng, không khí trong lành.",
             "matched_place_id": "homestay_dalat_007",
-            "meal": "Ăn trưa cơm niêu thanh đạm với cá kho tộ, canh atiso hầm sườn heo thanh ngọt."
+            "meal": "Ăn trưa cơm niêu thanh đạm với cá kho tộ, canh atiso hầm sườn heo thanh ngọt.",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "afternoon": {
             "time": "14:30 - 17:00",
@@ -210,7 +220,8 @@
           "evening": {
             "time": "18:00 - 20:30",
             "activity": "Ăn tối buffet rau tươi Leguda tại Đồi Robin (cực kỳ thanh mát, tốt cho huyết áp người cao tuổi). Đi dạo ngắm Quảng trường Lâm Viên rồi về resort nghỉ sớm.",
-            "matched_place_id": "dalat_cfb959354a"
+            "matched_place_id": "dalat_cfb959354a",
+            "matched_place_link_status": "unverified_missing_place"
           }
         },
         {
@@ -220,12 +231,14 @@
             "time": "08:30 - 11:30",
             "activity": "Trải nghiệm cáp treo ngắm toàn cảnh rừng thông từ đồi Robin sang Thiền Viện Trúc Lâm. Vãn cảnh chùa thanh tịnh ngập tràn hoa tươi, lối đi lát đá êm ái.",
             "matched_place_id": "guide_dl_004",
-            "meal": "Ăn trưa cá tầm nướng muối ớt nhẹ và lẩu nấm thanh đạm."
+            "meal": "Ăn trưa cá tầm nướng muối ớt nhẹ và lẩu nấm thanh đạm.",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "afternoon": {
             "time": "14:30 - 17:00",
             "activity": "Tham quan Dinh III Bảo Đại, nghe thuyết minh về đời sống lịch sử vua Bảo Đại và hoàng hậu Nam Phương. Chụp ảnh kỷ niệm gia đình trong hoa viên Dinh.",
-            "matched_place_id": "dalat_3da95530ec"
+            "matched_place_id": "dalat_3da95530ec",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "evening": {
             "time": "18:00 - 21:00",
@@ -246,7 +259,8 @@
             "activity": "Ghé showroom Dược Lâm Đồng Ladophar mua cao mềm Atiso và trà thảo mộc bổ gan về làm quà cho người thân. Xe đưa gia đình ra sân bay Liên Khương."
           }
         }
-      ]
+      ],
+      "recommended_stay_link_status": "unverified_missing_place"
     }
   },
   {
@@ -289,7 +303,8 @@
           "afternoon": {
             "time": "14:00 - 17:00",
             "activity": "Ghé Là Việt Coffee xưởng rang Cầu Đất trải nghiệm Pour-over cà phê Arabica thượng hạng và workshop tìm hiểu quy trình chế biến hạt cà phê Tây Nguyên.",
-            "matched_place_id": "guide_dl_015"
+            "matched_place_id": "guide_dl_015",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "evening": {
             "time": "18:30 - 22:30",
@@ -303,7 +318,8 @@
           "morning": {
             "time": "09:00 - 11:30",
             "activity": "Khám phá XQ Sử Quán - Không gian nghệ thuật tranh thêu tay truyền thống tráng lệ và triết lý phương Đông sâu sắc.",
-            "matched_place_id": "guide_dl_010"
+            "matched_place_id": "guide_dl_010",
+            "matched_place_link_status": "unverified_missing_place"
           },
           "afternoon": {
             "time": "14:00 - 17:00",

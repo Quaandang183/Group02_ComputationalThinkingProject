@@ -2498,8 +2498,8 @@
     "google_maps_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A8U+GH%E1%BA%B8+KIM+CHI+SINCE+2016+-+KH%C3%94NG+C%C3%93+CHI+NH%C3%81NH+T%E1%BA%A0I+%C4%90%C3%80+L%E1%BA%A0T.%2C+20+%C4%90%C6%B0%E1%BB%9Dng+Thi+S%C3%A1ch%2C+Cam+Ly+-+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng+66000%2C+Vi%E1%BB%87t+Nam",
     "source_url": "https://www.google.com/maps/search/?api=1&query=L%E1%BA%A8U+GH%E1%BA%B8+KIM+CHI+SINCE+2016+-+KH%C3%94NG+C%C3%93+CHI+NH%C3%81NH+T%E1%BA%A0I+%C4%90%C3%80+L%E1%BA%A0T.%2C+20+%C4%90%C6%B0%E1%BB%9Dng+Thi+S%C3%A1ch%2C+Cam+Ly+-+%C4%90%C3%A0+L%E1%BA%A1t%2C+L%C3%A2m+%C4%90%E1%BB%93ng+66000%2C+Vi%E1%BB%87t+Nam",
     "reference_url": null,
-    "verification_status": "verified",
-    "filter_reason": "passed_strict_quality_filter",
+    "verification_status": "excluded_non_dalat",
+    "filter_reason": "non_dalat_branch_in_name",
     "extra_data": {
       "place_id": "dalat_1b3b5eff95",
       "name": "LẨU GHẸ KIM CHI SINCE 2016 - KHÔNG CÓ CHI NHÁNH TẠI ĐÀ LẠT.",
