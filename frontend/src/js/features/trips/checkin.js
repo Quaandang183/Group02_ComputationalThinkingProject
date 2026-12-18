@@ -198,6 +198,12 @@ function initCheckinFeature() {
     const rows = timelineContainer.querySelectorAll('.timeline-stop-row[data-item-id]');
 
     rows.forEach((row) => {
+      const card = row.querySelector('.timeline-card-main');
+      card?.querySelector('.itin-checkin-row')?.remove();
+    });
+    return;
+
+    rows.forEach((row) => {
       const itemId = row.dataset.itemId;
       const card = row.querySelector('.timeline-card-main');
       if (!itemId || !card) return;

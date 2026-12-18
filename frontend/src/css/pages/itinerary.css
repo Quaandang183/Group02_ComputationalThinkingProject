@@ -505,6 +505,20 @@
   flex-shrink: 0;
 }
 
+.timeline-card-hours-row {
+  display: flex;
+  align-items: center;
+  padding-top: 6px;
+}
+
+.itin-clock-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
 .timeline-card-bottom-info {
   display: flex;
   align-items: center;
@@ -2088,27 +2102,27 @@
    FE-03: EMBEDDED TRIPWISE AI ASSISTANT TRIGGER & BOTTOM-SHEET (360px SAFE)
    ========================================================================== */
 .subpage-container .subpage-scroll-content {
-  padding-bottom: 12px;
+  padding-bottom: calc(72px + var(--safe-bottom));
 }
 
 .tw-assistant-fab {
   position: absolute;
   right: 14px;
-  bottom: 84px;
+  bottom: calc(84px + var(--safe-bottom));
   z-index: 95;
-  height: 44px;
-  padding: 4px 14px 4px 4px;
+  height: 41px;
+  padding: 2px 12px 2px 2px;
   border-radius: 999px;
   border: 1.5px solid rgba(246, 200, 143, 0.55);
   background: linear-gradient(154.29deg, #0F1C30 3.65%, #162844 45.99%, #1F3659 76.64%);
   color: #FFFFFF;
   font-family: var(--font-main);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   line-height: 15px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6.5px;
   cursor: pointer;
   box-shadow: 0 8px 20px rgba(15, 28, 48, 0.3);
   transition: transform 0.16s ease, box-shadow 0.2s ease, opacity 0.2s ease;
