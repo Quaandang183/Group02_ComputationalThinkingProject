@@ -325,8 +325,11 @@ def normalize_fixed_events(
     # Reject overlapping occupied intervals using half-open [start, end) semantics.
     for prev, curr in zip(normalized, normalized[1:]):
         if prev.end_at > curr.start_at:
+            prev_label = prev.title if prev.event_id.startswith("logi:") else prev.event_id
+            curr_label = curr.title if curr.event_id.startswith("logi:") else curr.event_id
             raise ValueError(
-                f"Hai sự kiện cố định '{prev.event_id}' và '{curr.event_id}' bị chồng lấn thời gian."
+                f"Lịch trình bị chồng lấn thời gian giữa '{prev_label}' và '{curr_label}'. "
+                "Vui lòng điều chỉnh giờ di chuyển hoặc giờ nhận/trả phòng."
             )
     return tuple(normalized)
 

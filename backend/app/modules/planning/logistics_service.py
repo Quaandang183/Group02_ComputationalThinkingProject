@@ -224,13 +224,39 @@ def normalize_transport_legs(
             passenger_count = passenger_raw
 
         price_per_person = _optional_money(item.get("price_per_person"), f"price_per_person ({tid})")
+        price_min_person = _optional_money(item.get("price_min_per_person"), f"price_min_per_person ({tid})")
+        price_max_person = _optional_money(item.get("price_max_per_person"), f"price_max_per_person ({tid})")
+        if (price_min_person is None) != (price_max_person is None):
+            raise ValueError(
+                f"Chặng '{tid}': cần cung cấp đủ cả price_min_per_person và price_max_per_person khi nhập khoảng giá vé."
+            )
+        if price_min_person is not None and price_max_person is not None and price_max_person < price_min_person:
+            raise ValueError(f"Chặng '{tid}': price_max_per_person không được nhỏ hơn price_min_per_person.")
         explicit_total = _optional_money(item.get("total_cost"), f"total_cost ({tid})")
+
+        total_cost: Decimal | None = None
+        total_cost_min: Decimal | None = None
+        total_cost_max: Decimal | None = None
+        cost_status = "UNKNOWN"
         if explicit_total is not None:
-            total_cost: Decimal | None = explicit_total
+            total_cost = explicit_total
+            total_cost_min = explicit_total
+            total_cost_max = explicit_total
+            cost_status = "CONFIRMED_MANUAL"
         elif price_per_person is not None:
-            total_cost = (price_per_person * passenger_count).quantize(CENT, rounding=ROUND_HALF_UP)
-        else:
-            total_cost = None
+            total_cost = (price_per_person * Decimal(passenger_count)).quantize(CENT, rounding=ROUND_HALF_UP)
+            total_cost_min = total_cost
+            total_cost_max = total_cost
+            cost_status = "EXACT"
+        elif price_min_person is not None and price_max_person is not None:
+            total_cost_min = (price_min_person * Decimal(passenger_count)).quantize(CENT, rounding=ROUND_HALF_UP)
+            total_cost_max = (price_max_person * Decimal(passenger_count)).quantize(CENT, rounding=ROUND_HALF_UP)
+            if total_cost_min == total_cost_max:
+                total_cost = total_cost_min
+                cost_status = "EXACT"
+            else:
+                total_cost = None
+                cost_status = "RANGE"
 
         booking_status = item.get("booking_status", "UNKNOWN")
         if booking_status not in BOOKING_STATUSES:
@@ -271,9 +297,17 @@ def normalize_transport_legs(
                 raise ValueError(f"Chặng '{tid}': {bf_name} phải từ 0 đến 240 phút.")
 
         if dep_at is not None and arr_at is not None:
-            schedule_status = "ESTIMATED" if (data_source == "ESTIMATED" or verification_status == "ESTIMATED") else "CONFIRMED_TIMES"
+            schedule_status = (
+                "ESTIMATED"
+                if (data_source in ("ESTIMATED", "CATALOG") or selection_state == "SUGGESTED" or verification_status == "ESTIMATED")
+                else "CONFIRMED_TIMES"
+            )
         else:
             schedule_status = "NEEDS_SCHEDULE_INFO"
+
+        meeting_time_source = _clean_str(item.get("meeting_time_source"), 32)
+        if meeting_time_source is None and meet_at is not None:
+            meeting_time_source = "SYSTEM_SUGGESTED" if selection_state == "SUGGESTED" else "USER_PROVIDED"
 
         normalized.append({
             "transport_id": tid,
@@ -292,11 +326,17 @@ def normalize_transport_legs(
             "meeting_location": _clean_str(item.get("meeting_location"), 255),
             "meeting_at": meet_at.isoformat() if meet_at else None,
             "meeting_duration_mins": meet_dur,
+            "meeting_time_source": meeting_time_source,
             "buffer_before_mins": buf_before,
             "buffer_after_mins": buf_after,
             "passenger_count": passenger_count,
             "price_per_person": _money_str(price_per_person),
+            "price_min_per_person": _money_str(price_min_person),
+            "price_max_per_person": _money_str(price_max_person),
             "total_cost": _money_str(total_cost),
+            "total_cost_min": _money_str(total_cost_min),
+            "total_cost_max": _money_str(total_cost_max),
+            "cost_status": cost_status,
             "currency": _clean_str(item.get("currency"), 10) or "VND",
             "booking_status": booking_status,
             "booking_status_source": booking_status_source,
@@ -304,6 +344,9 @@ def normalize_transport_legs(
             "data_source": data_source,
             "verification_status": verification_status,
             "schedule_status": schedule_status,
+            "lookup_url": _clean_str(item.get("lookup_url"), 500),
+            "checked_at": _clean_str(item.get("checked_at"), 64),
+            "source_name": _clean_str(item.get("source_name"), 120),
             "notes": _clean_str(item.get("notes"), 1000) or "",
         })
     return normalized
@@ -690,6 +733,7 @@ def normalize_accommodations(
             "verification_status": verification_status,
             "availability_verified": False,
             "price_verified": False,
+            "source_url": _clean_str(item.get("source_url"), 500),
             "notes": _clean_str(item.get("notes"), 1000) or "",
         })
     return normalized
@@ -833,8 +877,17 @@ def merge_schedule_fixed_events(
     return preserved + [dict(ev) for ev in logistics_events]
 
 
+def is_auto_suggested_unbooked(item: Mapping[str, Any]) -> bool:
+    """Return True only for system-suggested catalog resources not yet booked/confirmed by the user."""
+    return (
+        item.get("data_source") == "CATALOG"
+        and item.get("selection_state") == "SUGGESTED"
+        and item.get("booking_status") == "NOT_BOOKED"
+    )
+
+
 def read_logistics_meta(meta: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Read persisted BE-03 logistics namespace cleanly (backwards-compatible with legacy trips)."""
+    """Read persisted BE-03/BE05.3 logistics namespace cleanly (backwards-compatible with legacy trips)."""
     raw = (meta or {}).get(LOGISTICS_META_KEY)
     if not isinstance(raw, Mapping):
         return {
@@ -843,12 +896,15 @@ def read_logistics_meta(meta: Mapping[str, Any] | None) -> dict[str, Any]:
             "accommodations": [],
             "accommodation_required": None,
         }
-    return {
+    out: dict[str, Any] = {
         "version": int(raw.get("version", LOGISTICS_META_VERSION)),
         "transportation": [dict(x) for x in raw.get("transportation", []) if isinstance(x, Mapping)],
         "accommodations": [dict(x) for x in raw.get("accommodations", []) if isinstance(x, Mapping)],
         "accommodation_required": raw.get("accommodation_required"),
     }
+    if isinstance(raw.get("recommendations"), Mapping):
+        out["recommendations"] = dict(raw["recommendations"])
+    return out
 
 
 def logistics_fingerprint(logistics_meta: Mapping[str, Any] | None) -> str:
@@ -859,7 +915,16 @@ def logistics_fingerprint(logistics_meta: Mapping[str, Any] | None) -> str:
 def format_transport_public(leg: Mapping[str, Any]) -> dict[str, Any]:
     out = dict(leg)
     out["price_per_person"] = _money_float(_optional_money(leg.get("price_per_person"), "price_per_person"))
+    if "price_min_per_person" in out:
+        out["price_min_per_person"] = _money_float(_optional_money(leg.get("price_min_per_person"), "price_min_per_person"))
+    if "price_max_per_person" in out:
+        out["price_max_per_person"] = _money_float(_optional_money(leg.get("price_max_per_person"), "price_max_per_person"))
     out["total_cost"] = _money_float(_optional_money(leg.get("total_cost"), "total_cost"))
+    if "total_cost_min" in out:
+        out["total_cost_min"] = _money_float(_optional_money(leg.get("total_cost_min"), "total_cost_min"))
+    if "total_cost_max" in out:
+        out["total_cost_max"] = _money_float(_optional_money(leg.get("total_cost_max"), "total_cost_max"))
+    out.setdefault("cost_status", "EXACT" if out.get("total_cost") is not None else "UNKNOWN")
     return out
 
 
@@ -965,12 +1030,14 @@ def update_single_booking_status(
     if new_status not in BOOKING_STATUSES:
         raise ValueError(f"Trạng thái đặt chỗ không hợp lệ: {new_status}.")
 
-    updated = {
+    updated: dict[str, Any] = {
         "version": int(logistics.get("version", LOGISTICS_META_VERSION)),
         "transportation": [dict(x) for x in logistics.get("transportation", [])],
         "accommodations": [dict(x) for x in logistics.get("accommodations", [])],
         "accommodation_required": logistics.get("accommodation_required"),
     }
+    if isinstance(logistics.get("recommendations"), dict):
+        updated["recommendations"] = dict(logistics["recommendations"])
     matched: dict[str, Any] | None = None
 
     for leg in updated["transportation"]:
@@ -1181,24 +1248,59 @@ def compute_trip_budget_summary(
         else:
             unknown_cost_items_count += 1
 
-    # 2. Transportation costs (outbound + return independent, counted once each).
+    # 2. Transportation costs (outbound + return independent, supporting exact & bounded range prices).
     known_outbound_transport = Decimal(0)
     known_return_transport = Decimal(0)
+    transport_range_min = Decimal(0)
+    transport_range_max = Decimal(0)
+    transport_has_unknown = False
     for leg in managed_transports:
         cost = _optional_money(leg.get("total_cost"), "total_cost")
-        if cost is None:
-            if leg.get("booking_status") != "NOT_REQUIRED":
-                unknown_cost_items_count += 1
-        else:
+        cost_min = _optional_money(leg.get("total_cost_min"), "total_cost_min")
+        cost_max = _optional_money(leg.get("total_cost_max"), "total_cost_max")
+        if cost is not None:
             if leg.get("direction") == "OUTBOUND":
                 known_outbound_transport += cost
             else:
                 known_return_transport += cost
+        elif cost_min is not None and cost_max is not None and cost_max > cost_min:
+            has_price_ranges = True
+            range_cost_items_count += 1
+            uncertain_min_extra += cost_min
+            uncertain_max_extra += cost_max
+            transport_range_min += cost_min
+            transport_range_max += cost_max
+        else:
+            if leg.get("booking_status") != "NOT_REQUIRED":
+                unknown_cost_items_count += 1
+                transport_has_unknown = True
+        pax = leg.get("passenger_count")
+        if (
+            isinstance(pax, int)
+            and not isinstance(pax, bool)
+            and pax < party
+            and leg.get("transport_mode") not in ("PRIVATE_CAR", "MOTORBIKE")
+        ):
+            missing_pax = party - pax
+            dir_label = "chiều đi" if leg.get("direction") == "OUTBOUND" else "chiều về"
+            accommodation_warnings.append(
+                f"Phương tiện {dir_label} hiện chỉ bao phủ {pax}/{party} khách "
+                f"(còn thiếu {missing_pax} vé chưa có chi phí bổ sung)."
+            )
+            unknown_cost_items_count += 1
+            transport_has_unknown = True
     known_transport_total = (known_outbound_transport + known_return_transport).quantize(CENT, rounding=ROUND_HALF_UP)
+    transport_min_total = (known_transport_total + transport_range_min).quantize(CENT, rounding=ROUND_HALF_UP)
+    transport_max_total: Decimal | None = (
+        None if transport_has_unknown else (known_transport_total + transport_range_max).quantize(CENT, rounding=ROUND_HALF_UP)
+    )
     category_est["transport"] += known_transport_total
 
     # 3. Accommodation costs (per room * nights or whole unit * nights, counted once each).
     known_accommodation_total = Decimal(0)
+    accommodation_range_min = Decimal(0)
+    accommodation_range_max = Decimal(0)
+    accommodation_has_unbounded = False
     for stay in managed_accommodations:
         for w in stay.get("cost_warnings") or ():
             if isinstance(w, str) and w.strip():
@@ -1213,16 +1315,68 @@ def compute_trip_budget_summary(
             range_cost_items_count += 1
             uncertain_min_extra += cost_min
             uncertain_max_extra += cost_max
+            accommodation_range_min += cost_min
+            accommodation_range_max += cost_max
         elif cost_min is not None and cost_max is None and stay.get("cost_status") == "LOWER_BOUND":
             has_lower_bound = True
             if stay.get("lower_bound_operator") == ">":
                 has_strict_lower_bound = True
             lower_bound_cost_items_count += 1
             uncertain_min_extra += cost_min
+            accommodation_range_min += cost_min
+            accommodation_has_unbounded = True
         else:
             if stay.get("booking_status") != "NOT_REQUIRED":
                 unknown_cost_items_count += 1
+                accommodation_has_unbounded = True
+        stay_cap = stay.get("room_capacity")
+        stay_units = (
+            stay.get("unit_count")
+            if stay.get("pricing_mode") == "PER_WHOLE_UNIT_PER_NIGHT"
+            else stay.get("room_count")
+        )
+        cap_limit = (
+            int(stay_units) * int(stay_cap)
+            if (
+                isinstance(stay_units, int)
+                and not isinstance(stay_units, bool)
+                and stay_units >= 1
+                and isinstance(stay_cap, int)
+                and not isinstance(stay_cap, bool)
+                and stay_cap >= 1
+            )
+            else None
+        )
+        booked_guests = stay.get("guest_count")
+        booked_limit = (
+            int(booked_guests)
+            if (isinstance(booked_guests, int) and not isinstance(booked_guests, bool) and booked_guests >= 1)
+            else None
+        )
+        effective_covered = (
+            min(cap_limit, booked_limit)
+            if (cap_limit is not None and booked_limit is not None)
+            else (cap_limit if cap_limit is not None else booked_limit)
+        )
+        if effective_covered is not None and effective_covered < party:
+            missing_guests = party - effective_covered
+            accommodation_warnings.append(
+                f"Lưu trú '{stay.get('name', 'lưu trú')}' hiện chỉ đáp ứng {effective_covered}/{party} khách "
+                f"(còn thiếu chỗ cho {missing_guests} khách chưa có chi phí bổ sung)."
+            )
+            unknown_cost_items_count += 1
+            accommodation_has_unbounded = True
     known_accommodation_total = known_accommodation_total.quantize(CENT, rounding=ROUND_HALF_UP)
+    accommodation_min_total = (known_accommodation_total + accommodation_range_min).quantize(CENT, rounding=ROUND_HALF_UP)
+    accommodation_max_total: Decimal | None = (
+        None if accommodation_has_unbounded else (known_accommodation_total + accommodation_range_max).quantize(CENT, rounding=ROUND_HALF_UP)
+    )
+    logistics_min_total = (transport_min_total + accommodation_min_total).quantize(CENT, rounding=ROUND_HALF_UP)
+    logistics_max_total: Decimal | None = (
+        None
+        if (transport_max_total is None or accommodation_max_total is None)
+        else (transport_max_total + accommodation_max_total).quantize(CENT, rounding=ROUND_HALF_UP)
+    )
     category_est["accommodation"] += known_accommodation_total
 
     known_other_total = Decimal(0)
@@ -1297,7 +1451,13 @@ def compute_trip_budget_summary(
         "known_outbound_transport_total": float(known_outbound_transport),
         "known_return_transport_total": float(known_return_transport),
         "known_transport_total": float(known_transport_total),
+        "transport_min_total": float(transport_min_total),
+        "transport_max_total": float(transport_max_total) if transport_max_total is not None else None,
         "known_accommodation_total": float(known_accommodation_total),
+        "accommodation_min_total": float(accommodation_min_total),
+        "accommodation_max_total": float(accommodation_max_total) if accommodation_max_total is not None else None,
+        "logistics_min_total": float(logistics_min_total),
+        "logistics_max_total": float(logistics_max_total) if logistics_max_total is not None else None,
         "known_other_total": float(known_other_total),
         "known_estimated_total": float(known_estimated_total),
         "estimated_min_total": float(estimated_min_total),
@@ -1433,11 +1593,19 @@ def merge_checklist_items(
 
         if status != "CANCELLED" and (leg.get("meeting_location") or leg.get("meeting_at")):
             cid = f"{LOGISTICS_CHECKLIST_PREFIX}meeting_{tid}"
+            time_suffix = ""
+            if leg.get("meeting_at"):
+                try:
+                    m_dt = _parse_optional_dt(leg["meeting_at"], "meeting_at")
+                    if m_dt is not None:
+                        time_suffix = f" lúc {m_dt.strftime('%H:%M')}"
+                except ValueError:
+                    time_suffix = ""
             loc_suffix = f": {leg['meeting_location']}" if leg.get("meeting_location") else ""
             if cid not in seen_ids:
                 merged.append({
                     "checklist_id": cid,
-                    "label": f"Xác nhận điểm tập trung {dir_label}{loc_suffix}",
+                    "label": f"Xác nhận điểm tập trung {dir_label}{time_suffix}{loc_suffix}",
                     "category": "Di chuyển",
                     "checked": checked_by_id.get(cid, False),
                     "source": "LOGISTICS",
@@ -1598,6 +1766,14 @@ def compute_logistics_completeness(
     warnings: list[str] = []
     if needs_transport_schedule:
         warnings.append("Chưa có giờ khởi hành/đến nơi cụ thể; thông tin di chuyển chưa được xác minh.")
+    recs = logistics.get("recommendations")
+    if isinstance(recs, dict):
+        for sec_key in ("transport", "accommodation"):
+            sec = recs.get(sec_key)
+            if isinstance(sec, dict):
+                for w in sec.get("warnings") or []:
+                    if isinstance(w, str) and w and w not in warnings:
+                        warnings.append(w)
     return {
         "needs_transport_schedule": needs_transport_schedule,
         "has_verified_transport_schedule": False,

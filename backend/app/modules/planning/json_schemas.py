@@ -322,12 +322,18 @@ class TransportLegInput(RequestModel):
     buffer_after_mins: int = Field(default=0, ge=0, le=240, strict=True)
     passenger_count: int | None = Field(default=None, ge=1, le=100, strict=True)
     price_per_person: Share | None = None
+    price_min_per_person: Share | None = None
+    price_max_per_person: Share | None = None
     total_cost: Share | None = None
     currency: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)] = "VND"
     booking_status: BookingStatus = "UNKNOWN"
     selection_state: SelectionState = "USER_SELECTED"
     data_source: DataSource = "USER_PROVIDED"
     verification_status: VerificationStatus = "UNVERIFIED"
+    lookup_url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
+    checked_at: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
+    source_name: ShortText | None = None
+    meeting_time_source: Literal["SYSTEM_SUGGESTED", "USER_PROVIDED", "CARRIER_CONFIRMED"] | None = None
     notes: PlanNote = ""
 
 
@@ -393,6 +399,20 @@ class TripScheduleUpdateRequest(RequestModel):
     expected_revision: int | None = Field(default=None, ge=1, strict=True)
 
 
+class LogisticsPreferencesInput(RequestModel):
+    """Minimal optional user preferences for automatic transport & accommodation recommendation (BE05.3)."""
+
+    departure_point: ShortText | None = None
+    preferred_transport_mode: TransportMode | None = None
+    preferred_departure_time: Clock | None = None
+    preferred_return_time: Clock | None = None
+    preferred_accommodation_type: AccommodationType | None = None
+    preferred_room_count: int | None = Field(default=None, ge=1, le=50, strict=True)
+    preferred_room_capacity: int | None = Field(default=None, ge=1, le=50, strict=True)
+    auto_recommend_transport: bool = True
+    auto_recommend_accommodation: bool = True
+
+
 class CreateTripRequest(RequestModel):
     destination: PlaceCity
     start_date: date
@@ -410,6 +430,7 @@ class CreateTripRequest(RequestModel):
     transportation: list[TransportLegInput] = Field(default_factory=list, max_length=20)
     accommodations: list[AccommodationInput] = Field(default_factory=list, max_length=20)
     accommodation_required: bool | None = None
+    logistics_preferences: LogisticsPreferencesInput | None = None
 
     @model_validator(mode="after")
     def dates(self) -> "CreateTripRequest":
