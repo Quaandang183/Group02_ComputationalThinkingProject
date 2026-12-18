@@ -28,11 +28,18 @@ from app.database.models import (
     User,
 )
 from app.modules.planning.assistant_service import AssistantProposal
+from app.modules.planning.feasibility_checker import _coordinates
 from app.modules.planning.logistics_service import (
     build_assistant_bookings_snapshot,
     compute_trip_budget_summary,
     read_logistics_meta,
 )
+from app.modules.planning.opening_hours_service import (
+    evaluate_opening_hours,
+    summarize_day_opening_hours,
+    trip_day_date,
+)
+from app.modules.planning.place_cost_service import estimate_itinerary_stop_cost
 from app.modules.planning.schedule_constraints import (
     LOCAL_TZ,
     ResolvedSchedule,
@@ -61,6 +68,10 @@ _SAFE_ACCOMMODATION_FIELDS = (
     "checkin_at",
     "checkout_at",
     "room_count",
+    "room_capacity",
+    "room_count_source",
+    "pricing_mode",
+    "cost_status",
     "booking_status",
     "verification_status",
 )
@@ -116,7 +127,15 @@ _SAFE_BUDGET_FIELDS = (
     "remaining_budget",
     "has_unknown_costs",
     "unknown_cost_items_count",
+    "range_cost_items_count",
+    "lower_bound_cost_items_count",
     "estimate_scope",
+    "budget_status_message",
+    "within_budget_certain",
+    "estimated_min_total",
+    "estimated_max_total",
+    "has_lower_bound_costs",
+    "has_price_range_costs",
 )
 
 
@@ -263,6 +282,12 @@ _STRUCTURAL_SAFE_KEYS = frozenset({
     "transport_mode",
     "trigger",
     "estimate_scope",
+    "opening_status",
+    "cost_unit",
+    "pricing_model",
+    "room_count_source",
+    "pricing_mode",
+    "cost_status",
 })
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
@@ -492,10 +517,23 @@ def build_authorized_trip_snapshot(
     actual_expenses_raw = db.query(func.sum(Expense.amount)).filter(Expense.trip_id == trip.id).scalar()
     actual_expenses_total = Decimal(str(actual_expenses_raw)) if actual_expenses_raw is not None else Decimal(0)
 
-    # Build day-by-day itinerary context reusing BE-02 schedule (preserving TRANSPORT_ONLY days).
+    # Build day-by-day itinerary context reusing BE-02 schedule & BE05.2 selected safe metadata.
+    party_size = _party_size(meta, len(member_ids))
     grouped_items: dict[int, list[dict[str, Any]]] = {}
     for row in itinerary_rows:
         place = places_by_id.get(row.place_id) if row.place_id else None
+        visit_d = trip_day_date(start_d, row.day_number)
+        opening_summary = summarize_day_opening_hours(place, visit_d) if place else None
+        hours_eval = (
+            evaluate_opening_hours(place, row.start_time, row.end_time, visit_date=visit_d)
+            if (place and row.start_time and row.end_time)
+            else None
+        )
+        _, cost_est = (
+            estimate_itinerary_stop_cost(place, party_size=party_size, stored_cost=row.estimated_cost)
+            if place
+            else (None, None)
+        )
         grouped_items.setdefault(row.day_number, []).append({
             "trip_id": trip.id,
             "item_id": row.id,
@@ -506,6 +544,16 @@ def build_authorized_trip_snapshot(
             "end_time": row.end_time,
             "status": row.status,
             "is_indoor": place.is_indoor if place else None,
+            "weather_suitability": place.weather_suitability if place else None,
+            "has_gps": _coordinates(place) is not None if place else False,
+            "opening_status": opening_summary["status"] if opening_summary else "UNKNOWN",
+            "opening_hours_today": opening_summary["display"] if opening_summary else "Chưa rõ giờ mở cửa",
+            "opening_fits_slot": hours_eval.fits if hours_eval else None,
+            "opening_warning": hours_eval.reason if (hours_eval and hours_eval.fits is not True) else None,
+            "pricing_model": cost_est.pricing_model if cost_est else "unknown",
+            "cost_unit": cost_est.unit if cost_est else "unknown",
+            "is_unknown_cost": cost_est.is_unknown if cost_est else True,
+            "cost_summary": cost_est.summary_vi if cost_est else "Chưa có thông tin giá",
         })
 
     days_count = (end_d - start_d).days + 1 if (start_d and end_d and end_d >= start_d) else 0
@@ -621,7 +669,6 @@ def build_authorized_trip_snapshot(
         for row in build_assistant_bookings_snapshot(logistics).get("bookings", [])
     ]
 
-    party_size = _party_size(meta, len(member_ids))
     budget_summary = _safe_budget_summary(
         trip=trip,
         party_size=party_size,

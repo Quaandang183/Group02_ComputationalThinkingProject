@@ -21,6 +21,12 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Literal
 
 from app.modules.planning.budget_planner import CENT, allocate_budget, money
+from app.modules.planning.place_cost_service import (
+    build_budget_status_message,
+    estimate_itinerary_stop_cost,
+    estimate_place_cost,
+    to_decimal_money,
+)
 from app.modules.planning.schedule_constraints import LOCAL_TZ, ResolvedSchedule
 from app.modules.recommendation.reranker import can_repeat_across_days
 from app.modules.tool_usage.maps_service import estimate_route, haversine_km
@@ -365,9 +371,20 @@ def normalize_accommodations(
             if checkin_at is not None and luggage_drop_at > checkin_at:
                 raise ValueError(f"Lưu trú '{aid}': thời gian gửi hành lý không thể sau giờ nhận phòng.")
 
-        room_count = item.get("room_count", 1)
-        if isinstance(room_count, bool) or not isinstance(room_count, int) or not 1 <= room_count <= 50:
-            raise ValueError(f"Lưu trú '{aid}': số phòng (room_count) phải từ 1 đến 50.")
+        raw_room_count = item.get("room_count")
+        if raw_room_count is not None:
+            if isinstance(raw_room_count, bool) or not isinstance(raw_room_count, int) or not 1 <= raw_room_count <= 50:
+                raise ValueError(f"Lưu trú '{aid}': số phòng (room_count) phải từ 1 đến 50.")
+
+        raw_room_capacity = item.get("room_capacity")
+        if raw_room_capacity is not None:
+            if isinstance(raw_room_capacity, bool) or not isinstance(raw_room_capacity, int) or not 1 <= raw_room_capacity <= 50:
+                raise ValueError(f"Lưu trú '{aid}': sức chứa mỗi phòng/căn (room_capacity) phải từ 1 đến 50.")
+
+        raw_unit_count = item.get("unit_count")
+        if raw_unit_count is not None:
+            if isinstance(raw_unit_count, bool) or not isinstance(raw_unit_count, int) or not 1 <= raw_unit_count <= 20:
+                raise ValueError(f"Lưu trú '{aid}': số căn (unit_count) phải từ 1 đến 20.")
 
         guest_raw = item.get("guest_count")
         if guest_raw is None:
@@ -391,14 +408,213 @@ def normalize_accommodations(
             nights = trip_nights if trip_nights >= 1 else None
 
         price_per_room = _optional_money(item.get("price_per_room_per_night"), f"price_per_room_per_night ({aid})")
+        price_per_unit = _optional_money(item.get("price_per_unit_per_night"), f"price_per_unit_per_night ({aid})")
+        price_min_night = _optional_money(item.get("price_min_per_night"), f"price_min_per_night ({aid})")
+        price_max_night = _optional_money(item.get("price_max_per_night"), f"price_max_per_night ({aid})")
+        if (price_min_night is None) != (price_max_night is None):
+            raise ValueError(
+                f"Lưu trú '{aid}': cần cung cấp đủ cả price_min_per_night và price_max_per_night khi nhập khoảng giá."
+            )
+        if price_min_night is not None and price_max_night is not None and price_max_night < price_min_night:
+            raise ValueError(f"Lưu trú '{aid}': price_max_per_night không được nhỏ hơn price_min_per_night.")
         explicit_total = _optional_money(item.get("total_cost"), f"total_cost ({aid})")
-        # NEVER multiply per-room nightly price by guest_count!
-        if explicit_total is not None:
-            total_cost: Decimal | None = explicit_total
-        elif price_per_room is not None and nights is not None:
-            total_cost = (price_per_room * room_count * nights).quantize(CENT, rounding=ROUND_HALF_UP)
+
+        raw_pricing_mode = item.get("pricing_mode")
+        if raw_pricing_mode is not None and raw_pricing_mode not in ("PER_ROOM_PER_NIGHT", "PER_WHOLE_UNIT_PER_NIGHT"):
+            raise ValueError(f"Lưu trú '{aid}': pricing_mode không hợp lệ: {raw_pricing_mode}.")
+        catalog_pm = getattr(catalog_place, "price_metadata", None) if catalog_place is not None else None
+        catalog_is_whole = isinstance(catalog_pm, Mapping) and (
+            catalog_pm.get("price_type") == "whole_unit_rate"
+            or catalog_pm.get("unit") in ("per_whole_unit_per_night", "per_unit_night")
+        )
+        catalog_is_room = isinstance(catalog_pm, Mapping) and (
+            catalog_pm.get("price_type") == "room_rate"
+            or catalog_pm.get("unit") in ("per_room_per_night", "per_room_night")
+        )
+        if raw_pricing_mode is not None:
+            pricing_mode = raw_pricing_mode
+        elif price_per_unit is not None or (catalog_is_whole and price_per_room is None):
+            pricing_mode = "PER_WHOLE_UNIT_PER_NIGHT"
         else:
-            total_cost = None
+            pricing_mode = "PER_ROOM_PER_NIGHT"
+
+        cost_warnings: list[str] = []
+        total_cost: Decimal | None = None
+        total_cost_min: Decimal | None = None
+        total_cost_max: Decimal | None = None
+        cost_status = "UNKNOWN"
+        lower_bound_operator: str | None = None
+        room_count: int | None = None
+        unit_count: int | None = None
+        room_count_source = "UNKNOWN"
+
+        if pricing_mode == "PER_WHOLE_UNIT_PER_NIGHT":
+            if raw_unit_count is not None:
+                unit_count = raw_unit_count
+                room_count_source = "USER_PROVIDED"
+            elif raw_room_count is not None:
+                unit_count = raw_room_count
+                room_count_source = "USER_PROVIDED"
+            else:
+                unit_count = 1
+                room_count_source = "DEFAULT_SINGLE_UNIT"
+            room_count = unit_count
+            if raw_room_capacity is not None and unit_count * raw_room_capacity < guest_count:
+                cost_warnings.append(
+                    f"Lưu trú '{name}': {unit_count} căn (sức chứa {raw_room_capacity} khách/căn = tối đa {unit_count * raw_room_capacity} khách) "
+                    f"không đủ cho {guest_count} khách."
+                )
+
+            if explicit_total is not None:
+                total_cost = explicit_total
+                total_cost_min = explicit_total
+                total_cost_max = explicit_total
+                cost_status = "CONFIRMED_MANUAL"
+            else:
+                unit_rate_exact = price_per_unit if price_per_unit is not None else price_per_room
+                if unit_rate_exact is not None and nights is not None:
+                    total_cost = (unit_rate_exact * Decimal(unit_count) * Decimal(nights)).quantize(CENT, rounding=ROUND_HALF_UP)
+                    total_cost_min = total_cost
+                    total_cost_max = total_cost
+                    cost_status = "EXACT"
+                elif price_min_night is not None and price_max_night is not None and nights is not None:
+                    factor = Decimal(unit_count) * Decimal(nights)
+                    total_cost_min = (price_min_night * factor).quantize(CENT, rounding=ROUND_HALF_UP)
+                    total_cost_max = (price_max_night * factor).quantize(CENT, rounding=ROUND_HALF_UP)
+                    if total_cost_min == total_cost_max:
+                        total_cost = total_cost_min
+                        cost_status = "EXACT"
+                    else:
+                        total_cost = None
+                        cost_status = "RANGE"
+                elif catalog_place is not None and catalog_is_whole:
+                    cat_est = estimate_place_cost(
+                        catalog_place,
+                        party_size=guest_count,
+                        nights=nights,
+                        unit_count=unit_count,
+                        unit_capacity=raw_room_capacity,
+                    )
+                    for w in cat_est.warnings:
+                        if w not in cost_warnings:
+                            cost_warnings.append(w)
+                    if cat_est.known_exact is not None:
+                        total_cost = cat_est.known_exact
+                        total_cost_min = cat_est.known_exact
+                        total_cost_max = cat_est.known_exact
+                        cost_status = "EXACT"
+                    elif cat_est.is_range and cat_est.min_total is not None and cat_est.max_total is not None:
+                        total_cost = None
+                        total_cost_min = cat_est.min_total
+                        total_cost_max = cat_est.max_total
+                        cost_status = "RANGE"
+                    elif cat_est.is_lower_bound and cat_est.min_total is not None:
+                        total_cost = None
+                        total_cost_min = cat_est.min_total
+                        total_cost_max = None
+                        cost_status = "LOWER_BOUND"
+                        lower_bound_operator = cat_est.operator if cat_est.operator in (">", ">=") else None
+                    elif cat_est.insufficient_data_reason:
+                        cost_status = "INSUFFICIENT_DATA"
+                elif (unit_rate_exact is not None or price_min_night is not None) and nights is None:
+                    cost_status = "INSUFFICIENT_DATA"
+                    cost_warnings.append(f"Lưu trú '{name}': thiếu số đêm lưu trú để tính tổng tiền thuê nguyên căn.")
+        else:
+            # PER_ROOM_PER_NIGHT (R01): distinguish user-provided room_count, capacity-derived room_count, and UNKNOWN!
+            if raw_room_count is not None:
+                room_count = raw_room_count
+                room_count_source = "USER_PROVIDED"
+                if raw_room_capacity is not None and room_count * raw_room_capacity < guest_count:
+                    cost_warnings.append(
+                        f"Lưu trú '{name}': {room_count} phòng (sức chứa {raw_room_capacity} khách/phòng = tối đa {room_count * raw_room_capacity} khách) "
+                        f"không đủ cho {guest_count} khách."
+                    )
+            elif raw_room_capacity is not None:
+                room_count = math.ceil(guest_count / raw_room_capacity)
+                room_count_source = "DERIVED_FROM_CAPACITY"
+            else:
+                room_count = None
+                room_count_source = "UNKNOWN"
+
+            # NEVER multiply per-room nightly price by guest_count, and NEVER silently default room_count=1!
+            if explicit_total is not None:
+                total_cost = explicit_total
+                total_cost_min = explicit_total
+                total_cost_max = explicit_total
+                cost_status = "CONFIRMED_MANUAL"
+            elif price_per_room is not None:
+                if room_count is not None and nights is not None:
+                    total_cost = (price_per_room * Decimal(room_count) * Decimal(nights)).quantize(CENT, rounding=ROUND_HALF_UP)
+                    total_cost_min = total_cost
+                    total_cost_max = total_cost
+                    cost_status = "EXACT"
+                else:
+                    cost_status = "INSUFFICIENT_DATA"
+                    missing = []
+                    if room_count is None:
+                        missing.append("số phòng hoặc sức chứa mỗi phòng")
+                    if nights is None:
+                        missing.append("số đêm lưu trú")
+                    cost_warnings.append(
+                        f"Lưu trú '{name}': chưa đủ dữ liệu để tính tổng tiền phòng cho {guest_count} khách (thiếu {', '.join(missing)})."
+                    )
+            elif price_min_night is not None and price_max_night is not None:
+                if room_count is not None and nights is not None:
+                    factor = Decimal(room_count) * Decimal(nights)
+                    total_cost_min = (price_min_night * factor).quantize(CENT, rounding=ROUND_HALF_UP)
+                    total_cost_max = (price_max_night * factor).quantize(CENT, rounding=ROUND_HALF_UP)
+                    if total_cost_min == total_cost_max:
+                        total_cost = total_cost_min
+                        cost_status = "EXACT"
+                    else:
+                        total_cost = None
+                        cost_status = "RANGE"
+                else:
+                    cost_status = "INSUFFICIENT_DATA"
+                    missing = []
+                    if room_count is None:
+                        missing.append("số phòng hoặc sức chứa mỗi phòng")
+                    if nights is None:
+                        missing.append("số đêm lưu trú")
+                    cost_warnings.append(
+                        f"Lưu trú '{name}': chưa đủ dữ liệu để tính khoảng tiền phòng cho {guest_count} khách (thiếu {', '.join(missing)})."
+                    )
+            elif catalog_place is not None and catalog_is_room:
+                # R05: Fall back to catalog per_room_per_night price_metadata via estimate_place_cost()
+                # without overriding user inputs, booking_status, price_verified, or availability_verified.
+                cat_est = estimate_place_cost(
+                    catalog_place,
+                    party_size=guest_count,
+                    nights=nights,
+                    room_count=room_count,
+                    room_capacity=raw_room_capacity,
+                )
+                for w in cat_est.warnings:
+                    if w not in cost_warnings and not (
+                        raw_room_count is not None
+                        and raw_room_capacity is not None
+                        and "sức chứa" in w.lower()
+                        and any("không đủ" in existing.lower() for existing in cost_warnings)
+                    ):
+                        cost_warnings.append(w)
+                if cat_est.known_exact is not None:
+                    total_cost = cat_est.known_exact
+                    total_cost_min = cat_est.known_exact
+                    total_cost_max = cat_est.known_exact
+                    cost_status = "EXACT"
+                elif cat_est.is_range and cat_est.min_total is not None and cat_est.max_total is not None:
+                    total_cost = None
+                    total_cost_min = cat_est.min_total
+                    total_cost_max = cat_est.max_total
+                    cost_status = "RANGE"
+                elif cat_est.is_lower_bound and cat_est.min_total is not None:
+                    total_cost = None
+                    total_cost_min = cat_est.min_total
+                    total_cost_max = None
+                    cost_status = "LOWER_BOUND"
+                    lower_bound_operator = cat_est.operator if cat_est.operator in (">", ">=") else None
+                elif cat_est.insufficient_data_reason:
+                    cost_status = "INSUFFICIENT_DATA"
 
         booking_status = item.get("booking_status", "UNKNOWN")
         if booking_status not in BOOKING_STATUSES:
@@ -450,10 +666,22 @@ def normalize_accommodations(
             "checkin_duration_mins": ci_dur,
             "checkout_duration_mins": co_dur,
             "room_count": room_count,
+            "room_capacity": raw_room_capacity,
+            "unit_count": unit_count,
+            "room_count_source": room_count_source,
+            "pricing_mode": pricing_mode,
             "guest_count": guest_count,
             "price_per_room_per_night": _money_str(price_per_room),
+            "price_per_unit_per_night": _money_str(price_per_unit),
+            "price_min_per_night": _money_str(price_min_night),
+            "price_max_per_night": _money_str(price_max_night),
             "nights": nights,
             "total_cost": _money_str(total_cost),
+            "total_cost_min": _money_str(total_cost_min),
+            "total_cost_max": _money_str(total_cost_max),
+            "cost_status": cost_status,
+            "lower_bound_operator": lower_bound_operator,
+            "cost_warnings": cost_warnings,
             "currency": _clean_str(item.get("currency"), 10) or "VND",
             "booking_status": booking_status,
             "booking_status_source": booking_status_source,
@@ -638,7 +866,22 @@ def format_transport_public(leg: Mapping[str, Any]) -> dict[str, Any]:
 def format_accommodation_public(stay: Mapping[str, Any]) -> dict[str, Any]:
     out = dict(stay)
     out["price_per_room_per_night"] = _money_float(_optional_money(stay.get("price_per_room_per_night"), "price_per_room_per_night"))
+    if "price_per_unit_per_night" in out:
+        out["price_per_unit_per_night"] = _money_float(_optional_money(stay.get("price_per_unit_per_night"), "price_per_unit_per_night"))
+    if "price_min_per_night" in out:
+        out["price_min_per_night"] = _money_float(_optional_money(stay.get("price_min_per_night"), "price_min_per_night"))
+    if "price_max_per_night" in out:
+        out["price_max_per_night"] = _money_float(_optional_money(stay.get("price_max_per_night"), "price_max_per_night"))
     out["total_cost"] = _money_float(_optional_money(stay.get("total_cost"), "total_cost"))
+    if "total_cost_min" in out:
+        out["total_cost_min"] = _money_float(_optional_money(stay.get("total_cost_min"), "total_cost_min"))
+    if "total_cost_max" in out:
+        out["total_cost_max"] = _money_float(_optional_money(stay.get("total_cost_max"), "total_cost_max"))
+    out.setdefault("room_count_source", "USER_PROVIDED" if out.get("room_count") is not None else "UNKNOWN")
+    out.setdefault("pricing_mode", "PER_ROOM_PER_NIGHT")
+    out.setdefault("cost_status", "EXACT" if out.get("total_cost") is not None else "UNKNOWN")
+    out.setdefault("lower_bound_operator", None)
+    out.setdefault("cost_warnings", [])
     return out
 
 
@@ -869,9 +1112,17 @@ def compute_trip_budget_summary(
         leg for leg in logistics.get("transportation", []) if leg.get("booking_status") != "CANCELLED"
     ]
 
-    # 1. Sightseeing ticket total (never double-count a homestay/lodging place that repeats across days).
+    # 1. Sightseeing / food / cafe itinerary totals (never double-count lodging managed in accommodations).
     known_ticket_total = Decimal(0)
+    uncertain_min_extra = Decimal(0)
+    uncertain_max_extra = Decimal(0)
+    has_lower_bound = False
+    has_strict_lower_bound = False
+    has_price_ranges = False
+    range_cost_items_count = 0
+    lower_bound_cost_items_count = 0
     unknown_cost_items_count = 0
+    accommodation_warnings: list[str] = []
     seen_lodging_itinerary_places: set[str] = set()
     category_est: dict[str, Decimal] = {k: Decimal(0) for k in ("accommodation", "transport", "food", "tickets", "activities", "contingency")}
 
@@ -887,19 +1138,46 @@ def compute_trip_budget_summary(
                 continue
             seen_lodging_itinerary_places.add(pid)
 
-        if place is not None and getattr(place, "ticket_price", None) is not None:
-            est_val = getattr(row, "estimated_cost", None)
-            item_cost = money(est_val) if est_val is not None else (money(place.ticket_price) * party).quantize(CENT, rounding=ROUND_HALF_UP)
-            known_ticket_total += item_cost
-            cat_label = str(getattr(place, "category", None) or "").casefold()
-            if any(s in cat_label for s in ("cà phê", "cafe", "coffee", "shopping", "mua sắm")):
-                category_est["activities"] += item_cost
-            elif any(s in cat_label for s in ("food", "ẩm thực", "nhà hàng")):
-                category_est["food"] += item_cost
-            elif _is_lodging_place(place):
-                category_est["accommodation"] += item_cost
+        est_val = getattr(row, "estimated_cost", None)
+        if place is not None:
+            exact_dec, cost_est = estimate_itinerary_stop_cost(
+                place,
+                party_size=party,
+                stored_cost=est_val,
+            )
+            if exact_dec is not None:
+                known_ticket_total += exact_dec
+                cat_label = str(getattr(place, "category", None) or "").casefold()
+                if any(s in cat_label for s in ("cà phê", "cafe", "café", "coffee", "shopping", "mua sắm")):
+                    category_est["activities"] += exact_dec
+                elif any(s in cat_label for s in ("food", "ẩm thực", "nhà hàng", "quán ăn", "quán nướng", "lẩu", "quán chay")):
+                    category_est["food"] += exact_dec
+                elif _is_lodging_place(place):
+                    category_est["accommodation"] += exact_dec
+                else:
+                    category_est["tickets"] += exact_dec
+            elif cost_est.is_unknown:
+                # Truly unknown, unknown_unit, per_glass/per_item without quantity, or lodging without room/nights.
+                unknown_cost_items_count += 1
+            elif cost_est.is_lower_bound and cost_est.min_total is not None:
+                # Lower-bound has a known minimum but unbounded maximum; NOT counted as completely unknown.
+                has_lower_bound = True
+                if cost_est.operator == ">":
+                    has_strict_lower_bound = True
+                lower_bound_cost_items_count += 1
+                uncertain_min_extra += cost_est.min_total
+            elif cost_est.is_range and cost_est.min_total is not None and cost_est.max_total is not None:
+                # Bounded price range has both min and max; NOT counted as unknown!
+                has_price_ranges = True
+                range_cost_items_count += 1
+                uncertain_min_extra += cost_est.min_total
+                uncertain_max_extra += cost_est.max_total
             else:
-                category_est["tickets"] += item_cost
+                unknown_cost_items_count += 1
+        elif est_val is not None:
+            item_cost = money(est_val)
+            known_ticket_total += item_cost
+            category_est["tickets"] += item_cost
         else:
             unknown_cost_items_count += 1
 
@@ -919,15 +1197,31 @@ def compute_trip_budget_summary(
     known_transport_total = (known_outbound_transport + known_return_transport).quantize(CENT, rounding=ROUND_HALF_UP)
     category_est["transport"] += known_transport_total
 
-    # 3. Accommodation costs (per room * nights, counted once each).
+    # 3. Accommodation costs (per room * nights or whole unit * nights, counted once each).
     known_accommodation_total = Decimal(0)
     for stay in managed_accommodations:
+        for w in stay.get("cost_warnings") or ():
+            if isinstance(w, str) and w.strip():
+                accommodation_warnings.append(w.strip())
         cost = _optional_money(stay.get("total_cost"), "total_cost")
-        if cost is None:
+        cost_min = _optional_money(stay.get("total_cost_min"), "total_cost_min")
+        cost_max = _optional_money(stay.get("total_cost_max"), "total_cost_max")
+        if cost is not None:
+            known_accommodation_total += cost
+        elif cost_min is not None and cost_max is not None and cost_max > cost_min:
+            has_price_ranges = True
+            range_cost_items_count += 1
+            uncertain_min_extra += cost_min
+            uncertain_max_extra += cost_max
+        elif cost_min is not None and cost_max is None and stay.get("cost_status") == "LOWER_BOUND":
+            has_lower_bound = True
+            if stay.get("lower_bound_operator") == ">":
+                has_strict_lower_bound = True
+            lower_bound_cost_items_count += 1
+            uncertain_min_extra += cost_min
+        else:
             if stay.get("booking_status") != "NOT_REQUIRED":
                 unknown_cost_items_count += 1
-        else:
-            known_accommodation_total += cost
     known_accommodation_total = known_accommodation_total.quantize(CENT, rounding=ROUND_HALF_UP)
     category_est["accommodation"] += known_accommodation_total
 
@@ -942,18 +1236,46 @@ def compute_trip_budget_summary(
     has_logistics = bool(managed_transports or managed_accommodations)
     if not has_logistics:
         estimate_scope = "known_ticket_costs_only"
-    elif has_unknown_costs:
+    elif has_unknown_costs or has_lower_bound:
         estimate_scope = "known_trip_costs_partial"
     else:
         estimate_scope = "known_trip_costs_complete"
 
-    budget_warnings: list[str] = []
+    budget_status_message, within_budget_certain = build_budget_status_message(
+        total_budget=total_dec,
+        known_total=known_estimated_total,
+        unknown_count=unknown_cost_items_count,
+        uncertain_min_extra=uncertain_min_extra,
+        uncertain_max_extra=None if (has_lower_bound or has_unknown_costs) else uncertain_max_extra,
+        has_lower_bound=has_lower_bound,
+        has_strict_lower_bound=has_strict_lower_bound,
+    )
+    estimated_min_total = (known_estimated_total + uncertain_min_extra).quantize(CENT, rounding=ROUND_HALF_UP)
+    estimated_max_total: Decimal | None = (
+        None
+        if (has_lower_bound or has_unknown_costs)
+        else (known_estimated_total + uncertain_max_extra).quantize(CENT, rounding=ROUND_HALF_UP)
+    )
+
+    strict_over = total_dec > 0 and (
+        estimated_min_total > total_dec or (has_strict_lower_bound and estimated_min_total >= total_dec)
+    )
+    budget_warnings: list[str] = list(accommodation_warnings)
     if has_unknown_costs:
         budget_warnings.append(
             f"Dự toán chưa đầy đủ: còn {unknown_cost_items_count} mục chưa rõ chi phí (chưa tính vào tổng dự toán)."
         )
-    if known_estimated_total > total_dec and total_dec > 0:
-        budget_warnings.append("Tổng chi phí dự toán đã biết vượt quá ngân sách chuyến đi.")
+    if strict_over or (
+        total_dec > 0
+        and estimated_max_total is not None
+        and estimated_min_total <= total_dec < estimated_max_total
+    ):
+        budget_warnings.append(budget_status_message)
+    elif has_lower_bound:
+        budget_warnings.append(budget_status_message)
+    if strict_over:
+        budget_warnings.append("Tổng chi phí dự toán tối thiểu vượt quá ngân sách chuyến đi.")
+    budget_warnings = list(dict.fromkeys(budget_warnings))
 
     actual_dec = money(actual_expenses_total or 0)
     labels = {
@@ -978,12 +1300,20 @@ def compute_trip_budget_summary(
         "known_accommodation_total": float(known_accommodation_total),
         "known_other_total": float(known_other_total),
         "known_estimated_total": float(known_estimated_total),
+        "estimated_min_total": float(estimated_min_total),
+        "estimated_max_total": float(estimated_max_total) if estimated_max_total is not None else None,
         "actual_expenses_total": float(actual_dec),
         "remaining_budget": float(remaining_budget),
         "per_person_estimated": float(per_person_estimated),
         "estimate_scope": estimate_scope,
         "has_unknown_costs": has_unknown_costs,
         "unknown_cost_items_count": unknown_cost_items_count,
+        "range_cost_items_count": range_cost_items_count,
+        "lower_bound_cost_items_count": lower_bound_cost_items_count,
+        "has_lower_bound_costs": has_lower_bound,
+        "has_price_range_costs": has_price_ranges,
+        "within_budget_certain": within_budget_certain,
+        "budget_status_message": budget_status_message,
         "budget_warnings": budget_warnings,
         "categories": [
             {

@@ -240,13 +240,21 @@ def shortlist_plan_places(
     windows: dict[int, list[tuple[int, int]]] | None,
 ) -> list[dict[str, Any]]:
     """Keep a bounded, diverse catalog while retaining feasible mandatory places."""
-    from ..planning.feasibility_checker import _coordinates, _minutes, _price
+    from ..planning.feasibility_checker import _coordinates, _price
+    from ..planning.opening_hours_service import (
+        available_intervals_for_day,
+        coerce_visit_date,
+        summarize_day_opening_hours,
+        trip_day_date,
+    )
+    from ..planning.place_cost_service import estimate_place_cost
     from ..tool_usage.maps_service import haversine_km
 
     transit = {"flight", "bus", "train", "intercity_transport", "chuyến bay", "xe khách", "tàu hỏa"}
     raw = context.get("places", ())
     if not isinstance(raw, (list, tuple)):
         raise ValueError("places must contain catalog objects")
+    start_date = coerce_visit_date(context.get("start_date"))
     desired = tags(context.get("preferred_categories"))
     anchor = _coordinates(context.get("location_anchor"))
     if anchor is None:
@@ -276,35 +284,69 @@ def shortlist_plan_places(
         duration = place.get("avg_duration_mins")
         if type(duration) is not int or not 1 <= duration < 1440:
             duration = None
+
         open_time, close_time = place.get("open_time"), place.get("close_time")
-        opening = None
-        try:
-            a, b = _minutes(open_time), _minutes(close_time)
-            if a != b:
-                opening = [(a, b)] if a < b else [(0, b), (a, 1440)]
-        except ValueError:
-            pass
+        day_open_summary: dict[str, str] = {}
         available_days = None
         if windows is not None:
-            available_days = [
-                day for day, periods in windows.items() if any(
+            available_days = []
+            for day, periods in windows.items():
+                visit_d = trip_day_date(start_date, day)
+                day_ivs = available_intervals_for_day(place, visit_d)
+                # Empty list means definitely CLOSED on this trip day; None means UNKNOWN (do not drop).
+                if day_ivs is not None and len(day_ivs) == 0:
+                    continue
+                eff_ivs = day_ivs if day_ivs is not None else [(0, 1440)]
+                if any(
                     min(b, ends) - max(a, starts) >= (duration or 1)
-                    for a, b in periods for starts, ends in opening or [(0, 1440)]
-                )
-            ]
+                    for a, b in periods
+                    for starts, ends in eff_ivs
+                ):
+                    available_days.append(day)
+                    if visit_d is not None:
+                        day_open_summary[str(day)] = summarize_day_opening_hours(place, visit_d)["display"]
             if not available_days:
                 continue
+        elif start_date is not None:
+            # Even without explicit activity windows, exclude days where place is explicitly CLOSED.
+            open_any = False
+            for day in range(1, days + 1):
+                visit_d = trip_day_date(start_date, day)
+                day_ivs = available_intervals_for_day(place, visit_d)
+                if day_ivs is None or len(day_ivs) > 0:
+                    open_any = True
+                if visit_d is not None:
+                    day_open_summary[str(day)] = summarize_day_opening_hours(place, visit_d)["display"]
+            if not open_any and pid not in required:
+                continue
+
         price = _price(place.get("ticket_price"))
-        candidate = {
+        cost_est = estimate_place_cost(place, party_size=1)
+        has_hours_info = bool(
+            (open_time and close_time)
+            or (isinstance(place.get("opening_schedule"), Mapping) and place["opening_schedule"].get("status") not in (None, "unknown", "unparsed", "checkin_checkout_only", "temporary_status_only"))
+        )
+        candidate: dict[str, Any] = {
             "id": pid, "name": str(place.get("name") or pid)[:160], "category": category,
             "latitude": coordinates[0] if coordinates else None,
             "longitude": coordinates[1] if coordinates else None,
-            "open_time": open_time if opening else None, "close_time": close_time if opening else None,
+            "open_time": open_time if (open_time and close_time) else None,
+            "close_time": close_time if (open_time and close_time) else None,
             "ticket_price": price, "avg_duration_mins": duration,
             "is_indoor": place.get("is_indoor") if isinstance(place.get("is_indoor"), bool) else None,
             "tags": sorted(tags(place.get("tags")))[:8],
             "rating_score": _price(place.get("rating_score")),
         }
+        weather_suit = place.get("weather_suitability")
+        if isinstance(weather_suit, str) and weather_suit.strip():
+            candidate["weather_suitability"] = weather_suit.strip()
+        if day_open_summary:
+            candidate["opening_hours_by_day"] = day_open_summary
+        if not cost_est.is_unknown:
+            candidate["pricing_model"] = cost_est.pricing_model
+            candidate["price_unit"] = cost_est.unit
+        if has_hours_info and not candidate["open_time"]:
+            candidate["has_weekly_schedule"] = True
         if repeatable:
             candidate["repeatable_across_days"] = True
         if available_days is not None:
@@ -316,7 +358,9 @@ def shortlist_plan_places(
         labels = {normalized(label) for label in str(place["category"] or "").split(",")}
         coords = _coordinates(place)
         distance = haversine_km(anchor, coords) if anchor and coords else None
-        missing = sum(place[key] is None for key in ("open_time", "ticket_price", "latitude"))
+        has_hours = bool(place.get("open_time") or place.get("has_weekly_schedule"))
+        has_price = place.get("ticket_price") is not None or place.get("pricing_model") is not None
+        missing = int(not has_hours) + int(not has_price) + int(place["latitude"] is None)
         return (item.place_id not in required, bool(desired and not labels & desired),
                 item.disliked_tag_matches, -item.rank_score, missing,
                 distance if distance is not None else float("inf"),

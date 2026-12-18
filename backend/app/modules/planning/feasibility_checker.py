@@ -8,10 +8,24 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import HTTPException
+from app.modules.planning.budget_planner import CENT
+from app.modules.planning.opening_hours_service import (
+    evaluate_opening_hours,
+    find_open_slot_for_day,
+    format_hhmm,
+    trip_day_date,
+)
+from app.modules.planning.place_cost_service import (
+    build_budget_status_message,
+    estimate_place_cost,
+    format_vnd,
+    to_decimal_money,
+)
 from app.modules.recommendation.reranker import can_repeat_across_days
 from app.modules.tool_usage.maps_service import get_route, estimate_route
 
@@ -135,24 +149,26 @@ def _read(item: Any, key: str, default: Any = None) -> Any:
     return item.get(key,default) if isinstance(item,dict) else getattr(item,key,default)
 
 
-def _coordinates(place: Any) -> tuple[float,float] | None:
-    try:
-        lat,lng=float(_read(place,"latitude")),float(_read(place,"longitude"))
-        if math.isfinite(lat) and math.isfinite(lng) and -90<=lat<=90 and -180<=lng<=180:
-            return lat,lng
-    except (ValueError,TypeError): pass
-    return None
-
-
-def opening_hours_fit(place: Any, start: int, end: int) -> bool | None:
-    """Return None for unstructured or missing hours, never invent a closing time."""
-    try:
-        opening,closing=_minutes(_read(place,"open_time")),_minutes(_read(place,"close_time"))
-    except ValueError:
+def _coordinates(place: Any) -> tuple[float, float] | None:
+    raw_lat = _read(place, "latitude")
+    raw_lng = _read(place, "longitude")
+    if raw_lat is None or raw_lng is None or isinstance(raw_lat, bool) or isinstance(raw_lng, bool):
         return None
-    if opening==closing: return None
-    if opening<closing: return opening<=start<end<=closing
-    return (opening<=start<end<1440) or (0<=start<end<=closing)
+    try:
+        lat, lng = float(raw_lat), float(raw_lng)
+        if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180):
+            return None
+        # Never treat Null Island (0, 0) as valid real-world trip coordinates.
+        if lat == 0.0 and lng == 0.0:
+            return None
+        return lat, lng
+    except (ValueError, TypeError):
+        return None
+
+
+def opening_hours_fit(place: Any, start: int, end: int, visit_date: date | None = None) -> bool | None:
+    """Return True if open for full [start, end], False if closed/out-of-hours, None if unknown."""
+    return evaluate_opening_hours(place, start, end, visit_date=visit_date).fits
 
 
 async def check_plan_feasibility(
@@ -190,6 +206,13 @@ async def check_plan_feasibility(
         issue("Lịch trình thiếu địa điểm bắt buộc.")
     if used.intersection(constraints.get("excluded_place_ids", [])):
         issue("Lịch trình có địa điểm đã bị loại.")
+    known_cost_dec = Decimal("0.00")
+    uncertain_min_dec = Decimal("0.00")
+    uncertain_max_dec = Decimal("0.00")
+    has_lower_bound = False
+    has_strict_lower_bound = False
+    unknown_cost_count = 0
+    seen_lodging_cost_ids: set[str] = set()
     for n, stops in enumerate(days, 1):
         day = start_date + timedelta(days=n - 1)
         prefix = f"Ngày {day:%d/%m/%Y}"
@@ -212,13 +235,53 @@ async def check_plan_feasibility(
                           previous_visit, slot)
                 first_today.setdefault((n, pid), slot)
                 first_visit.setdefault(pid, slot)
-            ticket = _price(_read(place, "ticket_price"))
-            if ticket is None:
+
+            cost_est = estimate_place_cost(place, party_size=party_size) if place is not None else None
+            cost_verified = False
+            if place is None or cost_est is None:
                 report._cost_complete = False
+                unknown_cost_count += 1
                 report.warnings.append(f"{prefix}: chưa xác minh giá vé tại {name}.")
-            else:
-                report._stop_prices[slot] = ticket
-                report.estimated_cost += ticket * party_size
+            elif cost_est.is_lodging_rate:
+                # Lodging room/unit rates belong to accommodation logistics; never multiply by party_size.
+                report._cost_complete = False
+                if not pid or pid not in seen_lodging_cost_ids:
+                    if pid:
+                        seen_lodging_cost_ids.add(str(pid))
+                    unknown_cost_count += 1
+                    report.warnings.append(
+                        f"{prefix}: {name} tính giá theo phòng/nguyên căn mỗi đêm; cần cấu hình ở mục lưu trú để tránh tính sai theo đầu người."
+                    )
+            elif cost_est.is_unknown:
+                report._cost_complete = False
+                unknown_cost_count += 1
+                if cost_est.pricing_model in ("per_glass", "per_item", "unknown_unit"):
+                    report.warnings.append(f"{prefix}: {name} ({cost_est.summary_vi}).")
+                else:
+                    report.warnings.append(f"{prefix}: chưa xác minh giá tại {name}.")
+            elif cost_est.is_lower_bound:
+                report._cost_complete = False
+                has_lower_bound = True
+                if cost_est.operator == ">":
+                    has_strict_lower_bound = True
+                if cost_est.min_total is not None:
+                    uncertain_min_dec += cost_est.min_total
+                report.warnings.append(f"{prefix}: chi phí tại {name} là giá cận dưới ({cost_est.summary_vi}).")
+            elif cost_est.is_range:
+                report._cost_complete = False
+                if cost_est.min_total is not None:
+                    uncertain_min_dec += cost_est.min_total
+                if cost_est.max_total is not None:
+                    uncertain_max_dec += cost_est.max_total
+                report.warnings.append(f"{prefix}: chi phí tại {name} ước tính theo khoảng ({cost_est.summary_vi}).")
+            elif cost_est.known_exact is not None:
+                cost_verified = True
+                if cost_est.unit_price_min is not None:
+                    report._stop_prices[slot] = float(cost_est.unit_price_min)
+                known_cost_dec += cost_est.known_exact
+                if cost_est.pricing_model == "estimated_per_person":
+                    report.warnings.append(f"{prefix}: chi phí tại {name} là mức ước tính theo đầu người ({cost_est.summary_vi}).")
+
             if place is None:
                 issue(f"{prefix}: không tìm thấy điểm {name} trong catalog.", slot)
             else:
@@ -230,21 +293,34 @@ async def check_plan_feasibility(
                     bounds = windows.get(n, ()) if windows is not None else (daily,)
                     if not any(a <= start < end <= b for a, b in bounds):
                         issue(f"{prefix}: {name} nằm ngoài khung giờ hoạt động.", slot)
-                    hours = opening_hours_fit(place, start, end)
+                    hours_eval = evaluate_opening_hours(place, start, end, visit_date=day)
+                    hours = hours_eval.fits
                     if hours is False:
-                        issue(f"{prefix}: {name} nằm ngoài giờ mở cửa.", slot)
+                        detail = f" ({hours_eval.reason})" if hours_eval.reason else ""
+                        issue(f"{prefix}: {name} nằm ngoài giờ mở cửa{detail}", slot)
+                        alt_slot = find_open_slot_for_day(place, end - start, bounds, visit_date=day)
+                        if alt_slot is not None:
+                            report.warnings.append(
+                                f"{prefix}: gợi ý khung giờ khác cho {name}: {format_hhmm(alt_slot[0])}–{format_hhmm(alt_slot[1])}."
+                            )
                     elif hours is None:
-                        report.warnings.append(f"{prefix}: chưa xác minh giờ mở cửa tại {name}.")
+                        report.warnings.append(
+                            f"{prefix}: chưa xác minh giờ mở cửa tại {name}"
+                            + (f" ({hours_eval.reason})" if hours_eval.reason else ".")
+                        )
                     status = _read(place, "verification_status")
                     if status is not None and status != "verified":
                         issue(f"{prefix}: địa điểm {name} chưa được xác minh.", slot)
-                    indoor = _read(place, "is_indoor") is True
+                    raw_indoor = _read(place, "is_indoor")
+                    indoor = raw_indoor is True
+                    outdoor = raw_indoor is False
+                    weather_unknown = raw_indoor is None
                     if constraints.get("must_be_indoor") and not indoor:
                         issue(f"{prefix}: {name} không đáp ứng yêu cầu trong nhà.", slot)
                     accessibility = bool(constraints.get("accessibility_notes"))
                     if accessibility:
                         report.warnings.append(f"{prefix}: cần kiểm tra khả năng tiếp cận tại {name}.")
-                    if not indoor:
+                    if outdoor:
                         if probability is None:
                             report.warnings.append(f"{prefix}: chưa có dự báo mưa để kiểm tra hoạt động ngoài trời.")
                         elif probability >= 70:
@@ -253,9 +329,21 @@ async def check_plan_feasibility(
                                 report.warnings.append(msg)
                             else:
                                 issue(msg, slot)
+                    elif weather_unknown:
+                        if probability is None:
+                            report.warnings.append(
+                                f"{prefix}: chưa rõ không gian trong nhà/ngoài trời và chưa có dự báo mưa tại {name}."
+                            )
+                        elif probability >= 70:
+                            msg = f"{prefix}: khả năng mưa cao ({probability}%) và {name} chưa xác định không gian trong nhà hay ngoài trời."
+                            if constraints.get("weather_conflicts_are_warnings"):
+                                report.warnings.append(msg)
+                            else:
+                                issue(msg, slot)
+                    weather_verified = indoor or (outdoor and probability is not None and probability < 70)
                     report._stop_verified[slot] = (
-                        hours is True and ticket is not None and not accessibility
-                        and status == "verified" and (indoor or (probability is not None and probability < 70))
+                        hours is True and cost_verified and not accessibility
+                        and status == "verified" and weather_verified
                     )
 
             if not index:
@@ -303,11 +391,37 @@ async def check_plan_feasibility(
                     report.warnings.append(msg)
             if route_verified and route.get("traffic_status") == "HEAVY":
                 report.warnings.append(f"{label}: tuyến đường đang có độ trễ do ùn tắc.")
-    if report.estimated_cost > total_budget:
-        issue("Tổng giá vé đã biết vượt ngân sách chuyến đi.")
+    report.estimated_cost = float(known_cost_dec.quantize(CENT, rounding=ROUND_HALF_UP))
+    total_budget_dec = to_decimal_money(total_budget) or Decimal("0.00")
+    min_floor_dec = (known_cost_dec + uncertain_min_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+    strict_over = total_budget_dec > 0 and (
+        min_floor_dec > total_budget_dec or (has_strict_lower_bound and min_floor_dec >= total_budget_dec)
+    )
+    if strict_over or (total_budget_dec == 0 and min_floor_dec > 0):
+        status_msg, _ = build_budget_status_message(
+            total_budget=total_budget_dec,
+            known_total=known_cost_dec,
+            unknown_count=unknown_cost_count,
+            uncertain_min_extra=uncertain_min_dec,
+            uncertain_max_extra=None if (has_lower_bound or unknown_cost_count > 0) else uncertain_max_dec,
+            has_lower_bound=has_lower_bound,
+            has_strict_lower_bound=has_strict_lower_bound,
+        )
+        issue(status_msg if total_budget_dec > 0 else f"Tổng chi phí dự kiến tối thiểu ({format_vnd(min_floor_dec)}) vượt ngân sách chuyến đi (0đ).")
+    elif unknown_cost_count > 0 or has_lower_bound or uncertain_max_dec > uncertain_min_dec:
+        status_msg, _ = build_budget_status_message(
+            total_budget=total_budget_dec,
+            known_total=known_cost_dec,
+            unknown_count=unknown_cost_count,
+            uncertain_min_extra=uncertain_min_dec,
+            uncertain_max_extra=None if (has_lower_bound or unknown_cost_count > 0) else uncertain_max_dec,
+            has_lower_bound=has_lower_bound,
+            has_strict_lower_bound=has_strict_lower_bound,
+        )
+        report.warnings.append(status_msg)
     if skipped_routes:
         report.warnings.append("Chỉ kiểm tra các chặng liền kề điểm thay thế; các chặng khác chưa xác minh lại.")
-    report.warnings.append("Ước tính chỉ gồm giá vé đã biết, chưa gồm ăn uống, đi lại và lưu trú.")
+    report.warnings.append("Ước tính chỉ gồm chi phí điểm tham quan đã biết, chưa gồm phương tiện và lưu trú.")
     report.feasible = not report.issues
     report.verified = (
         bool(report._stop_verified) and all(report._stop_verified.values())
@@ -315,7 +429,6 @@ async def check_plan_feasibility(
     )
     report.issues = list(dict.fromkeys(report.issues))
     report.warnings = list(dict.fromkeys(report.warnings))
-    report.estimated_cost = round(report.estimated_cost, 2)
     report.route_distance_km = round(report.route_distance_km, 2)
     return report
 
@@ -323,7 +436,8 @@ async def check_plan_feasibility(
 def propose_delayed_schedule(rows: list[Any], item_id: str, actual_minutes: int,
         places_by_id: dict[str,Any], protected_ids: set[str] | None=None,
         daily_end: str="24:00", *, daily_start: str = "00:00",
-        windows_by_day: dict[int, list[tuple[int, int]]] | None = None) -> tuple[list[dict[str,Any]], list[str]]:
+        windows_by_day: dict[int, list[tuple[int, int]]] | None = None,
+        start_date: date | None = None) -> tuple[list[dict[str,Any]], list[str]]:
     """Shift only the current and following pending stops on the same day.
 
     The proposal preserves visit duration and existing travel gaps. Return no updates
@@ -336,6 +450,7 @@ def propose_delayed_schedule(rows: list[Any], item_id: str, actual_minutes: int,
     delta=max(0,actual_minutes-_minutes(_read(target,"start_time")))
     if not delta: return [],[]
     day=_read(target,"day_number"); order=_read(target,"order_index")
+    visit_day = trip_day_date(start_date, day)
     daily_bounds = (_minutes(daily_start), _boundary(daily_end))
     if daily_bounds[0] >= daily_bounds[1]:
         raise ValueError("Invalid daily activity bounds")
@@ -351,7 +466,7 @@ def propose_delayed_schedule(rows: list[Any], item_id: str, actual_minutes: int,
         if end >= 1440 or not any(low <= old_start < old_end <= high and low <= start < end <= high
                                   for low, high in bounds):
             return [], ["Không thể dời lịch: hoạt động vượt khung rảnh hoặc giờ kết thúc của ngày."]
-        fit=opening_hours_fit(places_by_id.get(_read(row,"place_id")),start,end)
+        fit=opening_hours_fit(places_by_id.get(_read(row,"place_id")),start,end,visit_date=visit_day)
         if fit is False: return [],["Không dời lịch vì vượt giờ mở cửa của một điểm đến."]
         if fit is None: warnings.append("Một điểm đến chưa có giờ mở cửa xác minh.")
         updates.append({"item_id":row_id,"start_time":_clock(start),"end_time":_clock(end)})

@@ -346,9 +346,15 @@ class AccommodationInput(RequestModel):
     luggage_drop_at: datetime | None = None
     checkin_duration_mins: int = Field(default=45, ge=10, le=180, strict=True)
     checkout_duration_mins: int = Field(default=45, ge=10, le=180, strict=True)
-    room_count: int = Field(default=1, ge=1, le=50, strict=True)
+    room_count: int | None = Field(default=None, ge=1, le=50, strict=True)
+    room_capacity: int | None = Field(default=None, ge=1, le=50, strict=True)
+    unit_count: int | None = Field(default=None, ge=1, le=20, strict=True)
+    pricing_mode: Literal["PER_ROOM_PER_NIGHT", "PER_WHOLE_UNIT_PER_NIGHT"] | None = None
     guest_count: int | None = Field(default=None, ge=1, le=100, strict=True)
     price_per_room_per_night: Share | None = None
+    price_per_unit_per_night: Share | None = None
+    price_min_per_night: Share | None = None
+    price_max_per_night: Share | None = None
     nights: int | None = Field(default=None, ge=1, le=MAX_TRIP_DAYS, strict=True)
     total_cost: Share | None = None
     currency: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)] = "VND"
@@ -568,6 +574,7 @@ class ResolveConflictRequest(RequestModel):
     notification_id: int = Field(gt=0)
     item_id: Id | None = None
     accept_alternative: bool = True
+    expected_revision: int | None = Field(default=None, ge=1)
 
 
 class CustomShare(RequestModel):

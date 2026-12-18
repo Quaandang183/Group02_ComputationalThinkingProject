@@ -3,6 +3,7 @@ import asyncio
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from datetime import date
 from math import isfinite
 from typing import Any, Literal
 
@@ -10,7 +11,8 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.modules.recommendation.reranker import field, normalized, rank_places
-from app.modules.planning.feasibility_checker import replacement_scope
+from app.modules.planning.feasibility_checker import _coordinates, _minutes, replacement_scope
+from app.modules.planning.opening_hours_service import evaluate_opening_hours
 from app.modules.planning.prompts import NoticeTrigger, PlanDraft, format_replan_notice
 from app.modules.tool_usage.maps_service import haversine_km
 
@@ -131,12 +133,13 @@ class AsyncReplanResult:
 async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: int, affected_place: Any,
         candidates: Iterable[Any], check_feasible: Callable[[PlanDraft], Awaitable[Any]],
         trigger: str="feedback", radius_km: float | None=None, max_attempts: int=8,
-        verification_timeout_seconds: float=8.0) -> AsyncReplanResult:
+        verification_timeout_seconds: float=8.0, visit_date: date | None=None) -> AsyncReplanResult:
     """Async Backend adapter: choose unused catalog ID, check each candidate without mutation.
 
-    For weather, only indoor alternatives are accepted. Distance is an initial
-    straight-line filter, not evidence of a drivable route. The async callback
-    checks feasibility and reports whether the necessary evidence is complete.
+    For weather, only indoor alternatives (is_indoor is True, never None/False) are accepted.
+    Missing/invalid GPS candidates are rejected when distance or incident routing is required.
+    Candidates known to be closed for the target slot on ``visit_date`` are pre-filtered out
+    before consuming verification attempts.
     """
     if not 1<=day_number<=len(plan.days): raise ValueError("Unknown day")
     day=plan.days[day_number-1]; affected_id=field(affected_place,"id")
@@ -146,15 +149,32 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
         return AsyncReplanResult(None, None, None)
     if not isfinite(verification_timeout_seconds) or verification_timeout_seconds <= 0:
         raise ValueError("Verification timeout must be positive and finite")
+    target_stop = day.stops[stop_index]
+    try:
+        slot_start, slot_end = _minutes(target_stop.start_time), _minutes(target_stop.end_time)
+    except ValueError:
+        slot_start, slot_end = None, None
+    affected_coords = _coordinates(affected_place)
     used={stop.place_id for d in plan.days for stop in d.stops}; ranked=[]
     for place in candidates:
         pid=field(place,"id")
         if not pid or pid in used or field(place,"verification_status")!="verified": continue
         if trigger=="rain" and field(place,"is_indoor") is not True: continue
+        if slot_start is not None and slot_end is not None:
+            hours_eval = evaluate_opening_hours(place, slot_start, slot_end, visit_date=visit_date)
+            if hours_eval.fits is False:
+                continue
+        cand_coords = _coordinates(place)
+        if trigger in ("rain", "traffic", "closure") and cand_coords is None:
+            continue
         dist=float("inf")
-        try: dist=haversine_km((float(field(affected_place,"latitude")),float(field(affected_place,"longitude"))), (float(field(place,"latitude")),float(field(place,"longitude"))))
-        except (TypeError,ValueError): pass
-        if radius_km is not None and dist>radius_km: continue
+        if affected_coords is not None and cand_coords is not None:
+            try:
+                dist = haversine_km(affected_coords, cand_coords)
+            except (TypeError, ValueError):
+                dist = float("inf")
+        if radius_km is not None and dist > radius_km:
+            continue
         score=float(field(place,"rating_score",0) or 0)
         ranked.append((dist,-score,str(pid),place))
     empty_days = {d.day_number for d in plan.days if not d.stops}

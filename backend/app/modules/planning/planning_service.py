@@ -15,6 +15,7 @@ from app.modules.planning.feasibility_checker import (
     _minutes, activity_windows, opening_hours_fit, window_contains,
 )
 from app.modules.planning.json_schemas import MAX_TRIP_DAYS
+from app.modules.planning.opening_hours_service import coerce_visit_date, trip_day_date
 from app.modules.planning.prompts import (
     PlanningResponse,
     build_planning_messages,
@@ -142,6 +143,12 @@ async def generate_plan(
     except (TypeError, ValueError) as exc:
         raise HTTPException(422, "Dữ liệu điểm đến hoặc khung giờ hoạt động không hợp lệ.") from exc
     catalog = {place["id"]: place for place in places}
+    raw_places_by_id = {
+        p["id"]: p
+        for p in context.get("places", ())
+        if isinstance(p, dict) and isinstance(p.get("id"), str)
+    }
+    start_date = coerce_visit_date(context.get("start_date"))
     if not catalog or required - catalog.keys() or (
         windows is not None and (
             any(not any(day in place["available_days"] for place in places) for day in windows)
@@ -201,7 +208,9 @@ async def generate_plan(
                     ):
                         raise ValueError("The stop does not fit a Backend activity window")
                     start, end = _minutes(stop.start_time), _minutes(stop.end_time)
-                    if opening_hours_fit(place, start, end) is False:
+                    visit_date = trip_day_date(start_date, day.day_number)
+                    full_place = raw_places_by_id.get(stop.place_id, place)
+                    if opening_hours_fit(full_place, start, end, visit_date=visit_date) is False:
                         raise ValueError("The stop is outside known opening hours")
                     used_today.add(stop.place_id)
                     seen.add(stop.place_id)

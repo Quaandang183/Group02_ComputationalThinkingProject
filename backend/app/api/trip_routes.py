@@ -38,9 +38,19 @@ from app.modules.planning.budget_planner import (
 )
 from app.modules.planning.feasibility_checker import (
     FeasibilityReport,
+    _coordinates,
     _minutes,
     check_plan_feasibility,
     propose_delayed_schedule,
+)
+from app.modules.planning.opening_hours_service import (
+    evaluate_opening_hours,
+    summarize_day_opening_hours,
+    trip_day_date,
+)
+from app.modules.planning.place_cost_service import (
+    estimate_itinerary_stop_cost,
+    estimate_place_cost,
 )
 from app.modules.planning.json_schemas import (
     BookingStatusUpdateRequest,
@@ -153,9 +163,17 @@ class _PlaceSnapshot:
     cover_image_url: str | None
     rating_score: float | None
     verification_status: str | None
+    opening_hours_raw: str | None = None
+    opening_schedule: dict[str, Any] | None = None
+    price_metadata: dict[str, Any] | None = None
+    weather_suitability: str | None = None
+    source_type: str | None = None
+    verified_at: datetime | None = None
 
     @classmethod
     def from_orm(cls, place: Place) -> "_PlaceSnapshot":
+        raw_sched = getattr(place, "opening_schedule", None)
+        raw_price = getattr(place, "price_metadata", None)
         return cls(
             id=place.id,
             name=place.name,
@@ -175,6 +193,12 @@ class _PlaceSnapshot:
             cover_image_url=place.cover_image_url,
             rating_score=float(place.rating_score) if place.rating_score is not None else None,
             verification_status=place.verification_status,
+            opening_hours_raw=getattr(place, "opening_hours_raw", None),
+            opening_schedule=dict(raw_sched) if isinstance(raw_sched, dict) else None,
+            price_metadata=dict(raw_price) if isinstance(raw_price, dict) else None,
+            weather_suitability=getattr(place, "weather_suitability", None),
+            source_type=getattr(place, "source_type", None),
+            verified_at=getattr(place, "verified_at", None),
         )
 
 
@@ -190,6 +214,7 @@ class _ItinerarySnapshot:
     end_time: str | None
     status: str | None
     ai_reason: str | None
+    estimated_cost: float | None = None
 
     @classmethod
     def from_orm(cls, row: Itinerary) -> "_ItinerarySnapshot":
@@ -202,6 +227,7 @@ class _ItinerarySnapshot:
             end_time=row.end_time,
             status=row.status,
             ai_reason=row.ai_reason,
+            estimated_cost=float(row.estimated_cost) if row.estimated_cost is not None else None,
         )
 
 
@@ -352,8 +378,12 @@ def _place_category(p: Place | _PlaceSnapshot) -> str:
     return "tickets"
 
 
-def place_public(p: Place | _PlaceSnapshot) -> dict:
-    """Frontend names plus raw catalog category; never fabricate GPS or cost."""
+def place_public(p: Place | _PlaceSnapshot, *, visit_date: date | None = None) -> dict:
+    """Frontend names plus raw catalog category & BE05.2 optional metadata; never fabricate GPS or cost."""
+    open_summary = summarize_day_opening_hours(p, visit_date)
+    legacy_hours = f"{p.open_time} - {p.close_time}" if p.open_time and p.close_time else None
+    display_hours = legacy_hours or (open_summary["display"] if open_summary["status"] != "UNKNOWN" else None)
+    cost_est = estimate_place_cost(p, party_size=1)
     return {
         "place_id": p.id,
         "place_name": p.name,
@@ -362,10 +392,16 @@ def place_public(p: Place | _PlaceSnapshot) -> dict:
         "address": p.address,
         "latitude": p.latitude,
         "longitude": p.longitude,
-        "estimated_cost": float(p.ticket_price) if p.ticket_price is not None else None,
-        "opening_hours": f"{p.open_time} - {p.close_time}" if p.open_time and p.close_time else None,
+        "has_gps": _coordinates(p) is not None,
+        "estimated_cost": float(cost_est.known_exact) if (cost_est.known_exact is not None and not cost_est.is_lodging_rate) else (float(p.ticket_price) if p.ticket_price is not None else None),
+        "opening_hours": display_hours,
+        "opening_hours_raw": getattr(p, "opening_hours_raw", None),
+        "opening_schedule_summary": open_summary,
         "rating": float(p.rating_score) if p.rating_score is not None else None,
         "is_indoor": p.is_indoor,
+        "weather_suitability": getattr(p, "weather_suitability", None),
+        "cost_estimate": cost_est.as_public_dict(),
+        "verification_status": getattr(p, "verification_status", None),
         "cultural_note": p.cultural_note,
         "image_url": p.cover_image_url or p.image_url,
     }
@@ -526,11 +562,17 @@ def _candidate_payload(p: Place | _PlaceSnapshot) -> dict[str, Any]:
         "category": p.category,
         "open_time": p.open_time,
         "close_time": p.close_time,
+        "opening_hours_raw": getattr(p, "opening_hours_raw", None),
+        "opening_schedule": getattr(p, "opening_schedule", None),
         "ticket_price": p.ticket_price,
+        "price_metadata": getattr(p, "price_metadata", None),
+        "weather_suitability": getattr(p, "weather_suitability", None),
         "avg_duration_mins": p.avg_duration_mins,
         "tags": list(p.tags or ()),
         "rating_score": float(p.rating_score) if p.rating_score is not None else None,
         "verification_status": p.verification_status,
+        "source_type": getattr(p, "source_type", None),
+        "verified_at": _iso(getattr(p, "verified_at", None)),
     })
     return d
 
@@ -829,19 +871,35 @@ def _trip_detail(
             .group_by(ActivityCheckin.itinerary_id)
             .all()
         )
+    start_d = _as_date(trip.start_date) if trip.start_date is not None else None
+    end_d = _as_date(trip.end_date) if trip.end_date is not None else None
     grouped: dict[int, list[dict[str, Any]]] = {}
     category_est = {k: 0.0 for k in BUDGET_LABELS}
     known_total = 0.0
     unknown_cost_items_count = 0
     for row in rows:
         p = places.get(row.place_id)
-        public = place_public(p) if p else {"place_id": row.place_id, "place_name": "Địa điểm không còn trong danh mục", "category": "tickets"}
+        visit_d = trip_day_date(start_d, row.day_number)
+        public = place_public(p, visit_date=visit_d) if p else {"place_id": row.place_id, "place_name": "Địa điểm không còn trong danh mục", "category": "tickets"}
         try:
             duration = _minutes(row.end_time) - _minutes(row.start_time)
         except ValueError:
             duration = None
-        if p is not None and p.ticket_price is not None:
-            item_cost: float | None = float(row.estimated_cost) if row.estimated_cost is not None else float(p.ticket_price) * result["num_people"]
+        if p is not None:
+            exact_dec, cost_est = estimate_itinerary_stop_cost(
+                p,
+                party_size=result["num_people"],
+                stored_cost=row.estimated_cost,
+            )
+            item_cost: float | None = float(exact_dec) if exact_dec is not None else None
+            if item_cost is not None:
+                known_total += item_cost
+            else:
+                unknown_cost_items_count += 1
+            public["cost_estimate"] = cost_est.as_public_dict()
+            public["opening_hours_today"] = summarize_day_opening_hours(p, visit_d)
+        elif row.estimated_cost is not None:
+            item_cost = float(row.estimated_cost)
             known_total += item_cost
         else:
             item_cost = None
@@ -870,8 +928,6 @@ def _trip_detail(
         for f in (forecasts or [])
         if isinstance(f, dict) and f.get("date")
     }
-    start_d = _as_date(trip.start_date) if trip.start_date is not None else None
-    end_d = _as_date(trip.end_date) if trip.end_date is not None else None
     schedule = _trip_schedule(trip)
     days_count = (end_d - start_d).days + 1 if (start_d and end_d and end_d >= start_d) else 0
     if rows or (schedule is not None and schedule.has_constraints):
@@ -968,14 +1024,13 @@ async def _route_between(
             "traffic_status": "UNKNOWN",
             "traffic_delay_mins": None,
         }
-    try:
-        origin = (float(a.latitude), float(a.longitude))
-        dest = (float(b.latitude), float(b.longitude))
-    except (TypeError, ValueError):
+    origin = _coordinates(a)
+    dest = _coordinates(b)
+    if origin is None or dest is None:
         return {
-            "distance_km": 0.0,
-            "duration_mins": 0,
-            "source": "unavailable",
+            "distance_km": None,
+            "duration_mins": None,
+            "source": "missing_gps",
             "verified": False,
             "traffic_status": "UNKNOWN",
             "traffic_delay_mins": None,
@@ -1068,7 +1123,8 @@ def _write_plan_sync(
             row.ai_reason = stop.ai_reason
             row.travel_time_mins = leg["duration_mins"]
             row.distance_km = leg["distance_km"]
-            row.estimated_cost = float(p.ticket_price) * party_size if p.ticket_price is not None else None
+            exact_cost, _ = estimate_itinerary_stop_cost(p, party_size=party_size)
+            row.estimated_cost = float(exact_cost) if exact_cost is not None else None
             result.append(row)
     if protected - used:
         _error(409, "Không thể xóa điểm đã check-in hoặc gắn chi phí")
@@ -1104,7 +1160,7 @@ def _load_generation_candidates(
         db.query(Place)
         .filter(Place.verification_status == "verified", Place.city.ilike(f"%{_city(destination_city)}%"))
         .order_by(Place.rating_score.desc().nullslast(), Place.id)
-        .limit(100)
+        .limit(500)
         .all()
     )
     known = {p.id: _PlaceSnapshot.from_orm(p) for p in places}
@@ -1415,24 +1471,32 @@ def join_trip(invite_code: str, db: Session = Depends(get_db), user: User = Depe
         costs_changed = False
         for row in rows:
             place = catalog.get(row.place_id)
-            if place and place.ticket_price is not None:
-                new_cost = float(place.ticket_price) * party
+            if place is not None:
+                exact_dec, _ = estimate_itinerary_stop_cost(
+                    place,
+                    party_size=party,
+                    stored_cost=row.estimated_cost,
+                    previous_party_size=old_party,
+                )
+                new_cost = float(exact_dec) if exact_dec is not None else None
                 if row.estimated_cost != new_cost:
                     row.estimated_cost = new_cost
                     costs_changed = True
         warnings = [w for w in old_warnings if not (isinstance(w, dict) and w.get("warning_id") == "group_budget")]
-        known_ticket_total = sum(
-            float(r.estimated_cost)
-            for r in rows
-            if r.estimated_cost is not None and (catalog.get(r.place_id) is None or catalog[r.place_id].ticket_price is not None)
+        budget_check = compute_trip_budget_summary(
+            total_budget=trip.total_budget or 0,
+            party_size=party,
+            itinerary_rows=rows,
+            places_by_id=catalog,
+            logistics=read_logistics_meta(meta_before),
         )
-        if known_ticket_total > float(trip.total_budget or 0):
+        if budget_check["estimated_min_total"] > float(trip.total_budget or 0) and float(trip.total_budget or 0) > 0:
             warnings.append({
                 "warning_id": "group_budget",
                 "type": "BUDGET",
                 "severity": "HIGH",
                 "title": "Nhóm tăng thành viên",
-                "message": "Chi phí vé đã biết vượt ngân sách sau khi thêm thành viên.",
+                "message": "Chi phí dự kiến đã biết vượt ngân sách sau khi thêm thành viên.",
                 "suggestion": "Xem lại ngân sách nhóm.",
             })
         meta_updates: dict[str, Any] = {"_party_size": party, "_warnings": warnings}
@@ -1530,7 +1594,7 @@ async def get_trip_logistics(
         for p in db.query(Place)
         .filter(Place.verification_status == "verified", Place.city.ilike(f"%{_city(dest_city)}%"))
         .order_by(Place.rating_score.desc().nullslast(), Place.id)
-        .limit(100)
+        .limit(500)
         .all()
     ]
     actual_expenses_raw = db.query(func.sum(Expense.amount)).filter(Expense.trip_id == trip.id).scalar()
@@ -2047,6 +2111,7 @@ async def replan_feedback(
             candidates=candidates,
             check_feasible=check,
             trigger="rain" if rain else "feedback",
+            visit_date=trip_day_date(start_d, payload.day_number),
         )
         if result.plan is None:
             return {"status": "no_replacement", "message": "Không có phương án thay thế khả thi"}
@@ -2236,10 +2301,17 @@ async def apply_trip_plan(
         if payload is not None:
             _write_plan_sync(db, trip, plan, verified_places, party, legs=legs or {})
         else:
+            old_party = int(_meta(trip).get("_party_size", party))
             for row in current_rows:
                 place = verified_places.get(row.place_id)
                 if place is not None:
-                    row.estimated_cost = float(place.ticket_price) * party if place.ticket_price is not None else None
+                    exact_dec, _ = estimate_itinerary_stop_cost(
+                        place,
+                        party_size=party,
+                        stored_cost=row.estimated_cost,
+                        previous_party_size=old_party,
+                    )
+                    row.estimated_cost = float(exact_dec) if exact_dec is not None else None
         trip.status = "ACTIVE"
         _store_meta(
             trip,
@@ -2307,11 +2379,12 @@ async def check_in(
     if now.date() != day:
         _error(409, "Chỉ check-in vào đúng ngày tham quan")
     place = db.get(Place, item.place_id)
-    if not place or place.verification_status != "verified" or place.latitude is None or place.longitude is None:
+    place_coords = _coordinates(place) if place else None
+    if not place or place.verification_status != "verified" or place_coords is None:
         _error(422, "Chưa có tọa độ địa điểm đã xác minh")
     place_name = place.name
     try:
-        distance = calculate_haversine_meters(payload.latitude, payload.longitude, float(place.latitude), float(place.longitude))
+        distance = calculate_haversine_meters(payload.latitude, payload.longitude, place_coords[0], place_coords[1])
     except (ValueError, TypeError):
         _error(422, "Tọa độ địa điểm không hợp lệ")
     if payload.accuracy_meters is not None and payload.accuracy_meters > 100:
@@ -2359,6 +2432,7 @@ async def check_in(
             places_snap,
             protected,
             windows_by_day=windows_by_day,
+            start_date=start_d,
         )
         if updates:
             change = {u["item_id"]: u for u in updates}
@@ -2593,6 +2667,7 @@ async def _suggest_incident_snapshot(
         trigger=trigger,
         radius_km=5,
         max_attempts=5,
+        visit_date=trip_day_date(start_date, item.day_number),
     )
 
 
@@ -2678,12 +2753,19 @@ async def refresh_smart_notices(trip_id: str, db: Session = Depends(get_db), use
         checked += 1
         triggers: list[tuple[str, str, str | None]] = []
         forecast = byday.get(day.isoformat())
-        if forecast and forecast.get("available") and forecast.get("rain_probability_percent") is not None and float(forecast["rain_probability_percent"]) >= 70 and place.is_indoor is not True:
-            triggers.append((
-                "rain",
-                f"Dự báo ngày {day.isoformat()} có xác suất mưa tối đa {forecast['rain_probability_percent']}%; đây là dự báo theo ngày, không phải theo giờ tham quan.",
-                None,
-            ))
+        if forecast and forecast.get("available") and forecast.get("rain_probability_percent") is not None and float(forecast["rain_probability_percent"]) >= 70:
+            if place.is_indoor is False:
+                triggers.append((
+                    "rain",
+                    f"Dự báo ngày {day.isoformat()} có xác suất mưa tối đa {forecast['rain_probability_percent']}%; đây là dự báo theo ngày, không phải theo giờ tham quan.",
+                    None,
+                ))
+            elif place.is_indoor is None:
+                triggers.append((
+                    "rain",
+                    f"Dự báo ngày {day.isoformat()} có xác suất mưa tối đa {forecast['rain_probability_percent']}% và chưa xác định không gian trong nhà/ngoài trời của địa điểm.",
+                    None,
+                ))
         if day == today and previous and places.get(previous.place_id or ""):
             route = await _route_between(places[previous.place_id], place, route_cache=route_cache)
             if route.get("traffic_status") in ("HEAVY", "NORMAL"):
@@ -2701,6 +2783,14 @@ async def refresh_smart_notices(trip_id: str, db: Session = Depends(get_db), use
                 "Địa điểm không còn trạng thái đã xác minh; cần kiểm tra lại, chưa khẳng định đã đóng cửa.",
                 None,
             ))
+        else:
+            hours_eval = evaluate_opening_hours(place, _minutes(item.start_time), _minutes(item.end_time), visit_date=day)
+            if hours_eval.fits is False:
+                triggers.append((
+                    "closure",
+                    hours_eval.reason or f"{place.name} không mở cửa vào khung giờ đã xếp.",
+                    None,
+                ))
 
         for trigger, evidence, traffic_source in triggers:
             if stored_plan is None:
@@ -2739,8 +2829,11 @@ async def refresh_smart_notices(trip_id: str, db: Session = Depends(get_db), use
             candidate = suggestion.candidate if suggestion else None
             is_verified = bool(candidate is not None and suggestion and suggestion.report and suggestion.report.verified)
             if trigger == "closure":
-                title = "Cần xác minh địa điểm"
-                message = f"Kiểm tra lại {place.name}."
+                if place.verification_status != "verified":
+                    title = "Cần xác minh địa điểm"
+                    message = f"Kiểm tra lại {place.name}."
+                else:
+                    title, message = format_replan_notice("closure", place.name, candidate.name if is_verified else None)
             else:
                 title, message = format_replan_notice(trigger, place.name, candidate.name if is_verified else None)
             action: dict[str, Any] = {
@@ -2917,6 +3010,8 @@ async def resolve_conflict(
     trip = _get_trip(db, trip_id, uid, lock=False)
     if trip.status != "ACTIVE":
         _error(409, "Chỉ xử lý lịch ACTIVE")
+    if payload.expected_revision is not None and _revision(trip) != payload.expected_revision:
+        _error(409, "Lịch trình đã thay đổi từ thao tác khác. Vui lòng tải lại trước khi áp dụng.", code="CONCURRENT_MODIFICATION")
     start_d, end_d = _trip_dates(trip)
     notice = db.query(Notification).filter(
         Notification.id == payload.notification_id,
@@ -2951,10 +3046,12 @@ async def resolve_conflict(
         _error(409, "Điểm đã qua thời gian tham quan")
 
     candidate_orm = db.get(Place, action.get("suggested_place_id")) if action.get("suggested_place_id") else None
-    if not candidate_orm or candidate_orm.verification_status != "verified":
+    if not candidate_orm or candidate_orm.verification_status != "verified" or _coordinates(candidate_orm) is None:
         _error(409, "Chưa có phương án thay thế hợp lệ")
     if action.get("trigger") == "rain" and candidate_orm.is_indoor is not True:
         _error(409, "Phương án không còn phù hợp thời tiết")
+    if evaluate_opening_hours(candidate_orm, _minutes(item.start_time), item_end_mins, visit_date=visit_day).fits is False:
+        _error(409, "Địa điểm thay thế đóng cửa trong khung giờ này")
     if any(r.place_id == candidate_orm.id for r in rows):
         _error(409, "Địa điểm thay thế đã có trong lịch trình")
 
