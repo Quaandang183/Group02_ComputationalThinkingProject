@@ -21,7 +21,8 @@
           "name": "Thien Duong San May Cau Dat (Cloud Hunting Paradise)",
           "place_id": "dalat_94b60d2a53",
           "category": "Thiên nhiên: Farm, hoa",
-          "activity": "Cloud sea hunting, check-in on the wooden bridge"
+          "activity": "Cloud sea hunting, check-in on the wooden bridge",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Linh Phuoc Pagoda (Ve Chai Pagoda)",
@@ -39,7 +40,8 @@
           "name": "Hoang Hon BBQ Restaurant",
           "place_id": "dalat_ec14e0777a",
           "category": "Ẩm thực",
-          "activity": "BBQ dinner in the valley at golden hour"
+          "activity": "BBQ dinner in the valley at golden hour",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Da Lat Hoang Hon Trai Mat",
@@ -85,19 +87,22 @@
           "name": "Me Linh Coffee Garden",
           "place_id": "guide_dl_015",
           "category": "Check-in & sống ảo",
-          "activity": "Enjoy genuine weasel coffee, overlook the vast coffee plantation"
+          "activity": "Enjoy genuine weasel coffee, overlook the vast coffee plantation",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Elephant Waterfall & Linh An Pagoda",
           "place_id": "guide_dl_016",
           "category": "Indigenous culture",
-          "activity": "Admire the tallest outdoor Guanyin Buddha statue in Vietnam and the majestic waterfall"
+          "activity": "Admire the tallest outdoor Guanyin Buddha statue in Vietnam and the majestic waterfall",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Hoa Son Dien Trang",
           "place_id": "guide_dl_017",
           "category": "Thiên nhiên: Farm, hoa",
-          "activity": "Check-in at the giant Buddha's Hand sculpture in the primeval forest"
+          "activity": "Check-in at the giant Buddha's Hand sculpture in the primeval forest",
+          "link_status": "unverified_missing_place"
         }
       ],
       "suggested_half_day_flow": [
@@ -137,19 +142,22 @@
           "name": "Thien Phuc Duc Hill",
           "place_id": "dalat_7182d9e9b1",
           "category": "Check-in & sống ảo",
-          "activity": "Lone pine tree with a direct view of Langbiang peak"
+          "activity": "Lone pine tree with a direct view of Langbiang peak",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Golden Valley (Thung Lung Vang) Resort",
           "place_id": "guide_dl_009",
           "category": "Thiên nhiên: Farm, hoa",
-          "activity": "Crystal-clear lake, bonsai garden, and ancient pine forest"
+          "activity": "Crystal-clear lake, bonsai garden, and ancient pine forest",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Cu Lan Village",
           "place_id": "guide_dl_018",
           "category": "Indigenous culture",
-          "activity": "Experience jeep river-crossing, discover K'Ho ethnic minority culture"
+          "activity": "Experience jeep river-crossing, discover K'Ho ethnic minority culture",
+          "link_status": "unverified_missing_place"
         }
       ],
       "suggested_half_day_flow": [
@@ -181,25 +189,29 @@
           "name": "Datanla Canyoning & Waterfall Abseiling",
           "place_id": "guide_dl_001",
           "category": "Mạo hiểm",
-          "activity": "Southeast Asia's longest alpine coaster (2,400m) and 7-tier waterfall abseiling"
+          "activity": "Southeast Asia's longest alpine coaster (2,400m) and 7-tier waterfall abseiling",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Truc Lam Zen Monastery & Robin Hill Cable Car",
           "place_id": "guide_dl_004",
           "category": "Indigenous culture",
-          "activity": "Cable car ride over the pine forest, meditate in the flower-filled grounds"
+          "activity": "Cable car ride over the pine forest, meditate in the flower-filled grounds",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Clay Sculpting Tunnel & Infinity Pool",
           "place_id": "guide_dl_003",
           "category": "Kiến trúc",
-          "activity": "Da Lat history recreated in red basalt clay with a viral two-face statue for photo ops"
+          "activity": "Da Lat history recreated in red basalt clay with a viral two-face statue for photo ops",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Tuyen Lam Lake Nature Walk",
           "place_id": "guide_dl_008",
           "category": "Thiên nhiên: Farm, hoa",
-          "activity": "Kayak / SUP paddling, camping in the cool pine forest"
+          "activity": "Kayak / SUP paddling, camping in the cool pine forest",
+          "link_status": "unverified_missing_place"
         }
       ],
       "suggested_half_day_flow": [
@@ -233,31 +245,36 @@
           "name": "Da Lat Night Market",
           "place_id": "dalat_7cd3605e5c",
           "category": "Chơi đêm",
-          "activity": "Grilled rice paper, hot soy milk, avocado ice cream, roasted sweet potato"
+          "activity": "Grilled rice paper, hot soy milk, avocado ice cream, roasted sweet potato",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Bao Dai Palace I (King Palace)",
           "place_id": "dalat_1902b6e0e1",
           "category": "Kiến trúc",
-          "activity": "Lavish French colonial villa among century-old melaleuca trees"
+          "activity": "Lavish French colonial villa among century-old melaleuca trees",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Bao Dai Palace III",
           "place_id": "dalat_3da95530ec",
           "category": "Kiến trúc",
-          "activity": "Original living and working quarters of the last Nguyen Dynasty emperor"
+          "activity": "Original living and working quarters of the last Nguyen Dynasty emperor",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Da Lat Historic Railway Station",
           "place_id": "guide_dl_007",
           "category": "Kiến trúc",
-          "activity": "The oldest rack railway station in Indochina with Langbiang peak roofline architecture"
+          "activity": "The oldest rack railway station in Indochina with Langbiang peak roofline architecture",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Domaine de Marie Church (Mai Anh)",
           "place_id": "guide_dl_011",
           "category": "Kiến trúc",
-          "activity": "Pastel pink Normandie-style church with no bell tower"
+          "activity": "Pastel pink Normandie-style church with no bell tower",
+          "link_status": "unverified_missing_place"
         }
       ],
       "suggested_half_day_flow": [
@@ -290,13 +307,15 @@
           "name": "Langbiang Mountain Peak (Radar Summit 1,929m)",
           "place_id": "guide_dl_002",
           "category": "Mạo hiểm",
-          "activity": "Jeep ride to the summit, panoramic view of Lac Duong town and Dankia River"
+          "activity": "Jeep ride to the summit, panoramic view of Lac Duong town and Dankia River",
+          "link_status": "unverified_missing_place"
         },
         {
           "name": "Central Highlands Gong Exchange Festival at Langbiang",
           "place_id": "guide_dl_005",
           "category": "Indigenous culture",
-          "activity": "Drink can wine, eat skewered grilled pork around a bonfire, dance with the K'Ho ethnic people"
+          "activity": "Drink can wine, eat skewered grilled pork around a bonfire, dance with the K'Ho ethnic people",
+          "link_status": "unverified_missing_place"
         }
       ],
       "suggested_half_day_flow": [

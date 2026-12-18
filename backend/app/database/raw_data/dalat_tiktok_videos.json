@@ -12,7 +12,8 @@
     "comments_count": 2467,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7516799141373021447",
@@ -27,7 +28,8 @@
     "comments_count": 6302,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7554031911568461076",
@@ -42,7 +44,8 @@
     "comments_count": 493,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7615875048884260104",
@@ -57,7 +60,8 @@
     "comments_count": 724,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "verified"
   },
   {
     "video_id": "7411527186143825169",
@@ -72,7 +76,8 @@
     "comments_count": 898,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7508893404231634184",
@@ -87,7 +92,8 @@
     "comments_count": 2356,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7339804373767277831",
@@ -102,7 +108,8 @@
     "comments_count": 1956,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "verified"
   },
   {
     "video_id": "7654806335321689365",
@@ -117,7 +124,8 @@
     "comments_count": 349,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7591148919766158609",
@@ -132,7 +140,8 @@
     "comments_count": 530,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7511957779142233362",
@@ -147,7 +156,8 @@
     "comments_count": 975,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7571609207460482322",
@@ -162,7 +172,8 @@
     "comments_count": 1351,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7498873184784076039",
@@ -177,7 +188,8 @@
     "comments_count": 1443,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7508712677846404359",
@@ -192,7 +204,8 @@
     "comments_count": 341,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7527594999035251975",
@@ -207,7 +220,8 @@
     "comments_count": 601,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "verified"
   },
   {
     "video_id": "7272944675340684562",
@@ -222,7 +236,8 @@
     "comments_count": 821,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7704300358570413318",
@@ -237,7 +252,8 @@
     "comments_count": 235,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7650109204807552272",
@@ -252,7 +268,8 @@
     "comments_count": 186,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7700012196704603399",
@@ -267,7 +284,8 @@
     "comments_count": 215,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7610267326784490760",
@@ -282,7 +300,8 @@
     "comments_count": 149,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7661798886717279496",
@@ -297,7 +316,8 @@
     "comments_count": 383,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7576241533934980359",
@@ -312,7 +332,8 @@
     "comments_count": 281,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7668499283846581525",
@@ -327,7 +348,8 @@
     "comments_count": 415,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7550091976255769863",
@@ -342,7 +364,8 @@
     "comments_count": 350,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7379587393126419729",
@@ -357,7 +380,8 @@
     "comments_count": 254,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7569956290965933330",
@@ -372,7 +396,8 @@
     "comments_count": 238,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7457147163194281224",
@@ -387,7 +412,8 @@
     "comments_count": 94,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7520396741426957586",
@@ -402,7 +428,8 @@
     "comments_count": 339,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7190201954100956443",
@@ -417,7 +444,8 @@
     "comments_count": 248,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7626173755785547029",
@@ -432,7 +460,8 @@
     "comments_count": 209,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7523934504931642642",
@@ -447,7 +476,8 @@
     "comments_count": 103,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7479415542495956232",
@@ -462,7 +492,8 @@
     "comments_count": 216,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   },
   {
     "video_id": "7398512887855172882",
@@ -477,7 +508,8 @@
     "comments_count": 119,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7467163919975550216",
@@ -492,7 +524,8 @@
     "comments_count": 119,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7573981165800017170",
@@ -507,7 +540,8 @@
     "comments_count": 132,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "verified"
   },
   {
     "video_id": "7701711653901061394",
@@ -522,7 +556,8 @@
     "comments_count": 287,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "unverified_missing_place"
   },
   {
     "video_id": "7697193494049197330",
@@ -537,7 +572,8 @@
     "comments_count": 177,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "verified"
   },
   {
     "video_id": "7532441654414888210",
@@ -552,6 +588,7 @@
     "comments_count": 55,
     "categories_json": "[]",
     "travel_style_json": "[]",
-    "scraped_at": null
+    "scraped_at": null,
+    "link_status": "empty"
   }
 ]

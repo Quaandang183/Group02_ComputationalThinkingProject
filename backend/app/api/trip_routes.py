@@ -326,9 +326,9 @@ def _routing_provider_label(source: str | None) -> str:
 def _place_category(p: Place | _PlaceSnapshot) -> str:
     label = (p.category or "").casefold()
     for patterns, category in [
-        (("hotel", "homestay", "lưu trú", "khách sạn"), "accommodation"),
-        (("cà phê", "cafe", "coffee", "shopping", "mua sắm"), "shopping_cafe"),
-        (("food", "ẩm thực", "nhà hàng"), "food"),
+        (("hotel", "homestay", "lưu trú", "khách sạn", "stay /", "villa", "resort", "cabin", "bungalow"), "accommodation"),
+        (("cà phê", "cafe", "café", "coffee", "shopping", "mua sắm"), "shopping_cafe"),
+        (("food", "ẩm thực", "nhà hàng", "quán nướng", "quán ăn", "lẩu", "quán chay"), "food"),
         (("culture", "văn hóa", "kiến trúc"), "culture"),
         (("nature", "thiên nhiên"), "nature"),
     ]:
