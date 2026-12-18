@@ -28,8 +28,10 @@ def generate_checklist(trip_dates: Iterable[date], forecasts: Iterable[DayForeca
         items.append("Áo khoác giữ ấm")
     if any(f.max_temperature_c is not None and f.max_temperature_c >= 30 for f in known.values()):
         items.extend(["Kem chống nắng", "Mũ hoặc nón"])
-    if days - known.keys() or any(f.rain_probability_percent is None for f in known.values()):
-        items.append("Kiểm tra lại dự báo cho các ngày chưa đủ thông tin")
+    missing = sorted(day for day in days if day not in known or known[day].rain_probability_percent is None)
+    if missing:
+        dates = ", ".join(day.strftime("%d/%m/%Y") for day in missing)
+        items.append(f"Kiểm tra lại dự báo thời tiết: {dates}")
     if normalized(destination_city) in {"đà lạt", "da lat", "dalat"}:
         items.append("Áo khoác mỏng cho sáng sớm và buổi tối")
     for place in places:
