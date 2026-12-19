@@ -240,7 +240,7 @@ def shortlist_plan_places(
     windows: dict[int, list[tuple[int, int]]] | None,
 ) -> list[dict[str, Any]]:
     """Keep a bounded, diverse catalog while retaining feasible mandatory places."""
-    from ..planning.feasibility_checker import _coordinates, _price
+    from ..planning.feasibility_checker import _coordinates, _minutes, _price
     from ..planning.opening_hours_service import (
         available_intervals_for_day,
         coerce_visit_date,
@@ -251,6 +251,8 @@ def shortlist_plan_places(
     from ..tool_usage.maps_service import haversine_km
 
     transit = {"flight", "bus", "train", "intercity_transport", "chuyến bay", "xe khách", "tàu hỏa"}
+    food_tokens = ("ẩm thực", "nhà hàng", "quán ăn", "quán nướng", "lẩu", "quán chay", "food", "restaurant", "dining")
+    cafe_tokens = ("cà phê", "cafe", "café", "coffee", "trà", "bakery")
     raw = context.get("places", ())
     if not isinstance(raw, (list, tuple)):
         raise ValueError("places must contain catalog objects")
@@ -268,6 +270,16 @@ def shortlist_plan_places(
         "travel_styles": context.get("travel_styles") or styles,
         "food_preferences": context.get("preferences") or food,
     }
+    raw_party = context.get("party_size", 1)
+    party_size = raw_party if (isinstance(raw_party, int) and not isinstance(raw_party, bool) and raw_party >= 1) else 1
+    activity_budget_cap: float | None = None
+    if isinstance(context.get("activity_budget_vnd"), Mapping):
+        activity_budget_cap = _price(context["activity_budget_vnd"].get("remaining_max_vnd"))
+    if activity_budget_cap is None:
+        activity_budget_cap = _price(context.get("remaining_budget_for_activities_vnd"))
+    if activity_budget_cap is None:
+        activity_budget_cap = _price(context.get("total_budget_vnd"))
+
     options: list[dict[str, Any]] = []
     for place in raw:
         if not isinstance(place, Mapping):
@@ -286,6 +298,13 @@ def shortlist_plan_places(
             duration = None
 
         open_time, close_time = place.get("open_time"), place.get("close_time")
+        has_valid_clock_pair = False
+        try:
+            a, b = _minutes(open_time), _minutes(close_time)
+            if a != b:
+                has_valid_clock_pair = True
+        except ValueError:
+            pass
         day_open_summary: dict[str, str] = {}
         available_days = None
         if windows is not None:
@@ -321,17 +340,17 @@ def shortlist_plan_places(
                 continue
 
         price = _price(place.get("ticket_price"))
-        cost_est = estimate_place_cost(place, party_size=1)
+        cost_est = estimate_place_cost(place, party_size=party_size)
         has_hours_info = bool(
-            (open_time and close_time)
+            has_valid_clock_pair
             or (isinstance(place.get("opening_schedule"), Mapping) and place["opening_schedule"].get("status") not in (None, "unknown", "unparsed", "checkin_checkout_only", "temporary_status_only"))
         )
         candidate: dict[str, Any] = {
             "id": pid, "name": str(place.get("name") or pid)[:160], "category": category,
             "latitude": coordinates[0] if coordinates else None,
             "longitude": coordinates[1] if coordinates else None,
-            "open_time": open_time if (open_time and close_time) else None,
-            "close_time": close_time if (open_time and close_time) else None,
+            "open_time": open_time if has_valid_clock_pair else None,
+            "close_time": close_time if has_valid_clock_pair else None,
             "ticket_price": price, "avg_duration_mins": duration,
             "is_indoor": place.get("is_indoor") if isinstance(place.get("is_indoor"), bool) else None,
             "tags": sorted(tags(place.get("tags")))[:8],
@@ -345,6 +364,22 @@ def shortlist_plan_places(
         if not cost_est.is_unknown:
             candidate["pricing_model"] = cost_est.pricing_model
             candidate["price_unit"] = cost_est.unit
+            if cost_est.known_exact is not None:
+                candidate["estimated_group_cost_min_vnd"] = float(cost_est.known_exact)
+                candidate["estimated_group_cost_max_vnd"] = float(cost_est.known_exact)
+            elif cost_est.min_total is not None:
+                candidate["estimated_group_cost_min_vnd"] = float(cost_est.min_total)
+                if cost_est.max_total is not None:
+                    candidate["estimated_group_cost_max_vnd"] = float(cost_est.max_total)
+        route_cluster = place.get("route_cluster")
+        if isinstance(route_cluster, Mapping) and route_cluster.get("cluster_id"):
+            candidate["route_cluster"] = {
+                k: route_cluster[k]
+                for k in ("cluster_id", "name", "cardinal_direction")
+                if route_cluster.get(k)
+            }
+        elif isinstance(route_cluster, str) and route_cluster.strip():
+            candidate["route_cluster"] = {"cluster_id": route_cluster.strip()}
         if has_hours_info and not candidate["open_time"]:
             candidate["has_weekly_schedule"] = True
         if repeatable:
@@ -352,6 +387,28 @@ def shortlist_plan_places(
         if available_days is not None:
             candidate["available_days"] = sorted(available_days)
         options.append(candidate)
+
+    def _budget_penalty(place: Mapping[str, Any]) -> int:
+        if activity_budget_cap is None:
+            return 0
+        min_group = _price(place.get("estimated_group_cost_min_vnd"))
+        if min_group is None:
+            return 1 if activity_budget_cap == 0 else 0
+        if min_group > activity_budget_cap:
+            return 2
+        if activity_budget_cap == 0 and min_group == 0:
+            return 0
+        if activity_budget_cap > 0 and min_group > activity_budget_cap / max(1, days):
+            return 1
+        return 0
+
+    def _is_food(place: Mapping[str, Any]) -> bool:
+        cat = normalized(place.get("category") or "")
+        return any(tok in cat for tok in food_tokens)
+
+    def _is_cafe(place: Mapping[str, Any]) -> bool:
+        cat = normalized(place.get("category") or "")
+        return any(tok in cat for tok in cafe_tokens)
 
     def priority(item: RankedPlace) -> tuple:
         place = item.place
@@ -361,14 +418,24 @@ def shortlist_plan_places(
         has_hours = bool(place.get("open_time") or place.get("has_weekly_schedule"))
         has_price = place.get("ticket_price") is not None or place.get("pricing_model") is not None
         missing = int(not has_hours) + int(not has_price) + int(place["latitude"] is None)
-        return (item.place_id not in required, bool(desired and not labels & desired),
-                item.disliked_tag_matches, -item.rank_score, missing,
-                distance if distance is not None else float("inf"),
-                -(place["rating_score"] or 0), item.place_id)
+        is_non_req_lodging = bool(place.get("repeatable_across_days") and item.place_id not in required)
+        return (
+            item.place_id not in required,
+            _budget_penalty(place) if item.place_id not in required else 0,
+            is_non_req_lodging,
+            bool(desired and not labels & desired),
+            item.disliked_tag_matches,
+            -item.rank_score,
+            missing,
+            distance if distance is not None else float("inf"),
+            -(place["rating_score"] or 0),
+            item.place_id,
+        )
 
     ordered = [item.place for item in sorted(rank_places(options, profile), key=priority)]
     limit = min(60, max(12, 6 * days, len(required)))
     chosen = {place["id"]: place for place in ordered if place["id"] in required}
+    seen_names = {normalized(place["name"]) for place in chosen.values() if place.get("name")}
     if len(chosen) > limit:
         return []
     # Reserve a slot per available day before filling remaining seats by rank.
@@ -379,6 +446,43 @@ def shortlist_plan_places(
             entry = next((p for p in ordered if day in p["available_days"]), None)
             if entry:
                 chosen[entry["id"]] = entry
+                if entry.get("name"):
+                    seen_names.add(normalized(entry["name"]))
+    # Reserve a bounded number of dining & cafe/rest options when available for balanced meal pacing.
+    food_quota = min(4, max(2, days))
+    cafe_quota = min(3, max(1, days))
+    food_added = sum(1 for p in chosen.values() if _is_food(p))
+    cafe_added = sum(1 for p in chosen.values() if _is_cafe(p))
+    for place in ordered:
+        if len(chosen) >= limit:
+            break
+        if place["id"] in chosen:
+            continue
+        norm_name = normalized(place.get("name") or "")
+        if norm_name and norm_name in seen_names:
+            continue
+        if food_added < food_quota and _is_food(place):
+            chosen[place["id"]] = place
+            food_added += 1
+            if norm_name:
+                seen_names.add(norm_name)
+        elif cafe_added < cafe_quota and _is_cafe(place):
+            chosen[place["id"]] = place
+            cafe_added += 1
+            if norm_name:
+                seen_names.add(norm_name)
+    for place in ordered:
+        if len(chosen) >= limit:
+            break
+        if place["id"] in chosen:
+            continue
+        norm_name = normalized(place.get("name") or "")
+        if norm_name and norm_name in seen_names:
+            continue
+        chosen[place["id"]] = place
+        if norm_name:
+            seen_names.add(norm_name)
+    # If duplicate-name filtering left headroom and more places exist, backfill up to limit.
     for place in ordered:
         if len(chosen) >= limit:
             break

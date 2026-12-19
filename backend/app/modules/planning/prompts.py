@@ -23,15 +23,25 @@ data. Honor dates, mandatory stops, exclusions, budget, availability and accessi
 Use preferences only to rank. Never invent hours, prices, coordinates, weather or routes.
 Use local HH:MM and one short, natural Vietnamese sentence per ai_reason. If a required
 condition cannot be met, return no_plan with a short Vietnamese failure.reason.
-Schedule only in supplied activity_windows when present; fixed travel and stays already
-block those times. When transport_only_days are provided, return every trip day in order
-with stops=[] for each day in transport_only_days and at least one sightseeing stop inside
-activity_windows for every other day. Never mark other days empty, never place stops on
-transport_only_days, and never modify fixed_events. Never repeat a visit; only candidates
-marked repeatable_across_days may recur on different days. Respect any available_days.
-Never invent a carrier, flight, departure, hotel, room availability or price. Null facts
-are unknown. If no windows were provided, do not infer travel, arrival or departure times.
-The backend checks feasibility before applying a draft."""
+When activity_budget_vnd is provided, distinguish total_trip_budget_vnd from the remaining
+activity budget (remaining_min_vnd..remaining_max_vnd) for food, tickets and sightseeing;
+transport and stays in logistics_summary are already accounted for and must not be
+double-counted. Never treat null/unknown prices as zero. If logistics_exceeds_budget is
+true or remaining_max_vnd is 0, schedule only free places or return no_plan.
+Schedule only in supplied activity_windows when present; fixed travel, meeting times,
+arrival, check-in, check-out and return departure in logistics_summary and fixed_events
+already block those times. Never schedule sightseeing before arrival, during transit,
+overlapping check-in/check-out, or after return meeting time. When transport_only_days
+are provided, return every trip day in order with stops=[] for each day in
+transport_only_days and at least one sightseeing stop inside activity_windows for every
+other day. Never mark other days empty, never place stops on transport_only_days, and
+never modify fixed_events, transport or bookings. Group nearby stops or same route_cluster
+within a session to avoid crisscrossing distant zones, and keep reasonable meal and rest
+pacing when daytime windows span lunch or dinner. Never repeat a visit; only candidates
+marked repeatable_across_days may recur on different days. Respect any available_days and
+opening_hours_by_day. Never invent a carrier, flight, departure, hotel, room availability
+or price. Null facts are unknown. If no windows were provided, do not infer travel,
+arrival or departure times. The backend checks feasibility before applying a draft."""
 
 
 def _compact_json(value: object) -> str:

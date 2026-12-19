@@ -15,6 +15,7 @@ from pydantic import (
     StringConstraints,
     ValidationInfo,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -477,7 +478,20 @@ class CreateTripRequest(RequestModel):
         return self
 
 
-class GenerateTripRequest(RequestModel):
+class _OptionalRevisionRequest(RequestModel):
+    """Preserve legacy payloads in both Python and JSON serialization."""
+
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
+
+    @model_serializer(mode="wrap")
+    def _serialize_revision(self, handler):
+        data = handler(self)
+        if "expected_revision" not in self.model_fields_set:
+            data.pop("expected_revision", None)
+        return data
+
+
+class GenerateTripRequest(_OptionalRevisionRequest):
     notes: Note = ""
     party_size: PartySize = 1
 
@@ -498,6 +512,7 @@ class SubmissionDay(RequestModel):
 class PlanSubmission(RequestModel):
     days: list[SubmissionDay] = Field(min_length=1, max_length=MAX_TRIP_DAYS)
     party_size: PartySize = 1
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
 
     def as_plan(self, *, transport_only_days: Collection[int] | None = None) -> PlanDraft:
         ctx = {"transport_only_days": set(transport_only_days)} if transport_only_days is not None else None
@@ -550,6 +565,7 @@ class FrontendDay(BaseModel):
 
 class ManualEdit(RequestModel):
     days: list[FrontendDay] = Field(min_length=1, max_length=MAX_TRIP_DAYS)
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
 
     def as_plan(self, *, transport_only_days: Collection[int] | None = None) -> PlanDraft:
         ctx = {"transport_only_days": set(transport_only_days)} if transport_only_days is not None else None
@@ -595,7 +611,7 @@ class ResolveConflictRequest(RequestModel):
     notification_id: int = Field(gt=0)
     item_id: Id | None = None
     accept_alternative: bool = True
-    expected_revision: int | None = Field(default=None, ge=1)
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
 
 
 class CustomShare(RequestModel):
@@ -625,7 +641,7 @@ class ExpenseRequest(RequestModel):
         return self
 
 
-class EmptyApply(RequestModel):
+class EmptyApply(_OptionalRevisionRequest):
     """An empty object applies a previously persisted draft."""
 
 

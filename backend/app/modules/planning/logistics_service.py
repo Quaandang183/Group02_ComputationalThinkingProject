@@ -1488,6 +1488,169 @@ def compute_trip_budget_summary(
     }
 
 
+def compute_activity_budget_context(
+    *,
+    total_budget: Decimal | float | int,
+    party_size: int,
+    logistics: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Compute real remaining activity budget (preserving EXACT/RANGE/LOWER_BOUND/UNKNOWN/INSUFFICIENT_DATA)."""
+    logi = dict(logistics or {})
+    summary = compute_trip_budget_summary(
+        total_budget=total_budget,
+        party_size=party_size,
+        itinerary_rows=(),
+        places_by_id={},
+        logistics=logi,
+    )
+    active_transports = [
+        leg for leg in logi.get("transportation", []) if leg.get("booking_status") != "CANCELLED"
+    ]
+    active_stays = [
+        stay for stay in logi.get("accommodations", []) if stay.get("booking_status") != "CANCELLED"
+    ]
+    managed_place_ids = sorted({str(stay["place_id"]) for stay in active_stays if stay.get("place_id")})
+
+    total_dec = money(total_budget or 0)
+    logi_min_dec = money(summary["logistics_min_total"])
+    logi_max_dec = money(summary["logistics_max_total"]) if summary["logistics_max_total"] is not None else None
+    has_unknown = bool(summary["has_unknown_costs"])
+    has_lb = bool(summary["has_lower_bound_costs"])
+    has_strict_lb = any(
+        stay.get("cost_status") == "LOWER_BOUND" and stay.get("lower_bound_operator") == ">"
+        for stay in active_stays
+    )
+    has_insufficient = any(stay.get("cost_status") == "INSUFFICIENT_DATA" for stay in active_stays)
+    lower_bound_operator = (">" if has_strict_lb else ">=") if has_lb else None
+
+    if not active_transports and not active_stays:
+        cost_status = "NONE"
+    elif has_insufficient:
+        cost_status = "INSUFFICIENT_DATA"
+    elif has_unknown:
+        cost_status = "UNKNOWN"
+    elif has_lb:
+        cost_status = "LOWER_BOUND"
+    elif logi_max_dec is not None and logi_max_dec > logi_min_dec:
+        cost_status = "RANGE"
+    else:
+        cost_status = "EXACT"
+
+    logistics_exceeds = (
+        (total_dec > 0 and (logi_min_dec > total_dec or (has_strict_lb and logi_min_dec >= total_dec)))
+        or (total_dec == 0 and logi_min_dec > 0)
+    )
+    shortfall_min_dec = (
+        (logi_min_dec - total_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+        if logi_min_dec > total_dec
+        else Decimal("0.00")
+    )
+    remaining_max_dec = max(Decimal("0.00"), (total_dec - logi_min_dec).quantize(CENT, rounding=ROUND_HALF_UP))
+    if logistics_exceeds or total_dec == 0:
+        remaining_min_dec: Decimal | None = Decimal("0.00")
+    elif logi_max_dec is not None and not has_unknown and not has_lb:
+        remaining_min_dec = max(Decimal("0.00"), (total_dec - logi_max_dec).quantize(CENT, rounding=ROUND_HALF_UP))
+    else:
+        remaining_min_dec = None
+
+    within_budget_certain: bool | None
+    if logistics_exceeds:
+        within_budget_certain = False
+    elif has_unknown or has_lb or logi_max_dec is None:
+        within_budget_certain = None
+    elif total_dec == 0:
+        within_budget_certain = True if logi_max_dec == 0 else False
+    elif logi_max_dec <= total_dec:
+        within_budget_certain = True
+    else:
+        within_budget_certain = None
+
+    return {
+        "currency": "VND",
+        "total_trip_budget_vnd": float(total_dec),
+        "transport_min_vnd": float(summary["transport_min_total"]),
+        "transport_max_vnd": summary["transport_max_total"],
+        "accommodation_min_vnd": float(summary["accommodation_min_total"]),
+        "accommodation_max_vnd": summary["accommodation_max_total"],
+        "logistics_min_vnd": float(logi_min_dec),
+        "logistics_max_vnd": float(logi_max_dec) if logi_max_dec is not None else None,
+        "logistics_cost_status": cost_status,
+        "lower_bound_operator": lower_bound_operator,
+        "has_unknown_logistics_costs": has_unknown,
+        "has_lower_bound_logistics_costs": has_lb,
+        "has_strict_lower_bound_logistics_costs": has_strict_lb,
+        "remaining_min_vnd": float(remaining_min_dec) if remaining_min_dec is not None else None,
+        "remaining_max_vnd": float(remaining_max_dec),
+        "logistics_exceeds_budget": logistics_exceeds,
+        "shortfall_min_vnd": float(shortfall_min_dec),
+        "within_budget_certain": within_budget_certain,
+        "managed_accommodation_place_ids": managed_place_ids,
+        "budget_status_message": summary["budget_status_message"],
+        "scope_note": (
+            "Ngân sách hoạt động còn lại dành cho ăn uống, vé tham quan và trải nghiệm; "
+            "phương tiện và lưu trú đã được tính riêng ở logistics_summary và không được trừ hai lần."
+        ),
+    }
+
+
+def build_logistics_summary_for_ai(logistics: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Return a sanitized, allowlisted transport/stay summary for AI planning (never includes PII or booking references)."""
+    if not logistics or not isinstance(logistics, Mapping):
+        return None
+    active_t = [
+        leg
+        for leg in logistics.get("transportation", ())
+        if isinstance(leg, Mapping) and leg.get("booking_status") != "CANCELLED"
+    ]
+    active_a = [
+        stay
+        for stay in logistics.get("accommodations", ())
+        if isinstance(stay, Mapping) and stay.get("booking_status") != "CANCELLED"
+    ]
+    if not active_t and not active_a:
+        return None
+    return {
+        "transportation": [
+            {
+                "direction": leg.get("direction"),
+                "transport_mode": leg.get("transport_mode"),
+                "provider_name": leg.get("provider_name"),
+                "departure_location": leg.get("departure_location"),
+                "arrival_location": leg.get("arrival_location"),
+                "meeting_location": leg.get("meeting_location"),
+                "meeting_at": leg.get("meeting_at"),
+                "departure_at": leg.get("departure_at"),
+                "arrival_at": leg.get("arrival_at"),
+                "passenger_count": leg.get("passenger_count"),
+                "booking_status": leg.get("booking_status"),
+                "selection_state": leg.get("selection_state"),
+                "cost_status": leg.get("cost_status"),
+            }
+            for leg in active_t
+        ],
+        "accommodations": [
+            {
+                "place_id": stay.get("place_id"),
+                "name": stay.get("name"),
+                "accommodation_type": stay.get("accommodation_type"),
+                "address": stay.get("address"),
+                "checkin_at": stay.get("checkin_at"),
+                "checkout_at": stay.get("checkout_at"),
+                "nights": stay.get("nights"),
+                "room_count": stay.get("room_count"),
+                "unit_count": stay.get("unit_count"),
+                "guest_count": stay.get("guest_count"),
+                "latitude": stay.get("latitude"),
+                "longitude": stay.get("longitude"),
+                "booking_status": stay.get("booking_status"),
+                "selection_state": stay.get("selection_state"),
+                "cost_status": stay.get("cost_status"),
+            }
+            for stay in active_a
+        ],
+    }
+
+
 def merge_checklist_items(
     existing_items: Sequence[Any] | None,
     *,

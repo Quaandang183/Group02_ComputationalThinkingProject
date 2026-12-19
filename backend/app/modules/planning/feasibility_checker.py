@@ -59,6 +59,7 @@ class FeasibilityReport:
     _scoped_issues: dict[str, set[tuple[int, int]]] = field(default_factory=dict)
     _stop_prices: dict[tuple[int, int], float] = field(default_factory=dict)
     _cost_complete: bool = False
+    _activities_confirmed_free: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         """Preserve the original public report shape."""
@@ -213,6 +214,19 @@ async def check_plan_feasibility(
     has_strict_lower_bound = False
     unknown_cost_count = 0
     seen_lodging_cost_ids: set[str] = set()
+    managed_accom_ids = {str(x) for x in (constraints.get("managed_accommodation_place_ids") or ()) if x}
+    logi_min_dec = to_decimal_money(constraints.get("logistics_min_cost")) or Decimal("0.00")
+    logi_max_raw = constraints.get("logistics_max_cost")
+    logi_max_dec = to_decimal_money(logi_max_raw) if logi_max_raw is not None else None
+    logi_has_unknown = bool(constraints.get("logistics_has_unknown"))
+    logi_has_lb = bool(constraints.get("logistics_has_lower_bound"))
+    logi_has_strict_lb = bool(constraints.get("logistics_has_strict_lower_bound"))
+    has_logistics_budget = bool(
+        constraints.get("has_logistics_budget")
+        or logi_min_dec > 0
+        or logi_has_unknown
+        or logi_has_lb
+    )
     for n, stops in enumerate(days, 1):
         day = start_date + timedelta(days=n - 1)
         prefix = f"Ngày {day:%d/%m/%Y}"
@@ -238,7 +252,11 @@ async def check_plan_feasibility(
 
             cost_est = estimate_place_cost(place, party_size=party_size) if place is not None else None
             cost_verified = False
-            if place is None or cost_est is None:
+            if place is not None and pid and str(pid) in managed_accom_ids:
+                # Managed accommodation cost is already accounted for in logistics; never double-count.
+                cost_verified = True
+                report._stop_prices[slot] = 0.0
+            elif place is None or cost_est is None:
                 report._cost_complete = False
                 unknown_cost_count += 1
                 report.warnings.append(f"{prefix}: chưa xác minh giá vé tại {name}.")
@@ -293,6 +311,13 @@ async def check_plan_feasibility(
                     bounds = windows.get(n, ()) if windows is not None else (daily,)
                     if not any(a <= start < end <= b for a, b in bounds):
                         issue(f"{prefix}: {name} nằm ngoài khung giờ hoạt động.", slot)
+                    avg_dur = _read(place, "avg_duration_mins")
+                    if isinstance(avg_dur, int) and not isinstance(avg_dur, bool) and avg_dur >= 30:
+                        min_reasonable = max(15, avg_dur // 3)
+                        if 0 < (end - start) < min_reasonable:
+                            report.warnings.append(
+                                f"{prefix}: thời lượng tham quan tại {name} ({end - start} phút) ngắn hơn nhiều so với mức gợi ý ({avg_dur} phút)."
+                            )
                     hours_eval = evaluate_opening_hours(place, start, end, visit_date=day)
                     hours = hours_eval.fits
                     if hours is False:
@@ -392,8 +417,33 @@ async def check_plan_feasibility(
             if route_verified and route.get("traffic_status") == "HEAVY":
                 report.warnings.append(f"{label}: tuyến đường đang có độ trễ do ùn tắc.")
     report.estimated_cost = float(known_cost_dec.quantize(CENT, rounding=ROUND_HALF_UP))
+    # Capture activity certainty before folding in uncertain transport and room prices.
+    report._activities_confirmed_free = report._cost_complete and known_cost_dec == 0
     total_budget_dec = to_decimal_money(total_budget) or Decimal("0.00")
+    if has_logistics_budget:
+        if logi_has_unknown:
+            unknown_cost_count += 1
+            report._cost_complete = False
+        if logi_has_lb:
+            has_lower_bound = True
+            report._cost_complete = False
+        if logi_has_strict_lb:
+            has_strict_lower_bound = True
+        if logi_max_dec is not None and logi_max_dec > logi_min_dec:
+            uncertain_min_dec += logi_min_dec
+            uncertain_max_dec += logi_max_dec
+        elif logi_min_dec > 0:
+            uncertain_min_dec += logi_min_dec
+            if not logi_has_unknown and not logi_has_lb:
+                uncertain_max_dec += logi_min_dec
     min_floor_dec = (known_cost_dec + uncertain_min_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+    max_ceiling_dec: Decimal | None = (
+        None
+        if (has_lower_bound or unknown_cost_count > 0)
+        else (known_cost_dec + uncertain_max_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+    )
+    if max_ceiling_dec is not None and total_budget_dec > 0 and max_ceiling_dec > total_budget_dec:
+        report._cost_complete = False
     strict_over = total_budget_dec > 0 and (
         min_floor_dec > total_budget_dec or (has_strict_lower_bound and min_floor_dec >= total_budget_dec)
     )
@@ -421,7 +471,10 @@ async def check_plan_feasibility(
         report.warnings.append(status_msg)
     if skipped_routes:
         report.warnings.append("Chỉ kiểm tra các chặng liền kề điểm thay thế; các chặng khác chưa xác minh lại.")
-    report.warnings.append("Ước tính chỉ gồm chi phí điểm tham quan đã biết, chưa gồm phương tiện và lưu trú.")
+    if has_logistics_budget:
+        report.warnings.append("Ước tính đã tính kèm phương tiện/lưu trú và các điểm tham quan có giá xác định; chi phí ăn uống và khoản chưa rõ giá có thể phát sinh thêm.")
+    else:
+        report.warnings.append("Ước tính chỉ gồm chi phí điểm tham quan đã biết, chưa gồm phương tiện và lưu trú.")
     report.feasible = not report.issues
     report.verified = (
         bool(report._stop_verified) and all(report._stop_verified.values())

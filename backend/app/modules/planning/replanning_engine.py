@@ -10,9 +10,10 @@ from typing import Any, Literal
 import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
-from app.modules.recommendation.reranker import field, normalized, rank_places
+from app.modules.recommendation.reranker import can_repeat_across_days, field, normalized, rank_places
 from app.modules.planning.feasibility_checker import _coordinates, _minutes, replacement_scope
 from app.modules.planning.opening_hours_service import evaluate_opening_hours
+from app.modules.planning.place_cost_service import estimate_place_cost
 from app.modules.planning.prompts import NoticeTrigger, PlanDraft, format_replan_notice
 from app.modules.tool_usage.maps_service import haversine_km
 
@@ -155,10 +156,22 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
     except ValueError:
         slot_start, slot_end = None, None
     affected_coords = _coordinates(affected_place)
+    affected_is_lodging = can_repeat_across_days(affected_place)
+    transit_labels = {"flight", "bus", "train", "intercity_transport", "chuyến bay", "xe khách", "tàu hỏa"}
+    old_ticket_price = field(affected_place, "ticket_price")
+    if old_ticket_price is None:
+        affected_cost = estimate_place_cost(affected_place, party_size=1)
+        if affected_cost.known_exact is not None:
+            old_ticket_price = float(affected_cost.known_exact)
     used={stop.place_id for d in plan.days for stop in d.stops}; ranked=[]
     for place in candidates:
         pid=field(place,"id")
         if not pid or pid in used or field(place,"verification_status")!="verified": continue
+        cat_labels = {normalized(label) for label in str(field(place, "category") or "").split(",") if label.strip()}
+        if cat_labels & transit_labels or field(place, "kind") == "intercity_transport":
+            continue
+        if not affected_is_lodging and can_repeat_across_days(place):
+            continue
         if trigger=="rain" and field(place,"is_indoor") is not True: continue
         if slot_start is not None and slot_end is not None:
             hours_eval = evaluate_opening_hours(place, slot_start, slot_end, visit_date=visit_date)
@@ -195,7 +208,7 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
                     report = await check_feasible(changed)
                 scoped_check = getattr(report, "replacement_is_verified", None)
                 verified = (
-                    scoped_check(day_number, stop_index, field(affected_place, "ticket_price"), traffic=trigger == "traffic")
+                    scoped_check(day_number, stop_index, old_ticket_price, traffic=trigger == "traffic")
                     if scoped_check is not None else trigger != "traffic" and report.feasible and report.verified
                 )
                 if verified:

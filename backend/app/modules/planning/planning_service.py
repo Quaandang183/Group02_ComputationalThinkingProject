@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+from collections.abc import Mapping
 from datetime import datetime, timezone
+from decimal import Decimal
 from email.utils import parsedate_to_datetime
 
 import httpx
@@ -16,6 +19,7 @@ from app.modules.planning.feasibility_checker import (
 )
 from app.modules.planning.json_schemas import MAX_TRIP_DAYS
 from app.modules.planning.opening_hours_service import coerce_visit_date, trip_day_date
+from app.modules.planning.place_cost_service import estimate_place_cost, to_decimal_money
 from app.modules.planning.prompts import (
     PlanningResponse,
     build_planning_messages,
@@ -32,6 +36,85 @@ _MAX_RETRY_WAIT = 2
 _MIN_RETRY_SECONDS = 8
 _RETRYABLE = {408, 429, 500, 502, 503, 504}
 _LOGGER = logging.getLogger(__name__)
+
+
+def _sanitize_activity_budget(raw: object) -> dict | None:
+    """Keep only allowlisted, safe activity-budget fields for the Gemini payload."""
+    if not isinstance(raw, Mapping):
+        return None
+    allowed_keys = (
+        "currency",
+        "total_trip_budget_vnd",
+        "transport_min_vnd",
+        "transport_max_vnd",
+        "accommodation_min_vnd",
+        "accommodation_max_vnd",
+        "logistics_min_vnd",
+        "logistics_max_vnd",
+        "logistics_cost_status",
+        "lower_bound_operator",
+        "has_unknown_logistics_costs",
+        "has_lower_bound_logistics_costs",
+        "remaining_min_vnd",
+        "remaining_max_vnd",
+        "logistics_exceeds_budget",
+        "shortfall_min_vnd",
+        "within_budget_certain",
+        "scope_note",
+    )
+    sanitized = {k: raw[k] for k in allowed_keys if k in raw}
+    return sanitized or None
+
+
+def _sanitize_logistics_summary(raw: object) -> dict | None:
+    """Keep only allowlisted, non-PII transport/accommodation fields for Gemini."""
+    if not isinstance(raw, Mapping):
+        return None
+    t_keys = (
+        "direction",
+        "transport_mode",
+        "provider_name",
+        "departure_location",
+        "arrival_location",
+        "meeting_location",
+        "meeting_at",
+        "departure_at",
+        "arrival_at",
+        "passenger_count",
+        "booking_status",
+        "selection_state",
+        "cost_status",
+    )
+    a_keys = (
+        "place_id",
+        "name",
+        "accommodation_type",
+        "address",
+        "checkin_at",
+        "checkout_at",
+        "nights",
+        "room_count",
+        "unit_count",
+        "guest_count",
+        "latitude",
+        "longitude",
+        "booking_status",
+        "selection_state",
+        "cost_status",
+    )
+    transports = [
+        {k: leg.get(k) for k in t_keys if k in leg}
+        for leg in (raw.get("transportation") or ())
+        if isinstance(leg, Mapping) and leg.get("booking_status") != "CANCELLED"
+    ]
+    accommodations = [
+        {k: stay.get(k) for k in a_keys if k in stay}
+        for stay in (raw.get("accommodations") or ())
+        if isinstance(stay, Mapping) and stay.get("booking_status") != "CANCELLED"
+    ]
+    if not transports and not accommodations:
+        return None
+    return {"transportation": transports, "accommodations": accommodations}
 
 
 def _retry_delay(response: httpx.Response | None) -> float:
@@ -166,6 +249,15 @@ async def generate_plan(
         "total_budget_vnd", "budget_breakdown_vnd", "user_notes", "activity_windows",
         "transport_only_days", "fixed_events",
     ) if key in context}
+    raw_remaining = context.get("remaining_budget_for_activities_vnd")
+    if isinstance(raw_remaining, (int, float)) and not isinstance(raw_remaining, bool) and math.isfinite(raw_remaining) and raw_remaining >= 0:
+        payload["remaining_budget_for_activities_vnd"] = float(raw_remaining)
+    sanitized_activity_budget = _sanitize_activity_budget(context.get("activity_budget_vnd"))
+    if sanitized_activity_budget is not None:
+        payload["activity_budget_vnd"] = sanitized_activity_budget
+    sanitized_logistics = _sanitize_logistics_summary(context.get("logistics_summary"))
+    if sanitized_logistics is not None:
+        payload["logistics_summary"] = sanitized_logistics
     payload.update(places=places, required_place_ids=sorted(required))
     system, user = build_planning_messages(payload, include_schema=False)
     body = {
@@ -174,10 +266,30 @@ async def generate_plan(
         "generationConfig": {
             "responseMimeType": "application/json",
             "responseJsonSchema": planning_response_schema(),
-            "thinkingConfig": {"thinkingLevel": "LOW"},
             "temperature": 0.2,
         },
     }
+    # Use the provider defaults for 2.5 rather than sending a level meant for Gemini 3.
+    model = getattr(settings, "GEMINI_MODEL", "") or GEMINI_MODEL
+    if model.startswith("gemini-3"):
+        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "LOW"}
+    raw_party = context.get("party_size", 1)
+    party_size = raw_party if (isinstance(raw_party, int) and not isinstance(raw_party, bool) and raw_party >= 1) else 1
+    activity_budget_cap: Decimal | None = None
+    managed_accom_ids: set[str] = set()
+    if isinstance(context.get("activity_budget_vnd"), Mapping):
+        ab = context["activity_budget_vnd"]
+        managed_accom_ids = {str(x) for x in (ab.get("managed_accommodation_place_ids") or ()) if x}
+        activity_budget_cap = to_decimal_money(ab.get("remaining_max_vnd"))
+    elif context.get("remaining_budget_for_activities_vnd") is not None:
+        activity_budget_cap = to_decimal_money(context.get("remaining_budget_for_activities_vnd"))
+    elif context.get("total_budget_vnd") is not None:
+        activity_budget_cap = to_decimal_money(context.get("total_budget_vnd"))
+    if isinstance(sanitized_logistics, Mapping):
+        for stay in sanitized_logistics.get("accommodations", ()):
+            if isinstance(stay, Mapping) and stay.get("place_id"):
+                managed_accom_ids.add(str(stay["place_id"]))
+
     try:
         raw_json = await _request_draft(body)
         result = validate_planning_response(
@@ -189,6 +301,8 @@ async def generate_plan(
             transport_only_days=transport_set if transport_set else None,
         )
         seen: set[str] = set()
+        activities_min_cost = Decimal("0.00")
+        has_strict_lb = False
         if result.plan:
             for day in result.plan.days:
                 if day.day_number in transport_set:
@@ -212,8 +326,21 @@ async def generate_plan(
                     full_place = raw_places_by_id.get(stop.place_id, place)
                     if opening_hours_fit(full_place, start, end, visit_date=visit_date) is False:
                         raise ValueError("The stop is outside known opening hours")
+                    if stop.place_id not in managed_accom_ids:
+                        cost_est = estimate_place_cost(full_place, party_size=party_size)
+                        if cost_est.known_exact is not None:
+                            activities_min_cost += cost_est.known_exact
+                        elif (cost_est.is_range or cost_est.is_lower_bound) and cost_est.min_total is not None:
+                            activities_min_cost += cost_est.min_total
+                            if cost_est.is_lower_bound and cost_est.operator == ">":
+                                has_strict_lb = True
                     used_today.add(stop.place_id)
                     seen.add(stop.place_id)
+            if activity_budget_cap is not None and (
+                activities_min_cost > activity_budget_cap
+                or (has_strict_lb and activities_min_cost >= activity_budget_cap)
+            ):
+                raise ValueError("Planned activity costs exceed remaining activity budget")
         return result
     except (KeyError, IndexError, AttributeError, TypeError, ValueError) as exc:
         raise HTTPException(502, "Gemini trả về lịch trình không hợp lệ.") from exc
