@@ -210,7 +210,7 @@ function initProposalPage() {
     if (summaryPerPersonEl) {
       summaryPerPersonEl.textContent =
         dm.allocatedMin > 0 || dm.hasUnknown
-          ? dm.perPersonAllocatedDisplay
+          ? dm.perPersonAllocatedDisplay.replace(/\s*\/người$/i, '')
           : 'Chưa rõ giá';
     }
   }
