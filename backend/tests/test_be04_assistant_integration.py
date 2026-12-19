@@ -151,11 +151,13 @@ def test_c16_c17_c18_c22_c23_c24_c25_c26_c27_c38_c39_full_trip_chat_flow(client,
     ]
     db_session.commit()
 
-    # C17 & C18: On Day 1 (TRANSPORT_ONLY), snapshot has day1 TRANSPORT_ONLY + overnight fixed_events
+    # C17 & C18 (updated BE06.1): On Day 1 (TRANSPORT_ONLY), assistant reads overnight fixed_events
     monkeypatch.setattr(assistant_routes, "_local_now", lambda: datetime(2027, 1, 10, 19, 0, tzinfo=LOCAL_TZ))
     r_day1 = client.post(f"/api/v1/trips/{trip_id}/assistant/chat", json={"message": "Hôm nay đi đâu?"}, headers=h_owner)
     assert r_day1.status_code == 200
-    assert "Chưa có hoạt động nào được lưu cho hôm nay." in r_day1.json()["answer"]
+    day1_ans = r_day1.json()["answer"]
+    assert "21:00" in day1_ans and "Bến xe Miền Đông" in day1_ans
+    assert "22:00" in day1_ans and "tiếp tục sang hôm sau" in day1_ans
 
     # C16: On Day 2, asking today's itinerary returns Thác Datanla
     monkeypatch.setattr(assistant_routes, "_local_now", lambda: datetime(2027, 1, 11, 8, 0, tzinfo=LOCAL_TZ))
@@ -188,7 +190,7 @@ def test_c16_c17_c18_c22_c23_c24_c25_c26_c27_c38_c39_full_trip_chat_flow(client,
 
     r_flt_unk = client.post(f"/api/v1/trips/{trip_id}/assistant/chat", json={"message": "Vé máy bay đã đặt chưa?"}, headers=h_owner)
     assert r_flt_unk.status_code == 200
-    assert "chưa xác minh" in r_flt_unk.json()["answer"]
+    assert "chưa có thông tin" in r_flt_unk.json()["answer"]
     assert "chưa đặt" not in r_flt_unk.json()["answer"]
 
     r_stay_pend = client.post(f"/api/v1/trips/{trip_id}/assistant/chat", json={"message": "Đặt phòng chưa?"}, headers=h_owner)
@@ -227,10 +229,11 @@ def test_c16_c17_c18_c22_c23_c24_c25_c26_c27_c38_c39_full_trip_chat_flow(client,
     assert "FTL-999111" not in str(snap)
     assert "079099887766" not in str(snap)
 
-    # Verify AI handoff gap honestly (assistant_service does not yet have "homestay" alias)
+    # Verify homestay alias now works directly (BE06.1 selective AI integration)
     r_homestay = client.post(f"/api/v1/trips/{trip_id}/assistant/chat", json={"message": "Đặt homestay chưa?"}, headers=h_owner)
     assert r_homestay.status_code == 200
-    # Snapshot DOES have the lodging booking ready for AI Integration, while current assistant_service falls back
+    assert "Homestay Rừng Thông" in r_homestay.json()["answer"]
+    assert "đã hủy" in r_homestay.json()["answer"]
     assert any(b["kind"] == "lodging" and b["label"] == "Homestay Rừng Thông" for b in snap["bookings"])
 
 

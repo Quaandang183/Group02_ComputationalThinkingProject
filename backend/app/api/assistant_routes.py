@@ -87,6 +87,7 @@ async def assistant_chat(
             user_id=requested_user_id,
             current_item_id=payload.current_item_id,
             today=today,
+            now=now,
         )
         if snapshot is not None:
             captured["snapshot"] = snapshot

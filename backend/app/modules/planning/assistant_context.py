@@ -86,6 +86,7 @@ _SAFE_ACCOMMODATION_FIELDS = (
     "room_capacity",
     "room_count_source",
     "pricing_mode",
+    "price_per_room_per_night",
     "total_cost",
     "total_cost_min",
     "total_cost_max",
@@ -159,8 +160,10 @@ _SAFE_BUDGET_FIELDS = (
     "within_budget_certain",
     "estimated_min_total",
     "estimated_max_total",
+    "per_person_estimated",
     "has_lower_bound_costs",
     "has_price_range_costs",
+    "budget_warnings",
 )
 
 
@@ -295,6 +298,7 @@ _STRUCTURAL_SAFE_KEYS = frozenset({
     "departure_at",
     "arrival_at",
     "meeting_at",
+    "current_time",
     "day_type",
     "status",
     "booking_status",
@@ -456,6 +460,7 @@ def build_authorized_trip_snapshot(
     user_id: str,
     current_item_id: str | None = None,
     today: date | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any] | None:
     """Assemble a fresh, strictly authorized, read-only trip snapshot from DB.
 
@@ -477,7 +482,10 @@ def build_authorized_trip_snapshot(
     if user_id not in member_ids:
         return None
 
-    local_today = today or datetime.now(LOCAL_TZ).date()
+    local_now = now.astimezone(LOCAL_TZ) if (now is not None and now.tzinfo is not None) else (
+        now.replace(tzinfo=LOCAL_TZ) if now is not None else None
+    )
+    local_today = today or (local_now.date() if local_now is not None else datetime.now(LOCAL_TZ).date())
     meta = _meta(trip)
     revision = _revision(meta)
     start_d = _as_local_date(trip.start_date)
@@ -710,6 +718,9 @@ def build_authorized_trip_snapshot(
     return _sanitize_nested({
         "trip_id": trip.id,
         "revision": revision,
+        "party_size": party_size,
+        "current_time": local_now.isoformat() if local_now is not None else None,
+        "accommodation_required": logistics.get("accommodation_required"),
         "destination": trip.destination_city,
         "origin_city": schedule.origin_city if schedule is not None else None,
         "start_date": start_d.isoformat() if start_d else None,
