@@ -23,7 +23,7 @@ def _normal(text:str|None)->str:
 def list_cultural_places(city:str=Query(min_length=1,max_length=100),limit:int=Query(default=30,ge=1,le=100),db:Session=Depends(get_db)):
     """Keep original endpoint and response shape for existing callers."""
     try:places=explore_cultural_places(db,city=city,limit=limit)
-    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(422,"Tham số tìm kiếm địa điểm văn hóa không hợp lệ.") from exc
     return {"city":city.strip(),"count":len(places),"places":places}
 
 
@@ -46,9 +46,10 @@ def explore(destination:str=Query("Đà Lạt",min_length=1,max_length=100),cate
 
 def _notice_public(row:Notification,places:dict)->dict:
     payload=dict(row.action_payload or {});suggested=places.get(payload.get("suggested_place_id"));resolved=bool(payload.get("resolved") or payload.get("dismissed"))
-    can_act=bool(suggested and suggested.verification_status=="verified" and payload.get("item_id") and not resolved)
+    is_conflict=row.type in {"WEATHER","TRAFFIC","CLOSED"} and bool(payload.get("item_id"))
+    can_act=bool(is_conflict and suggested and suggested.verification_status=="verified" and bool(payload.get("verified")) and not resolved)
     types={"WEATHER":"WEATHER_ALERT","TRAFFIC":"TRAFFIC_ALERT","GROUP":"GROUP_ACTIVITY","CHECKIN":"SCHEDULE_REMINDER","CLOSED":"SCHEDULE_REMINDER"}
-    return {"notification_id":str(row.id),"trip_id":row.trip_id,"type":types.get(row.type,row.type),"title":row.title,"message":row.message,"is_read":row.is_read,"created_at":_iso(row.created_at),"resolved":resolved,"action_required":can_act,"conflict_payload":{"item_id":payload.get("item_id"),"reason":{"rain":"WEATHER_RAIN","traffic":"TRAFFIC_DELAY","closure":"PLACE_UNVERIFIED"}.get(payload.get("trigger")),"suggested_place":place_public(suggested) if suggested else None,"verified":bool(payload.get("verified"))} if payload.get("item_id") else None}
+    return {"notification_id":str(row.id),"trip_id":row.trip_id,"type":types.get(row.type,row.type),"title":row.title,"message":row.message,"is_read":row.is_read,"created_at":_iso(row.created_at),"resolved":resolved,"action_required":can_act,"conflict_payload":{"item_id":payload.get("item_id"),"reason":{"rain":"WEATHER_RAIN","traffic":"TRAFFIC_DELAY","closure":"PLACE_UNVERIFIED"}.get(payload.get("trigger")),"suggested_place":place_public(suggested) if suggested else None,"verified":bool(payload.get("verified"))} if is_conflict else None}
 
 
 @router.get("/notifications")

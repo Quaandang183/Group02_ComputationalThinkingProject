@@ -5,23 +5,55 @@
 
 BEGIN;
 
--- 1. Verify existing `places` table & detect type mismatches if columns already exist
+-- 1. Verify existing `places` table & detect type mismatches if any of the 6 columns already exist
 DO $$
 DECLARE
     col_type text;
 BEGIN
+    IF to_regclass('places') IS NULL THEN
+        RAISE EXCEPTION 'Table places does not exist in schema %', current_schema();
+    END IF;
+
     SELECT data_type INTO col_type
     FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'places' AND column_name = 'price_metadata';
+    WHERE table_schema = current_schema() AND table_name = 'places' AND column_name = 'price_metadata';
     IF col_type IS NOT NULL AND col_type NOT IN ('jsonb', 'json') THEN
         RAISE EXCEPTION 'Column places.price_metadata already exists with unexpected type: %', col_type;
     END IF;
 
     SELECT data_type INTO col_type
     FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'places' AND column_name = 'opening_schedule';
+    WHERE table_schema = current_schema() AND table_name = 'places' AND column_name = 'opening_schedule';
     IF col_type IS NOT NULL AND col_type NOT IN ('jsonb', 'json') THEN
         RAISE EXCEPTION 'Column places.opening_schedule already exists with unexpected type: %', col_type;
+    END IF;
+
+    SELECT data_type INTO col_type
+    FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'places' AND column_name = 'weather_suitability';
+    IF col_type IS NOT NULL AND col_type NOT IN ('character varying', 'text') THEN
+        RAISE EXCEPTION 'Column places.weather_suitability already exists with unexpected type: %', col_type;
+    END IF;
+
+    SELECT data_type INTO col_type
+    FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'places' AND column_name = 'source_type';
+    IF col_type IS NOT NULL AND col_type NOT IN ('character varying', 'text') THEN
+        RAISE EXCEPTION 'Column places.source_type already exists with unexpected type: %', col_type;
+    END IF;
+
+    SELECT data_type INTO col_type
+    FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'places' AND column_name = 'verified_at';
+    IF col_type IS NOT NULL AND col_type NOT IN ('timestamp with time zone') THEN
+        RAISE EXCEPTION 'Column places.verified_at already exists with unexpected type: %', col_type;
+    END IF;
+
+    SELECT data_type INTO col_type
+    FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'places' AND column_name = 'opening_hours_raw';
+    IF col_type IS NOT NULL AND col_type NOT IN ('text', 'character varying') THEN
+        RAISE EXCEPTION 'Column places.opening_hours_raw already exists with unexpected type: %', col_type;
     END IF;
 END $$;
 

@@ -1,14 +1,22 @@
+"""Unit tests for feasibility_checker and route_optimizer against actual module interfaces."""
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+
 import pytest
-from app.modules.planning.feasibility_checker import FeasibilityChecker
-from app.modules.planning.route_optimizer import RouteOptimizer
+
+from app.modules.planning.feasibility_checker import check_plan_feasibility
+from app.modules.planning.route_optimizer import optimize_route_greedy, route_length_km
+
+TRIP_DAY = date(2026, 12, 20)
 
 
-# --- FIXTURE DỮ LIỆU MẪU (MOCK) ---
 @pytest.fixture
 def sample_places():
     return [
         {
-            "id": 1,
+            "id": "1",
             "name": "Bảo tàng Chứng tích Chiến tranh",
             "latitude": 10.7795,
             "longitude": 106.6921,
@@ -17,10 +25,11 @@ def sample_places():
             "avg_duration_mins": 90,
             "ticket_price": 40000,
             "is_indoor": True,
+            "verification_status": "verified",
             "attraction_score": 9.2,
         },
         {
-            "id": 2,
+            "id": "2",
             "name": "Dinh Độc Lập",
             "latitude": 10.7769,
             "longitude": 106.6953,
@@ -29,20 +38,47 @@ def sample_places():
             "avg_duration_mins": 120,
             "ticket_price": 65000,
             "is_indoor": True,
+            "verification_status": "verified",
             "attraction_score": 9.5,
         },
         {
-            "id": 3,
+            "id": "3",
             "name": "Chợ Bến Thành",
             "latitude": 10.7725,
             "longitude": 106.6980,
             "open_time": "06:00",
             "close_time": "19:00",
             "avg_duration_mins": 60,
-            "ticket_price": 500000,  # Chi phí ăn uống/mua sắm ước tính
+            "ticket_price": 500000,
             "is_indoor": True,
+            "verification_status": "verified",
             "attraction_score": 8.8,
         },
+    ]
+
+
+async def _mock_route_provider(origin, destination, mode="driving"):
+    return {
+        "distance_km": 1.2,
+        "duration_mins": 10,
+        "source": "tomtom_routes",
+        "verified": True,
+        "traffic_status": "NORMAL",
+        "traffic_delay_mins": 0,
+    }
+
+
+def _places_map(sample_places):
+    return {p["id"]: p for p in sample_places}
+
+
+def _good_forecast():
+    return [
+        {
+            "date": TRIP_DAY.isoformat(),
+            "available": True,
+            "rain_probability_percent": 10.0,
+        }
     ]
 
 
@@ -53,73 +89,140 @@ def sample_places():
 def test_budget_too_low(sample_places):
     """Edge Case 1: Tổng chi phí vượt quá ngân sách cho phép."""
     itinerary = [
-        {"place_id": 1, "start_time": "08:00", "end_time": "09:30", "estimated_cost": 40000},
-        {"place_id": 3, "start_time": "10:00", "end_time": "11:00", "estimated_cost": 500000},
+        {"place_id": "1", "start_time": "08:00", "end_time": "09:30"},
+        {"place_id": "3", "start_time": "10:00", "end_time": "11:00"},
     ]
-    total_budget = 200000  # Thấp hơn tổng 540,000
-
-    result = FeasibilityChecker.check_budget(itinerary, total_budget)
-
-    assert result["is_feasible"] is False
-    assert result["error_code"] == "BUDGET_EXCEEDED"
-    assert result["over_budget_amount"] == 340000
+    report = asyncio.run(
+        check_plan_feasibility(
+            [itinerary],
+            _places_map(sample_places),
+            start_date=TRIP_DAY,
+            total_budget=200000,
+            party_size=1,
+            forecasts=_good_forecast(),
+            route_provider=_mock_route_provider,
+        )
+    )
+    assert report.feasible is False
+    assert report.estimated_cost == 540000.0
+    assert any("budget" in issue.lower() or "ngân sách" in issue.lower() for issue in report.issues)
 
 
 def test_place_closed_at_arrival_time(sample_places):
     """Edge Case 2: Giờ đến nằm ngoài khung giờ mở cửa của địa điểm."""
-    place = sample_places[1]  # Dinh Độc Lập mở 08:00 - 16:30
-    item_too_late = {"place_id": 2, "start_time": "16:45", "end_time": "18:45"}
+    itinerary = [{"place_id": "2", "start_time": "16:45", "end_time": "18:45"}]
+    report = asyncio.run(
+        check_plan_feasibility(
+            [itinerary],
+            _places_map(sample_places),
+            start_date=TRIP_DAY,
+            total_budget=500000,
+            party_size=1,
+            forecasts=_good_forecast(),
+            route_provider=_mock_route_provider,
+        )
+    )
+    assert report.feasible is False
+    assert any("opening hours" in issue.lower() or "mở cửa" in issue.lower() for issue in report.issues)
 
-    result = FeasibilityChecker.check_opening_hours(item_too_late, place)
 
-    assert result["is_feasible"] is False
-    assert result["error_code"] == "PLACE_CLOSED"
-
-
-def test_travel_and_visit_exceeds_daily_limit():
-    """Edge Case 3: Thời gian di chuyển + tham quan bị lố giờ kết thúc ngày (VD: sau 22:00)."""
+def test_travel_and_visit_exceeds_daily_limit(sample_places):
+    """Edge Case 3: Thời gian tham quan vượt quá giới hạn kết thúc ngày (22:00)."""
+    # Scenario A (BE-01-R): two-stop late schedule exceeding daily_end="22:00".
     itinerary = [
-        {"place_id": 1, "start_time": "18:00", "end_time": "20:00", "travel_time_mins": 45},
-        {"place_id": 2, "start_time": "20:45", "end_time": "22:45", "travel_time_mins": 30},
+        {"place_id": "1", "start_time": "18:00", "end_time": "20:00"},
+        {"place_id": "2", "start_time": "20:45", "end_time": "22:45"},
     ]
-    daily_end_limit = "22:00"
+    report = asyncio.run(
+        check_plan_feasibility(
+            [itinerary],
+            _places_map(sample_places),
+            start_date=TRIP_DAY,
+            total_budget=500000,
+            party_size=1,
+            daily_end="22:00",
+            forecasts=_good_forecast(),
+            route_provider=_mock_route_provider,
+        )
+    )
+    assert report.feasible is False
+    assert any("khung giờ hoạt động" in issue.lower() or "outside the planned day" in issue.lower() for issue in report.issues)
 
-    result = FeasibilityChecker.check_daily_time_limit(itinerary, daily_end_limit)
+    # Scenario B (PR #34): single open-late place (close_time 23:00) still rejected by daily_end="22:00".
+    late_places = [{**sample_places[0], "close_time": "23:00"}]
+    late_report = asyncio.run(
+        check_plan_feasibility(
+            [[{"place_id": "1", "start_time": "20:45", "end_time": "22:45"}]],
+            _places_map(late_places),
+            start_date=TRIP_DAY,
+            total_budget=500000,
+            party_size=1,
+            daily_end="22:00",
+            forecasts=_good_forecast(),
+            route_provider=_mock_route_provider,
+        )
+    )
+    assert late_report.feasible is False
+    assert any("khung giờ hoạt động" in issue for issue in late_report.issues)
 
-    assert result["is_feasible"] is False
-    assert result["error_code"] == "DAILY_TIME_EXCEEDED"
 
-
-def test_manual_edit_causes_time_overlap():
-    """Edge Case 4: Người dùng chỉnh sửa lịch trình thủ công gây trùng giờ giữa 2 điểm."""
+def test_manual_edit_causes_time_overlap(sample_places):
+    """Edge Case 4: Chỉnh sửa thủ công gây trùng giờ giữa 2 điểm."""
     itinerary = [
-        {"place_id": 1, "start_time": "09:00", "end_time": "11:00", "travel_time_mins": 15},
-        # Điểm 2 bắt đầu lúc 10:30 -> trùng với điểm 1 (kết thúc 11:00)
-        {"place_id": 2, "start_time": "10:30", "end_time": "12:00", "travel_time_mins": 10},
+        {"place_id": "1", "start_time": "09:00", "end_time": "11:00"},
+        {"place_id": "2", "start_time": "10:30", "end_time": "12:00"},
     ]
-
-    result = FeasibilityChecker.check_time_overlap(itinerary)
-
-    assert result["is_feasible"] is False
-    assert result["error_code"] == "TIME_OVERLAP"
-    assert result["conflicting_items"] == (1, 2)
+    report = asyncio.run(
+        check_plan_feasibility(
+            [itinerary],
+            _places_map(sample_places),
+            start_date=TRIP_DAY,
+            total_budget=500000,
+            party_size=1,
+            forecasts=_good_forecast(),
+            route_provider=_mock_route_provider,
+        )
+    )
+    assert report.feasible is False
+    assert any("overlap" in issue.lower() or "trùng giờ" in issue.lower() for issue in report.issues)
 
 
 def test_valid_feasible_itinerary(sample_places):
-    """Happy Path: Lịch trình thỏa mãn cả ngân sách, giờ mở cửa, không trùng giờ, không lố giờ."""
+    """Happy Path: Lịch trình thỏa mãn ngân sách, giờ mở cửa, không trùng giờ, đủ thời gian di chuyển."""
     itinerary = [
-        {"place_id": 1, "start_time": "08:00", "end_time": "09:30", "travel_time_mins": 0, "estimated_cost": 40000},
-        {"place_id": 2, "start_time": "10:00", "end_time": "12:00", "travel_time_mins": 15, "estimated_cost": 65000},
+        {"place_id": "1", "start_time": "08:00", "end_time": "09:30"},
+        {"place_id": "2", "start_time": "10:00", "end_time": "12:00"},
     ]
-    result = FeasibilityChecker.validate_all(
-        itinerary=itinerary,
-        places_map={p["id"]: p for p in sample_places},
-        total_budget=500000,
-        daily_end_limit="22:00",
+    report = asyncio.run(
+        check_plan_feasibility(
+            [itinerary],
+            _places_map(sample_places),
+            start_date=TRIP_DAY,
+            total_budget=500000,
+            party_size=1,
+            daily_end="22:00",
+            forecasts=_good_forecast(),
+            route_provider=_mock_route_provider,
+        )
     )
+    assert report.feasible is True
+    assert report.verified is True
+    assert report.issues == []
 
-    assert result["is_feasible"] is True
-    assert result["errors"] == []
+    # PR #34 scenario: default daily_end="24:00" and without explicit forecast for indoor-only verified places.
+    indoor_default_report = asyncio.run(
+        check_plan_feasibility(
+            [itinerary],
+            _places_map(sample_places),
+            start_date=TRIP_DAY,
+            total_budget=500000,
+            party_size=1,
+            route_provider=_mock_route_provider,
+        )
+    )
+    assert indoor_default_report.feasible is True
+    assert indoor_default_report.verified is True
+    assert indoor_default_report.issues == []
 
 
 # ==========================================
@@ -128,11 +231,14 @@ def test_valid_feasible_itinerary(sample_places):
 
 def test_route_optimizer_minimizes_distance(sample_places):
     """Kiểm tra thuật toán sắp xếp thứ tự tham quan giúp tổng quãng đường ngắn hơn thứ tự đi vòng."""
-    # Thứ tự đi vòng: Bảo tàng (1) -> Chợ Bến Thành (3) -> Dinh Độc Lập (2)
     unoptimized_order = [sample_places[0], sample_places[2], sample_places[1]]
+    start = (sample_places[0]["latitude"], sample_places[0]["longitude"])
 
-    optimized = RouteOptimizer.optimize_route(unoptimized_order, start_point=sample_places[0])
+    # Without explicit start (BE-01-R) and with explicit start anchor (PR #34).
+    optimized_no_start = optimize_route_greedy(unoptimized_order)
+    assert [p["id"] for p in optimized_no_start] == ["1", "2", "3"]
+    assert route_length_km(optimized_no_start) <= route_length_km(unoptimized_order)
 
-    # Thứ tự tối ưu từ Bảo tàng (1) phải đi qua Dinh Độc Lập (2) rồi mới tới Chợ Bến Thành (3)
-    optimized_ids = [p["id"] for p in optimized]
-    assert optimized_ids == [1, 2, 3]
+    optimized_with_start = optimize_route_greedy(unoptimized_order, start=start)
+    assert [p["id"] for p in optimized_with_start] == ["1", "2", "3"]
+    assert route_length_km(optimized_with_start, start=start) < route_length_km(unoptimized_order, start=start)

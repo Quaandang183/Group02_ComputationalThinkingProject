@@ -15,6 +15,7 @@ async def get_current_user(
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User no longer exists",
+            detail="Tài khoản không còn tồn tại hoặc đã bị vô hiệu hóa.",
+            headers={"WWW-Authenticate": "Bearer"},
         )
     return user
