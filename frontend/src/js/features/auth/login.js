@@ -75,15 +75,22 @@ function initLoginPage() {
 
   if (!form || !identityInput || !pwdInput || !submitBtn) return;
 
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const prefillEmail = (params.get('email') || '').trim();
+    if (prefillEmail && !identityInput.value.trim()) {
+      identityInput.value = prefillEmail;
+    }
+  } catch {
+    // Ignore malformed query string
+  }
+
   forgotBtn?.addEventListener('click', () => {
-    const emailVal = identityInput.value.trim();
-    showToast(
-      emailVal
-        ? `Hướng dẫn đặt lại mật khẩu sẽ được gửi tới "${emailVal}" nếu tài khoản tồn tại.`
-        : 'Vui lòng nhập email của bạn để nhận hướng dẫn đặt lại mật khẩu.',
-      'info',
-      3400
-    );
+    const identityVal = identityInput.value.trim();
+    const targetUrl = identityVal
+      ? `reset_password.html?email=${encodeURIComponent(identityVal)}`
+      : 'reset_password.html';
+    window.location.href = targetUrl;
   });
 
   const banner = createFeedbackBanner(form, submitBtn);
@@ -165,6 +172,13 @@ function initLoginPage() {
   if (submitBtn.type !== 'submit') {
     submitBtn.addEventListener('click', handleLoginSubmit);
   }
+
+  ['btnLoginGoogle', 'btnLoginApple'].forEach((btnId) => {
+    const socialBtn = document.getElementById(btnId);
+    socialBtn?.addEventListener('click', () => {
+      showToast('Đăng nhập nhanh bằng Google/Apple đang được hoàn thiện. Vui lòng dùng Email & Mật khẩu.', 'info', 3000);
+    });
+  });
 }
 
 if (document.readyState === 'loading') {

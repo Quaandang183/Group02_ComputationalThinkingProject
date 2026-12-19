@@ -33,7 +33,7 @@
           <button type="button" class="map-trip-selector-btn" id="btnTripSelector" aria-haspopup="listbox" aria-expanded="false" title="Chọn chuyến đi">
             <div class="trip-selector-left">
               <span class="trip-pin-icon" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
                   <circle cx="12" cy="10" r="3"></circle>
                 </svg>
@@ -82,7 +82,7 @@
 
         <!-- Selected Place Detail Card (updates on marker/stop tap) -->
         <article class="map-place-detail-card" id="mapSelectedPlaceCard" aria-label="Thông tin điểm đến đang chọn">
-          <img src="../../images/destinations/dest_temple.png" alt="Địa điểm" class="map-place-thumb" id="mapCardImg">
+          <img src="../../images/destinations/dinh_iii_bao_dai.png" alt="Địa điểm" class="map-place-thumb" id="mapCardImg">
           <div class="map-place-info">
             <div class="map-place-top-row">
               <span class="map-place-badge" id="mapCardBadge">Điểm #1 · Ngày 1</span>
@@ -95,41 +95,27 @@
             </div>
             <div class="map-place-distance" id="mapCardDistance">Chạm Định vị để tính khoảng cách</div>
           </div>
-          <button type="button" class="map-btn-dir-inline" id="btnSelectedPlaceDirections" title="Mở chỉ đường Google Maps">
-            <span>Chỉ đường</span>
-            <img src="../../images/icons/icon_external_link.svg" alt="" width="13" height="13">
-          </button>
         </article>
 
         <!-- Compact Scrollable Stops List -->
         <div class="map-stops-track" id="mapStopsTrack" aria-label="Danh sách các điểm dừng trong ngày"></div>
 
+        <!-- Primary TDTT Orange CTA -->
+        <button type="button" class="map-btn-gmaps-full" id="btnSelectedPlaceDirections" title="Mở chỉ đường Google Maps">
+          <span>Mở trong Google Maps</span>
+          <img src="../../images/icons/icon_external_link.svg" alt="" width="14" height="14" style="filter: brightness(0) invert(1);">
+        </button>
+
       </section>
 
-      <!-- Bottom Navigation Bar (STRICT: không bị bản đồ che khuất, 1 hàng ngang) -->
-      <nav class="bottom-nav-static-container" aria-label="Điều hướng chính">
-        <a href="home.html" class="dock-btn-row">
-          <img src="../../images/icons/icon-home.svg" alt="Home">
-          <span>Trang chủ</span>
-        </a>
-        <a href="itinerary.html" class="dock-btn-row" id="mapNavItineraryLink">
-          <img src="../../images/icons/icon-calendar.svg" alt="Itinerary">
-          <span>Lịch trình</span>
-        </a>
-        <a href="map.html" class="dock-btn-row active">
-          <img src="../../images/icons/icon-map.svg" alt="Map">
-          <span>Bản đồ</span>
-        </a>
-        <a href="../account/profile.html" class="dock-btn-row">
-          <img src="../../images/icons/icon-user.svg" alt="Profile">
-          <span>Cá nhân</span>
-        </a>
-      </nav>
+      <!-- Shared TDTT Bottom Navigation Bar -->
+      <app-bottom-bar active="map"></app-bottom-bar>
 
     </div>
 
   </div>
 
+  <script type="module" src="../../js/components/BottomBar.js"></script>
   <script type="module" src="../../js/features/map/map.js"></script>
 </body>
 

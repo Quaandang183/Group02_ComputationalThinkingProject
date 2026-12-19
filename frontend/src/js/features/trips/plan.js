@@ -4,6 +4,7 @@
  * Kết nối form lập kế hoạch với POST /api/v1/trips/generate qua tripsService.
  */
 
+import { requireAuth, escapeHtml } from '../../core/auth-storage.js';
 import { tripsService } from '../../services/trips.service.js';
 import '../../core/config.js';
 import {
@@ -11,24 +12,36 @@ import {
   showToast,
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
+import { enhanceSelectWithMapsDropdown } from '../../components/custom-select.js';
 
 const MIN_BUDGET_VND = 200000;
 
+/**
+ * Danh sách điểm đến ĐÃ CÓ DỮ LIỆU ĐẦY ĐỦ trong hệ thống (tuyến TP.HCM <-> Đà Lạt).
+ * Các tỉnh/thành khác sẽ hiển thị nhãn "Chưa hỗ trợ dữ liệu" và không cho chọn bừa.
+ */
+const SUPPORTED_DESTINATIONS = ['Đà Lạt, Lâm Đồng'];
+
 const PROVINCES_LIST = [
-  'An Giang', 'Bà Rịa - Vũng Tàu', 'Bắc Giang', 'Bắc Kạn', 'Bạc Liêu',
-  'Bắc Ninh', 'Bến Tre', 'Bình Định', 'Bình Dương', 'Bình Phước',
-  'Bình Thuận', 'Cà Mau', 'Cần Thơ', 'Cao Bằng', 'Đà Lạt, Lâm Đồng',
-  'Đà Nẵng', 'Đắk Lắk', 'Đắk Nông', 'Điện Biên', 'Đồng Nai',
-  'Đồng Tháp', 'Gia Lai', 'Hà Giang', 'Hà Nam', 'Hà Nội',
-  'Hà Tĩnh', 'Hải Dương', 'Hải Phòng', 'Hậu Giang', 'Hòa Bình',
-  'Hưng Yên', 'Khánh Hòa (Nha Trang)', 'Kiên Giang (Phú Quốc)', 'Kon Tum', 'Lai Châu',
-  'Lâm Đồng', 'Lạng Sơn', 'Lào Cai (Sa Pa)', 'Long An', 'Nam Định',
-  'Nghệ An', 'Ninh Bình', 'Ninh Thuận', 'Phú Thọ', 'Phú Yên',
-  'Quảng Bình', 'Quảng Nam (Hội An)', 'Quảng Ngãi', 'Quảng Ninh', 'Quảng Trị',
-  'Sóc Trăng', 'Sơn La', 'Tây Ninh', 'Thái Bình', 'Thái Nguyên',
-  'Thanh Hóa', 'Thừa Thiên Huế', 'Tiền Giang', 'TP. Hồ Chí Minh', 'Trà Vinh',
-  'Tuyên Quang', 'Vĩnh Long', 'Vĩnh Phúc', 'Yên Bái'
+  'Đà Lạt, Lâm Đồng',
+  'Đà Nẵng', 'Hà Nội', 'Khánh Hòa (Nha Trang)', 'Kiên Giang (Phú Quốc)',
+  'Lào Cai (Sa Pa)', 'Ninh Bình', 'Quảng Nam (Hội An)', 'Thừa Thiên Huế',
+  'TP. Hồ Chí Minh', 'Bà Rịa - Vũng Tàu', 'Cần Thơ', 'Hà Giang', 'Quảng Ninh'
 ];
+
+function isSupportedDestination(name) {
+  const q = cleanStr(name);
+  if (!q) return false;
+  return SUPPORTED_DESTINATIONS.some((sup) => {
+    const s = cleanStr(sup);
+    return q === s || s.includes(q) || q.includes(s.split(',')[0].trim());
+  });
+}
+
+function getTodayMidnight() {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
 
 function cleanStr(s) {
   return String(s || '')
@@ -136,8 +149,39 @@ function setFieldError(fieldGroupEl, inputContainerEl, errorId, message) {
 
 function initPlanPage() {
   initGlobalNetworkAndKeyboardGuard();
+  if (!requireAuth()) return;
   const formPlan = document.getElementById('planTripPageForm');
+  const btnPlanBack = document.getElementById('btnPlanBack');
+
+  btnPlanBack?.addEventListener('click', (e) => {
+    e.preventDefault();
+    try {
+      if (window.history.length > 1 && document.referrer) {
+        const ref = new URL(document.referrer);
+        if (ref.origin === window.location.origin && !ref.pathname.endsWith('/plan.html')) {
+          window.history.back();
+          return;
+        }
+      }
+    } catch {
+      // Ignore referrer parse errors and fallback cleanly
+    }
+    window.location.href = 'home.html';
+  });
   const inputTripName = document.getElementById('planTripName');
+  const selectOriginCity = document.getElementById('planOriginCity');
+  const originCityContainer = document.getElementById('originCityContainer');
+  const transportModeContainer = document.getElementById('transportModeContainer');
+  const stayTypeContainer = document.getElementById('stayTypeContainer');
+  const inputOriginAddress = document.getElementById('planOriginAddress');
+  const selectTransportMode = document.getElementById('planTransportMode');
+  const inputDepartureTime = document.getElementById('planDepartureTime');
+  const selectStayType = document.getElementById('planStayType');
+  const inputStayRooms = document.getElementById('planStayRooms');
+  const stayRoomsContainer = document.getElementById('stayRoomsContainer');
+  const btnRoomsMinus = document.getElementById('btnRoomsMinus');
+  const btnRoomsPlus = document.getElementById('btnRoomsPlus');
+
   const inputDest = document.getElementById('planDestination');
   const destContainer = document.getElementById('destInputContainer');
   const departFrame = document.getElementById('departSuggestionFrame');
@@ -176,12 +220,35 @@ function initPlanPage() {
     return;
   }
 
+  const originGroup = originCityContainer?.closest('.plan-field-group');
   const destGroup = destContainer?.closest('.plan-field-group');
   const datesGroup = datesContainer?.closest('.plan-field-group');
   const adultsContainer = inputAdults.closest('.plan-input-container');
   const adultsGroup = inputAdults.closest('.plan-field-group');
   const budgetContainer = inputBudget.closest('.plan-input-container');
   const budgetGroup = inputBudget.closest('.plan-field-group');
+
+  if (selectOriginCity && originCityContainer) {
+    enhanceSelectWithMapsDropdown(selectOriginCity, {
+      anchorEl: originCityContainer,
+      placeholder: 'Chọn điểm xuất phát',
+      defaultSubtitle: 'Điểm khởi hành hỗ trợ'
+    });
+  }
+  if (selectTransportMode && transportModeContainer) {
+    enhanceSelectWithMapsDropdown(selectTransportMode, {
+      anchorEl: transportModeContainer,
+      placeholder: 'Chọn phương tiện',
+      showLeadingIcon: false
+    });
+  }
+  if (selectStayType && stayTypeContainer) {
+    enhanceSelectWithMapsDropdown(selectStayType, {
+      anchorEl: stayTypeContainer,
+      placeholder: 'Chọn lưu trú',
+      showLeadingIcon: false
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // 1. Pre-fill destination from URL query (?destination=...)
@@ -191,9 +258,13 @@ function initPlanPage() {
     const destParam = params.get('destination');
     if (destParam && destParam.trim()) {
       const q = cleanStr(destParam);
-      const matched = PROVINCES_LIST.find((p) => cleanStr(p) === q) ||
-        PROVINCES_LIST.find((p) => cleanStr(p).includes(q));
-      inputDest.value = matched || destParam.trim();
+      if (isSupportedDestination(destParam)) {
+        const matched = SUPPORTED_DESTINATIONS.find((p) => cleanStr(p) === q || cleanStr(p).includes(q));
+        inputDest.value = matched || SUPPORTED_DESTINATIONS[0];
+      } else {
+        inputDest.value = SUPPORTED_DESTINATIONS[0];
+        showToast(`"${destParam.trim()}" hiện chưa có dữ liệu. Đã chọn điểm đến hỗ trợ: ${SUPPORTED_DESTINATIONS[0]}.`, 'info', 3000);
+      }
     }
   } catch {
     // Ignore invalid query string
@@ -221,20 +292,29 @@ function initPlanPage() {
     }
 
     filtered.forEach((prov) => {
+      const supported = isSupportedDestination(prov);
       const item = document.createElement('div');
-      item.className = 'depart-province-item';
+      item.className = `depart-province-item ${supported ? 'is-supported' : 'is-unsupported'}`;
       if (inputDest.value.trim() === prov) {
         item.classList.add('selected');
+      }
+      if (!supported) {
+        item.setAttribute('aria-disabled', 'true');
       }
       item.innerHTML = `
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"></path>
           <circle cx="12" cy="10" r="3"></circle>
         </svg>
-        <span>${prov}</span>
+        <span class="depart-prov-name">${escapeHtml(prov)}</span>
+        <span class="depart-prov-badge ${supported ? 'is-ready' : 'is-locked'}">${supported ? 'Có dữ liệu' : 'Chưa hỗ trợ'}</span>
       `;
       item.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (!supported) {
+          showToast(`"${prov}" hiện chưa có dữ liệu tuyến & địa điểm. Vui lòng chọn Đà Lạt, Lâm Đồng.`, 'warning', 2600);
+          return;
+        }
         inputDest.value = prov;
         departFrame?.classList.remove('open');
         setFieldError(destGroup, destContainer, 'errPlanDestination', '');
@@ -247,10 +327,9 @@ function initPlanPage() {
     const val = inputDest.value.trim();
     if (!val) return;
     const q = cleanStr(val);
-    const matched = PROVINCES_LIST.find((p) => cleanStr(p) === q) ||
-      PROVINCES_LIST.find((p) => cleanStr(p).includes(q) && q.length >= 3);
-    if (matched) {
-      inputDest.value = matched;
+    if (isSupportedDestination(val)) {
+      const matched = SUPPORTED_DESTINATIONS.find((p) => cleanStr(p) === q || cleanStr(p).includes(q));
+      if (matched) inputDest.value = matched;
       setFieldError(destGroup, destContainer, 'errPlanDestination', '');
     }
   }
@@ -279,17 +358,53 @@ function initPlanPage() {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Interactive Calendar Picker (Start Date -> End Date)
+  // 2B. Transport Mode -> Default Departure Time & Stay Rooms Toggle
   // ---------------------------------------------------------------------------
-  let calYear = 2026;
-  let calMonth = 11; // 0-indexed: 11 = Tháng 12, 2026
-  let startDate = null;
-  let endDate = null;
+  selectTransportMode?.addEventListener('change', () => {
+    if (!inputDepartureTime) return;
+    const mode = selectTransportMode.value;
+    if (mode === 'bus_sleeper') inputDepartureTime.value = '22:00';
+    else if (mode === 'flight') inputDepartureTime.value = '07:30';
+    else inputDepartureTime.value = '06:00';
+  });
+
+  function syncStayRoomsEnabled() {
+    if (!selectStayType || !inputStayRooms) return;
+    const noStay = selectStayType.value === 'Không cần lưu trú';
+    inputStayRooms.disabled = noStay;
+    if (btnRoomsMinus) btnRoomsMinus.disabled = noStay;
+    if (btnRoomsPlus) btnRoomsPlus.disabled = noStay;
+    if (stayRoomsContainer) stayRoomsContainer.style.opacity = noStay ? '0.5' : '1';
+  }
+  selectStayType?.addEventListener('change', syncStayRoomsEnabled);
+  btnRoomsMinus?.addEventListener('click', () => stepValue(inputStayRooms, -1, 1, 15));
+  btnRoomsPlus?.addEventListener('click', () => stepValue(inputStayRooms, 1, 1, 15));
+  syncStayRoomsEnabled();
+
+  // ---------------------------------------------------------------------------
+  // 3. Interactive Calendar Picker (Khởi tạo động từ new Date(), khóa ngày quá khứ)
+  // ---------------------------------------------------------------------------
+  const todayMidnight = getTodayMidnight();
+  const defaultStart = new Date(todayMidnight.getFullYear(), todayMidnight.getMonth(), todayMidnight.getDate() + 1);
+  const defaultEnd = new Date(todayMidnight.getFullYear(), todayMidnight.getMonth(), todayMidnight.getDate() + 3);
+  let calYear = defaultStart.getFullYear();
+  let calMonth = defaultStart.getMonth();
+  let startDate = defaultStart;
+  let endDate = defaultEnd;
 
   function renderCalendar() {
     if (!calMonthTitle || !calDaysGrid) return;
     calMonthTitle.textContent = `Tháng ${calMonth + 1}, ${calYear}`;
     calDaysGrid.innerHTML = '';
+
+    const todayVal = getTodayMidnight().getTime();
+    if (btnCalPrev) {
+      const isCurrentOrPastMonth =
+        calYear < todayMidnight.getFullYear() ||
+        (calYear === todayMidnight.getFullYear() && calMonth <= todayMidnight.getMonth());
+      btnCalPrev.disabled = isCurrentOrPastMonth;
+      btnCalPrev.style.opacity = isCurrentOrPastMonth ? '0.35' : '1';
+    }
 
     const firstDayDow = new Date(calYear, calMonth, 1).getDay();
     const startOffset = (firstDayDow + 6) % 7;
@@ -311,22 +426,34 @@ function initPlanPage() {
 
       const cellDate = new Date(calYear, calMonth, day);
       const cellVal = cellDate.getTime();
+      const isPast = cellVal < todayVal;
 
-      if (startVal && cellVal === startVal) cell.classList.add('range-start');
-      if (endVal && cellVal === endVal) cell.classList.add('range-end');
-      if (startVal && endVal && cellVal > startVal && cellVal < endVal) cell.classList.add('in-range');
+      if (isPast) {
+        cell.classList.add('is-disabled');
+        cell.setAttribute('aria-disabled', 'true');
+      } else {
+        if (startVal && cellVal === startVal) cell.classList.add('range-start');
+        if (endVal && cellVal === endVal) cell.classList.add('range-end');
+        if (startVal && endVal && cellVal > startVal && cellVal < endVal) cell.classList.add('in-range');
 
-      cell.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (!startDate || (startDate && endDate)) {
-          startDate = cellDate;
-          endDate = null;
-        } else if (startDate && !endDate) {
-          endDate = cellDate;
-        }
-        updateDateValues();
-        renderCalendar();
-      });
+        cell.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!startDate || (startDate && endDate)) {
+            startDate = cellDate;
+            endDate = null;
+          } else if (startDate && !endDate) {
+            if (cellVal < new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()).getTime()) {
+              startDate = cellDate;
+              endDate = null;
+              setFieldError(datesGroup, datesContainer, 'errPlanDates', 'Ngày về không thể trước ngày đi. Đã cập nhật lại ngày đi.');
+            } else {
+              endDate = cellDate;
+            }
+          }
+          updateDateValues();
+          renderCalendar();
+        });
+      }
 
       calDaysGrid.appendChild(cell);
     }
@@ -360,6 +487,12 @@ function initPlanPage() {
 
   btnCalPrev?.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (
+      calYear < todayMidnight.getFullYear() ||
+      (calYear === todayMidnight.getFullYear() && calMonth <= todayMidnight.getMonth())
+    ) {
+      return;
+    }
     calMonth--;
     if (calMonth < 0) {
       calMonth = 11;
@@ -490,20 +623,40 @@ function initPlanPage() {
     let isValid = true;
     let firstErrorEl = null;
 
-    // 1. Điểm đến
+    // 0. Điểm xuất phát
+    const originCity = selectOriginCity ? selectOriginCity.value.trim() : 'TP. Hồ Chí Minh';
+    const originAddress = inputOriginAddress ? inputOriginAddress.value.trim() : '';
+    if (!originCity) {
+      setFieldError(originGroup, originCityContainer, 'errPlanOrigin', 'Vui lòng chọn điểm xuất phát.');
+      isValid = false;
+      firstErrorEl = firstErrorEl || selectOriginCity;
+    } else {
+      setFieldError(originGroup, originCityContainer, 'errPlanOrigin', '');
+    }
+
+    // 1. Điểm đến (chỉ chấp nhận điểm đến đã có dữ liệu)
     const destination = inputDest.value.trim();
     if (!destination) {
-      setFieldError(destGroup, destContainer, 'errPlanDestination', 'Vui lòng chọn hoặc nhập điểm đến cho chuyến đi.');
+      setFieldError(destGroup, destContainer, 'errPlanDestination', 'Vui lòng chọn điểm đến cho chuyến đi.');
+      isValid = false;
+      firstErrorEl = firstErrorEl || inputDest;
+    } else if (!isSupportedDestination(destination)) {
+      setFieldError(destGroup, destContainer, 'errPlanDestination', 'Điểm đến này chưa có dữ liệu. Hiện hệ thống hỗ trợ tuyến đến Đà Lạt, Lâm Đồng.');
       isValid = false;
       firstErrorEl = firstErrorEl || inputDest;
     } else {
       setFieldError(destGroup, destContainer, 'errPlanDestination', '');
     }
 
-    // 2. Thời gian chuyến đi
+    // 2. Thời gian chuyến đi (chặn ngày quá khứ và end_date < start_date)
     const { start, end, formatError } = resolveDates();
+    const minTodayTs = getTodayMidnight().getTime();
     if (!inputDates.value.trim() || formatError || !start || !end) {
       setFieldError(datesGroup, datesContainer, 'errPlanDates', 'Vui lòng chọn đầy đủ ngày đi và ngày về hợp lệ.');
+      isValid = false;
+      firstErrorEl = firstErrorEl || inputDates;
+    } else if (start.getTime() < minTodayTs) {
+      setFieldError(datesGroup, datesContainer, 'errPlanDates', 'Không thể chọn ngày khởi hành trong quá khứ.');
       isValid = false;
       firstErrorEl = firstErrorEl || inputDates;
     } else if (end.getTime() < start.getTime()) {
@@ -544,12 +697,32 @@ function initPlanPage() {
       firstErrorEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
+    const transportMode = selectTransportMode ? selectTransportMode.value : 'bus_sleeper';
+    const departureTime = inputDepartureTime && inputDepartureTime.value ? inputDepartureTime.value : '22:00';
+    const stayType = selectStayType ? selectStayType.value : 'Khách sạn';
+    const stayRooms = stayType === 'Không cần lưu trú' ? 0 : Math.max(1, parseInt(inputStayRooms?.value, 10) || 1);
+
     return {
       isValid,
       values: isValid
         ? {
             title: inputTripName ? inputTripName.value.trim() : '',
+            origin_city: originCity,
+            origin_address: originAddress,
+            origin: originAddress ? `${originAddress}, ${originCity}` : originCity,
             destination,
+            transport_mode: transportMode,
+            departure_time: departureTime,
+            stay: stayType === 'Không cần lưu trú'
+              ? null
+              : {
+                  type: stayType,
+                  rooms: stayRooms,
+                  check_in_time: '14:00',
+                  check_out_time: '12:00'
+                },
+            stay_type: stayType,
+            stay_rooms: stayRooms,
             start_date: formatDateISO(start),
             end_date: formatDateISO(end),
             adults,
@@ -630,7 +803,8 @@ function initPlanPage() {
     }
   });
 
-  // Khởi tạo ban đầu
+  // Khởi tạo ban đầu (tự điền khoảng ngày mặc định từ ngày mai)
+  updateDateValues();
   renderProvinces();
   renderCalendar();
   updateBudgetHint();

@@ -8,6 +8,8 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
+import { isMockApiEnabled } from '../../core/config.js';
+import { requireAuth } from '../../core/auth-storage.js';
 import { tripsService } from '../../services/trips.service.js';
 import { groupService } from '../../services/group.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
@@ -55,7 +57,7 @@ const TILE_LAYERS = [
   }
 ];
 
-const DAY_COLORS = ['#0B8457', '#1E3F20', '#CD7958', '#6799AD', '#D4AF37'];
+const DAY_COLORS = ['#162844', '#D85A2B', '#EC7B46', '#2E5077', '#D4AF37'];
 
 function escapeHtml(str) {
   return String(str || '')
@@ -84,7 +86,7 @@ function formatDistanceLabel(meters) {
   return `Cách bạn ${(meters / 1000).toFixed(1)} km`;
 }
 
-function createNumberedMarkerIcon(orderNum, isSelected, colorHex = '#0B8457') {
+function createNumberedMarkerIcon(orderNum, isSelected, colorHex = '#162844') {
   return L.divIcon({
     className: 'tw-leaflet-marker-shell',
     html: `
@@ -130,7 +132,7 @@ function initMapPage() {
   const placeCardDistance = document.getElementById('mapCardDistance');
   const btnCardDirections = document.getElementById('btnSelectedPlaceDirections');
   const stopsTrackEl = document.getElementById('mapStopsTrack');
-  const navItineraryLink = document.getElementById('mapNavItineraryLink');
+  const navItineraryLink = document.getElementById('mapNavItineraryLink') || document.querySelector('.dock-btn-row[data-tab="itinerary"]');
 
   let toastTimer = null;
   function showToast(message) {
@@ -524,7 +526,16 @@ function initMapPage() {
           btnTripSelector?.classList.remove('open');
           btnTripSelector?.setAttribute('aria-expanded', 'false');
           const { trip: loaded } = await tripsService.getActiveTripOrById(tid);
-          currentTrip = loaded || MOCK_APPLIED_TRIP_ACTIVE;
+          currentTrip = loaded || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+          if (!currentTrip) {
+            renderEmptyState(stopsListContainer, {
+              title: 'Không tải được chuyến đi',
+              description: 'Chuyến đi bạn chọn hiện không có dữ liệu điểm dừng.',
+              icon: 'mapPin',
+              compact: true
+            });
+            return;
+          }
           selectedDayFilter = 1;
           selectedStopKey = null;
           renderTripSelector(currentTrip);
@@ -661,11 +672,29 @@ function initMapPage() {
       const active = tripsService.getActiveTrip();
       const draft = tripsService.getCurrentDraftTrip();
 
+      if (!requireAuth()) return;
       if (tripIdParam) {
         const { trip } = await tripsService.getActiveTripOrById(tripIdParam);
-        currentTrip = trip || active || draft || MOCK_APPLIED_TRIP_ACTIVE;
+        currentTrip = trip || active || draft || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+      } else if (!isMockApiEnabled()) {
+        const { trip } = await tripsService.getActiveTripOrById('');
+        currentTrip = trip || active || draft || null;
       } else {
         currentTrip = active || draft || MOCK_APPLIED_TRIP_ACTIVE;
+      }
+
+      if (!currentTrip) {
+        renderEmptyState(stopsListContainer, {
+          title: 'Chưa có chuyến đi trên bản đồ',
+          description: 'Hãy lập kế hoạch chuyến đi mới để xem lộ trình và vị trí các điểm dừng.',
+          icon: 'mapPin',
+          actionLabel: 'Tạo chuyến đi mới',
+          onAction: () => {
+            window.location.href = './plan.html';
+          },
+          compact: true
+        });
+        return;
       }
 
       // Nếu mở từ link "Chỉ đường" kèm place_id -> tự động chọn đúng ngày chứa địa điểm đó

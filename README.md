@@ -190,3 +190,104 @@ Ai phụ trách file nào theo bảng Timeline thì chỉ chỉnh sửa trong fi
   * Khi thêm biến môi trường mới (VD: `GEMINI_API_KEY`, `OPENWEATHER_API_KEY`), chỉ thêm tên biến rỗng vào `.env.example` và gửi key thật qua nhóm chat nội bộ.
 * **Chuẩn phản hồi lỗi (Error Response)**:
   * Mọi lỗi trả về từ Backend đều tuân theo định dạng chuẩn: `{"detail": "Mô tả lỗi rõ ràng bằng tiếng Việt"}` kèm HTTP Status Code chính xác (`200` OK, `400` Bad Request, `401` Unauthorized, `403` Forbidden - Không thuộc nhóm, `404` Not Found, `429` Too Many Requests - Chặn spam AI).
+
+---
+
+## 5. Hướng Dẫn Chạy Toàn Bộ Dự Án (Backend + Frontend + Android)
+
+### 5.1. Yêu cầu môi trường
+* **Backend:** Python 3.10+ và `pip`
+* **Frontend Web:** Node.js LTS (v18+ khuyến nghị) và `npm`
+* **Mobile Android (tùy chọn):** JDK 17+, Android Studio (Android SDK & Emulator)
+
+### 5.2. Bước 1 — Khởi chạy Backend (FastAPI)
+
+Mở Terminal (Windows PowerShell hoặc CMD) tại thư mục gốc dự án:
+
+```powershell
+# 1. Di chuyển vào thư mục backend
+cd backend
+
+# 2. Tạo và kích hoạt môi trường ảo (khuyến nghị)
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+# (Nếu dùng CMD: .\.venv\Scripts\activate.bat)
+
+# 3. Cài đặt thư viện Python
+pip install -r requirements.txt
+
+# 4. Tạo file cấu hình .env từ mẫu (chỉnh sửa API keys nếu cần)
+Copy-Item .env.example .env
+
+# 5. Nạp dữ liệu địa điểm & demo mẫu vào Database (SQLite mặc định)
+python app/database/seed.py
+
+# 6. Khởi chạy FastAPI server
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+* **API Server:** `http://localhost:8000`
+* **Swagger UI (tài liệu API):** `http://localhost:8000/docs`
+
+> **Lưu ý SQLite mặc định:** Trong `.env.example`, `DATABASE_URL=sqlite:///./tripwise_dalat.db` đã được cấu hình sẵn để chạy ngay trên máy cục bộ mà không cần cài PostgreSQL. Nếu dùng AI thật, nhớ điền `GEMINI_API_KEY`, `OPENWEATHER_API_KEY`, `GOOGLE_MAPS_API_KEY` và `JWT_SECRET_KEY` trong `backend/.env`.
+
+### 5.3. Bước 2 — Khởi chạy Frontend (Vite MPA)
+
+Mở một cửa sổ Terminal thứ hai tại thư mục gốc dự án:
+
+```powershell
+# 1. Di chuyển vào thư mục frontend
+cd frontend
+
+# 2. Cài đặt dependencies
+npm install
+
+# 3. (Tùy chọn) Kết nối Backend thật vừa bật ở Bước 1:
+#    Sao chép .env.example thành .env.local rồi đặt:
+#    VITE_USE_MOCK_API=false
+#    VITE_API_BASE_URL=http://localhost:8000
+Copy-Item .env.example .env.local
+
+# 4. Khởi chạy Vite Dev Server
+npm run dev
+```
+
+* **Địa chỉ Web App:** `http://localhost:5173/` *(tự chuyển hướng sang `src/screens/auth/intro.html`)*
+* **Khuyên dùng khi xem trên trình duyệt máy tính:** Nhấn `F12` → bật **Device Toolbar** (`Ctrl + Shift + M`) và chọn khung Mobile `393 × 852`.
+* **Chế độ Mock Mode độc lập:** Nếu chưa bật Backend, đặt `VITE_USE_MOCK_API=true` (hoặc không tạo `.env.local`) để trải nghiệm đầy đủ giao diện bằng dữ liệu mẫu.
+* **Tài khoản test mẫu:** `linh.nguyen@tripwise.vn` / Mật khẩu: `TripWise@2026`.
+* **Lưu ý PowerShell:** Nếu Windows chặn script `npm.ps1`, dùng `npm.cmd run dev` (hoặc chạy trên CMD).
+
+### 5.4. Bước 3 — Build Production & Đồng bộ Capacitor Android (Tùy chọn)
+
+```powershell
+cd frontend
+
+# Build production (dist/) và đồng bộ sang dự án Android
+npm run android:build
+
+# Mở dự án Android bằng Android Studio
+npx cap open android
+```
+
+Hoặc build trực tiếp file APK Debug bằng Gradle (khi đã cài JDK 17+ & Android SDK):
+
+```powershell
+cd frontend\android
+.\gradlew.bat assembleDebug
+```
+
+* File APK đầu ra: `frontend\android\app\build\outputs\apk\debug\app-debug.apk`.
+* Xem hướng dẫn chi tiết hơn về chuyển đổi `MOCK ↔ REAL_API` và cấu hình IP LAN cho thiết bị Android thật tại [`frontend/README.md`](frontend/README.md).
+
+### 5.5. Bước 4 — Chạy kiểm thử tự động (QA)
+
+```powershell
+# Kiểm thử Backend
+cd backend
+pytest
+
+# Kiểm thử E2E Frontend (Tuần 1 → Tuần 4)
+cd ..\frontend
+node tests/week4/test_e2e_week4_full.mjs
+```

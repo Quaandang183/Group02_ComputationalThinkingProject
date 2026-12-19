@@ -9,10 +9,11 @@ import { tripsService } from '../../services/trips.service.js';
 import { groupService } from '../../services/group.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
 import {
-  getCurrentPosition,
-  setMockLocation,
-  getMockLocation,
-  clearMockLocation
+  getCurrentPosition
+  // Tạm ẩn chức năng Giả lập GPS (Mock Mode)
+  // setMockLocation,
+  // getMockLocation,
+  // clearMockLocation
 } from '../../native/geolocation.js';
 import {
   setButtonLoading,
@@ -29,7 +30,8 @@ function escapeHtml(str) {
 
 function initCheckinFeature() {
   const timelineContainer = document.getElementById('itineraryTimelineContainer');
-  const mockGpsSlot = document.getElementById('itineraryMockGpsSlot');
+  // Tạm ẩn chức năng Giả lập GPS (Mock Mode)
+  // const mockGpsSlot = document.getElementById('itineraryMockGpsSlot');
   const toastEl = document.getElementById('itineraryCheckinToast');
 
   if (!timelineContainer) return;
@@ -49,15 +51,42 @@ function initCheckinFeature() {
   }
 
   function getTotalMembersCount(trip) {
+    if (Array.isArray(trip?.members) && trip.members.length > 0) {
+      return trip.members.length;
+    }
     try {
       const members = groupService.getTripMembers(trip?.trip_id);
       if (Array.isArray(members) && members.length > 0) return members.length;
     } catch {
       // Fallback below
     }
-    return Math.max(1, Number(trip?.num_people) || 3);
+    const numPeople = Number(trip?.num_people);
+    return Number.isFinite(numPeople) && numPeople > 0 ? numPeople : 1;
   }
 
+  function applyCheckinUiState(btn, progressSpan, state) {
+    if (btn) {
+      const done = Boolean(state?.user_checked_in);
+      btn.classList.toggle('is-checked-in', done);
+      btn.textContent = done ? 'Đã Check-in ✓' : 'Check-in GPS';
+      btn.disabled = done;
+      if (done) {
+        btn.setAttribute('aria-disabled', 'true');
+      } else {
+        btn.removeAttribute('aria-disabled');
+      }
+    }
+    if (progressSpan) {
+      const done = Boolean(state?.user_checked_in);
+      progressSpan.classList.toggle('is-done', done);
+      const labelEl = progressSpan.querySelector('span');
+      if (labelEl && state?.progress_label) {
+        labelEl.textContent = state.progress_label;
+      }
+    }
+  }
+
+  /* Tạm ẩn giao diện và chức năng Giả lập GPS (Mock Mode)
   function updateMockGpsStatusBadge() {
     const badge = document.getElementById('mockGpsStatusBadge');
     if (!badge) return;
@@ -154,6 +183,7 @@ function initCheckinFeature() {
 
     updateMockGpsStatusBadge();
   }
+  */
 
   function hydrateCheckinRows(trip, dayObj) {
     if (!trip) return;
@@ -161,17 +191,46 @@ function initCheckinFeature() {
     currentDayObj = dayObj;
 
     const totalMembers = getTotalMembersCount(trip);
+    const dayItemsById = new Map();
+    (Array.isArray(dayObj?.items) ? dayObj.items : []).forEach((it) => {
+      if (it?.item_id) dayItemsById.set(it.item_id, it);
+    });
     const rows = timelineContainer.querySelectorAll('.timeline-stop-row[data-item-id]');
+
+    rows.forEach((row) => {
+      const card = row.querySelector('.timeline-card-main');
+      card?.querySelector('.itin-checkin-row')?.remove();
+    });
+    return;
 
     rows.forEach((row) => {
       const itemId = row.dataset.itemId;
       const card = row.querySelector('.timeline-card-main');
       if (!itemId || !card) return;
+      const detailsHost = card.querySelector('.itin-card-collapsible') || card;
 
       // Xóa thanh check-in cũ nếu đã tồn tại để render mới sạch
       card.querySelector('.itin-checkin-row')?.remove();
 
-      const state = tripsService.getItemCheckinState(trip.trip_id, itemId, totalMembers);
+      const itemObj = dayItemsById.get(itemId);
+      let state = tripsService.getItemCheckinState(trip.trip_id, itemId, totalMembers);
+      if (!isMockApiEnabled()) {
+        const srvTotal = Number(itemObj?.total_members) || state.total_members || totalMembers;
+        const srvChecked =
+          itemObj?.checked_in_count !== undefined && itemObj?.checked_in_count !== null
+            ? Number(itemObj.checked_in_count)
+            : state.checked_in_count || 0;
+        const srvUserChecked =
+          typeof itemObj?.user_checked_in === 'boolean'
+            ? itemObj.user_checked_in
+            : Boolean(state.user_checked_in);
+        state = {
+          user_checked_in: srvUserChecked,
+          checked_in_count: srvChecked,
+          total_members: srvTotal,
+          progress_label: itemObj?.progress_label || `${srvChecked}/${srvTotal} thành viên đã đến`
+        };
+      }
       const wrap = document.createElement('div');
       wrap.className = 'itin-checkin-row';
       wrap.dataset.checkinItemId = itemId;
@@ -199,7 +258,14 @@ function initCheckinFeature() {
       const btn = wrap.querySelector('.btn-itin-checkin');
       const progressSpan = wrap.querySelector('.itin-checkin-progress');
 
-      if (btn && !state.user_checked_in) {
+      if (!isMockApiEnabled() && trip.trip_id) {
+        tripsService.fetchItemCheckinProgress(trip.trip_id, itemId).then((serverState) => {
+          if (!serverState || currentTrip?.trip_id !== trip.trip_id) return;
+          applyCheckinUiState(btn, progressSpan, serverState);
+        });
+      }
+
+      if (btn) {
         btn.addEventListener('click', async () => {
           if (btn.disabled) return;
           btn.classList.add('is-loading');
@@ -214,21 +280,36 @@ function initCheckinFeature() {
 
             setButtonLoading(btn, false);
             btn.classList.remove('is-loading');
-            btn.classList.add('is-checked-in');
-            btn.textContent = 'Đã Check-in ✓';
-            btn.disabled = true;
-            btn.setAttribute('aria-disabled', 'true');
+            applyCheckinUiState(btn, progressSpan, {
+              user_checked_in: true,
+              progress_label: result.progress_label
+            });
 
-            if (progressSpan) {
-              progressSpan.classList.add('is-done');
-              const labelEl = progressSpan.querySelector('span');
-              if (labelEl) labelEl.textContent = result.progress_label;
+            if (result.schedule_adjusted && Array.isArray(result.updated_items) && result.updated_items.length > 0) {
+              const adjustedTrip = tripsService.applyCheckinScheduleAdjustments(
+                currentTrip,
+                result.updated_items
+              );
+              currentTrip = adjustedTrip;
+              document.dispatchEvent(
+                new CustomEvent('tripwise:trip-updated', {
+                  detail: {
+                    trip: adjustedTrip,
+                    source: 'checkin-adjusted',
+                    updatedItems: result.updated_items
+                  }
+                })
+              );
+              showToast(
+                `✓ Check-in thành công (cách ${result.distance_meters}m)! Đã tự động điều chỉnh khung giờ cho ${result.updated_items.length} điểm tiếp theo.`,
+                'success'
+              );
+            } else {
+              showToast(
+                `✓ Check-in thành công (cách ${result.distance_meters}m)! Tiến độ: ${result.progress_label}.`,
+                'success'
+              );
             }
-
-            showToast(
-              `✓ Check-in thành công (cách ${result.distance_meters}m)! Tiến độ: ${result.progress_label}.`,
-              'success'
-            );
           } catch (err) {
             setButtonLoading(btn, false);
             btn.classList.remove('is-loading');
@@ -250,10 +331,11 @@ function initCheckinFeature() {
         });
       }
 
-      card.appendChild(wrap);
+      detailsHost.appendChild(wrap);
     });
 
-    renderMockGpsToolbar(dayObj);
+    // Tạm ẩn thanh công cụ Giả lập GPS (Mock Mode)
+    // renderMockGpsToolbar(dayObj);
   }
 
   document.addEventListener('tripwise:itinerary-rendered', (e) => {
@@ -265,8 +347,10 @@ function initCheckinFeature() {
 
   // Fallback nếu itinerary.js đã render xong trước khi checkin.js chạy
   if (timelineContainer.querySelectorAll('.timeline-stop-row[data-item-id]').length > 0) {
-    const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
-    hydrateCheckinRows(active, active?.days?.[0]);
+    const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+    if (active) {
+      hydrateCheckinRows(active, active?.days?.[0]);
+    }
   }
 }
 

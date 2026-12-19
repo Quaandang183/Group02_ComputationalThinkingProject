@@ -6,6 +6,7 @@
  */
 
 import { authService } from '../../services/auth.service.js';
+import { requireAuth } from '../../core/auth-storage.js';
 import {
   showToast,
   setButtonLoading,
@@ -27,6 +28,7 @@ function isValidConfirmKeyword(raw) {
 
 function initDeleteAccountPage() {
   initGlobalNetworkAndKeyboardGuard();
+  if (!requireAuth()) return;
 
   const form = document.getElementById('deleteAccountForm');
   const reasonInputs = Array.from(document.querySelectorAll('input[name="delete_reason"]'));
@@ -55,7 +57,14 @@ function initDeleteAccountPage() {
     return checked ? checked.value : '';
   }
 
+  function syncReasonSelectionStyles() {
+    reasonInputs.forEach((r) => {
+      r.closest('.reason-radio-item')?.classList.toggle('is-selected', r.checked);
+    });
+  }
+
   function evaluateUnlockState() {
+    syncReasonSelectionStyles();
     const hasReason = Boolean(getSelectedReason());
     const hasPassword = Boolean(pwdInput?.value?.trim());
     const hasKeyword = confirmWordInput ? isValidConfirmKeyword(confirmWordInput.value) : true;

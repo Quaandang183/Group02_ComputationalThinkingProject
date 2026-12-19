@@ -18,15 +18,37 @@
       <!-- White Background Layer -->
       <img src="../../images/backgrounds/white_bg.png" alt="White Background" class="bg-cultural-pattern">
 
-      <!-- Top Header Row: Nút mũi tên quay lại bên góc trái (Thay thế nút X) -->
-      <div class="plan-page-header">
-        <a href="home.html" class="btn-plan-back-circle" aria-label="Quay lại trang chủ" title="Quay lại">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M19 12H5"></path>
-            <path d="M12 19l-7-7 7-7"></path>
+      <!-- Curved Midnight Navy Header -->
+      <header class="plan-hero-header">
+        <div class="trip-hero-bg-clip" aria-hidden="true">
+          <svg class="trip-hero-deco-waves" viewBox="0 0 393 170" fill="none" preserveAspectRatio="none"
+            aria-hidden="true">
+            <path d="M-20 34 C60 8, 145 58, 235 32 C310 8, 360 28, 415 44" stroke="rgba(246,200,143,0.18)"
+              stroke-width="1.2" />
+            <path d="M-20 68 C75 40, 165 92, 265 64 C335 42, 380 64, 415 78" stroke="rgba(255,255,255,0.1)"
+              stroke-width="1.1" />
+            <path d="M-15 112 C85 88, 195 124, 305 102 C355 92, 390 108, 415 116" stroke="rgba(246,200,143,0.16)"
+              stroke-width="1.1" stroke-dasharray="3 4" />
+            <circle cx="332" cy="48" r="36" stroke="rgba(246,200,143,0.18)" stroke-width="1.2" />
+            <circle cx="332" cy="48" r="62" stroke="rgba(255,255,255,0.09)" stroke-width="1" />
           </svg>
-        </a>
-      </div>
+        </div>
+        <div class="plan-hero-top-row">
+          <a href="home.html" class="btn-plan-back-circle" id="btnPlanBack" aria-label="Quay lại trang trước"
+            title="Quay lại">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 12H5"></path>
+              <path d="M12 19l-7-7 7-7"></path>
+            </svg>
+          </a>
+          <div class="tripwise-white-pill" aria-label="TripWise">
+            <img src="../../images/avatars/render_1376_4347.png" alt="TripWise"
+              onerror="this.src='../../images/avatars/logo-circle.png'">
+          </div>
+        </div>
+        <h1 class="plan-hero-title">Lập kế hoạch chuyến đi</h1>
+      </header>
 
       <!-- Planning Form Body -->
       <form class="plan-form-body" id="planTripPageForm" autocomplete="off" novalidate>
@@ -36,239 +58,337 @@
           <label class="plan-label" for="planTripName">Tên chuyến đi</label>
           <div class="plan-input-container">
             <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
                 <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
               </svg>
             </span>
-            <input type="text" id="planTripName" class="plan-input-field" placeholder="Nhập tên chuyến đi (tùy chọn)..." value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+            <input type="text" id="planTripName" class="plan-input-field" placeholder="Nhập tên chuyến đi (tùy chọn)..."
+              value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
           </div>
         </div>
 
-        <!-- Trường 2: Điểm đến (Chữ xám placeholder, Realtime Search & Danh sách tỉnh thành A-Z, Tự động kiểm tra & xóa nếu không hợp lệ) -->
-        <div class="plan-field-group" style="position: relative;">
-          <label class="plan-label" for="planDestination">Điểm đến</label>
-          <div class="plan-input-container" id="destInputContainer">
+        <!-- Trường 2A: Điểm xuất phát (origin_city & origin_address) -->
+        <div class="plan-field-group">
+          <label class="plan-label" for="planOriginCity">Điểm xuất phát</label>
+          <div class="plan-input-container" id="originCityContainer">
             <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"></path>
-                <circle cx="12" cy="10" r="3"></circle>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="3"></circle>
               </svg>
             </span>
-            <input type="text" id="planDestination" class="plan-input-field" placeholder="Tìm kiếm tỉnh/thành phố..." value="" autocomplete="off" required>
+            <select id="planOriginCity" class="plan-input-field plan-select-field" aria-label="Thành phố xuất phát"
+              required>
+              <option value="TP. Hồ Chí Minh" selected>TP. Hồ Chí Minh</option>
+              <option value="Hà Nội">Hà Nội</option>
+              <option value="Đà Nẵng">Đà Nẵng</option>
+              <option value="Cần Thơ">Cần Thơ</option>
+              <option value="Biên Hòa, Đồng Nai">Biên Hòa, Đồng Nai</option>
+              <option value="Nha Trang, Khánh Hòa">Nha Trang, Khánh Hòa</option>
+            </select>
           </div>
 
-          <!-- Destination suggestion frame -->
-          <div class="depart-suggestion-frame" id="departSuggestionFrame">
-            <div class="depart-search-bar">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F7A6B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-              <input type="text" id="destinationSearchInput" class="depart-search-input" placeholder="Tìm kiếm tỉnh/thành phố..." autocomplete="off">
+          <!-- Trường 2B: Điểm đến (Chỉ cho chọn điểm đến đã có dữ liệu trong hệ thống) -->
+          <div class="plan-field-group" style="position: relative;">
+            <label class="plan-label" for="planDestination">Điểm đến</label>
+            <div class="plan-input-container" id="destInputContainer">
+              <span class="plan-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path
+                    d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0">
+                  </path>
+                  <circle cx="12" cy="10" r="3"></circle>
+                </svg>
+              </span>
+              <input type="text" id="planDestination" class="plan-input-field"
+                placeholder="Chọn điểm đến có dữ liệu (VD: Đà Lạt, Lâm Đồng)" value="Đà Lạt, Lâm Đồng"
+                autocomplete="off" required>
             </div>
-            <div class="depart-provinces-list" id="departProvincesList">
-              <!-- Render tỉnh thành A-Z có icon định vị -->
+
+            <!-- Destination suggestion frame -->
+            <div class="depart-suggestion-frame" id="departSuggestionFrame">
+              <div class="depart-search-bar">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F7A6B" stroke-width="2.2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="text" id="destinationSearchInput" class="depart-search-input"
+                  placeholder="Tìm điểm đến hỗ trợ..." autocomplete="off">
+              </div>
+              <div class="depart-provinces-list" id="departProvincesList">
+                <!-- Render điểm đến có dữ liệu trước, các tỉnh khác gắn nhãn Chưa hỗ trợ -->
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Trường 3: Thời gian chuyến đi (Chữ xám placeholder, khi nhập thì biến mất) -->
-        <div class="plan-field-group" style="position: relative;">
-          <label class="plan-label" for="planDates">Thời gian chuyến đi</label>
-          <div class="plan-input-container" id="datesInputContainer" style="cursor: pointer;">
-            <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="18" height="18" x="3" y="4" rx="2" ry="2"></rect>
-                <line x1="16" x2="16" y1="2" y2="6"></line>
-                <line x1="8" x2="8" y1="2" y2="6"></line>
-                <line x1="3" x2="21" y1="10" y2="10"></line>
-              </svg>
-            </span>
-            <input type="text" id="planDates" class="plan-input-field" placeholder="Chọn ngày đi - ngày về" value="" readonly required style="cursor: pointer;">
-          </div>
-
-          <!-- Date Picker Calendar Popover -->
-          <div class="calendar-popover" id="calendarPopover">
-            <div class="calendar-popover-header">
-              <button type="button" class="btn-cal-prev" id="btnCalPrev" aria-label="Tháng trước">‹</button>
-              <span class="cal-month-title" id="calMonthTitle">Tháng 10, 2026</span>
-              <button type="button" class="btn-cal-next" id="btnCalNext" aria-label="Tháng sau">›</button>
+          <!-- Trường 3: Phương tiện di chuyển & Giờ khởi hành dự kiến -->
+          <div class="plan-dual-row">
+            <div class="plan-field-group">
+              <label class="plan-label" for="planTransportMode">Phương tiện đi lại</label>
+              <div class="plan-input-container" id="transportModeContainer">
+                <select id="planTransportMode" class="plan-input-field plan-select-field"
+                  aria-label="Phương tiện di chuyển chính">
+                  <option value="bus_sleeper" selected>Xe khách giường nằm</option>
+                  <option value="bus_day">Xe khách ghế ngồi</option>
+                  <option value="flight">Máy bay</option>
+                  <option value="car">Ô tô cá nhân</option>
+                  <option value="motorbike">Xe máy</option>
+                </select>
+              </div>
             </div>
-            <div class="calendar-weekdays">
-              <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
-            </div>
-            <div class="calendar-days-grid" id="calendarDaysGrid"></div>
-            <div class="calendar-actions-footer">
-              <span id="calSelectedInfo" style="font-size: 11px; color: var(--c-emerald); font-weight: 600;">Chưa chọn ngày</span>
-              <button type="button" class="btn-cal-apply" id="btnCalApply" aria-label="Xác nhận ngày">Xong</button>
+            <div class="plan-field-group">
+              <label class="plan-label" for="planDepartureTime">Giờ khởi hành</label>
+              <div class="plan-input-container">
+                <input type="time" id="planDepartureTime" class="plan-input-field" value="22:00"
+                  aria-label="Giờ khởi hành chặng đi">
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Dual Row: Người lớn & Trẻ em (Hỗ trợ cả nút tăng/giảm - / + và nhập trực tiếp) -->
-        <div class="plan-dual-row">
-          <!-- Người lớn -->
+          <!-- Trường 4: Lựa chọn lưu trú & Số phòng -->
+          <div class="plan-dual-row">
+            <div class="plan-field-group">
+              <label class="plan-label" for="planStayType">Lưu trú</label>
+              <div class="plan-input-container" id="stayTypeContainer">
+                <select id="planStayType" class="plan-input-field plan-select-field" aria-label="Loại hình lưu trú">
+                  <option value="Khách sạn" selected>Khách sạn</option>
+                  <option value="Homestay">Homestay</option>
+                  <option value="Resort">Resort</option>
+                  <option value="Không cần lưu trú">Không cần lưu trú</option>
+                </select>
+              </div>
+            </div>
+            <div class="plan-field-group">
+              <label class="plan-label" for="planStayRooms">Số phòng</label>
+              <div class="plan-input-container plan-stepper-container" id="stayRoomsContainer">
+                <button type="button" class="plan-stepper-btn" id="btnRoomsMinus" aria-label="Giảm số phòng">−</button>
+                <input type="number" id="planStayRooms" class="plan-input-field" min="1" max="15" value="1"
+                  inputmode="numeric">
+                <button type="button" class="plan-stepper-btn" id="btnRoomsPlus" aria-label="Tăng số phòng">+</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Trường 5: Thời gian chuyến đi (Khởi tạo tự động từ ngày hiện tại, khóa ngày quá khứ) -->
+          <div class="plan-field-group" style="position: relative;">
+            <label class="plan-label" for="planDates">Thời gian chuyến đi</label>
+            <div class="plan-input-container" id="datesInputContainer" style="cursor: pointer;">
+              <span class="plan-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="18" height="18" x="3" y="4" rx="2" ry="2"></rect>
+                  <line x1="16" x2="16" y1="2" y2="6"></line>
+                  <line x1="8" x2="8" y1="2" y2="6"></line>
+                  <line x1="3" x2="21" y1="10" y2="10"></line>
+                </svg>
+              </span>
+              <input type="text" id="planDates" class="plan-input-field" placeholder="Chọn ngày đi - ngày về" value=""
+                readonly required style="cursor: pointer;">
+            </div>
+
+            <!-- Date Picker Calendar Popover -->
+            <div class="calendar-popover" id="calendarPopover">
+              <div class="calendar-popover-header">
+                <button type="button" class="btn-cal-prev" id="btnCalPrev" aria-label="Tháng trước">‹</button>
+                <span class="cal-month-title" id="calMonthTitle">Đang tải lịch...</span>
+                <button type="button" class="btn-cal-next" id="btnCalNext" aria-label="Tháng sau">›</button>
+              </div>
+              <div class="calendar-weekdays">
+                <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+              </div>
+              <div class="calendar-days-grid" id="calendarDaysGrid"></div>
+              <div class="calendar-actions-footer">
+                <span id="calSelectedInfo" style="font-size: 11px; color: var(--c-emerald); font-weight: 600;">Chưa chọn
+                  ngày</span>
+                <button type="button" class="btn-cal-apply" id="btnCalApply" aria-label="Xác nhận ngày">Xong</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dual Row: Người lớn & Trẻ em (Hỗ trợ cả nút tăng/giảm - / + và nhập trực tiếp) -->
+          <div class="plan-dual-row">
+            <!-- Người lớn -->
+            <div class="plan-field-group">
+              <label class="plan-label" for="planAdults">Người lớn</label>
+              <div class="plan-input-container plan-stepper-container">
+                <button type="button" class="plan-stepper-btn" id="btnAdultsMinus"
+                  aria-label="Giảm số người lớn">−</button>
+                <input type="number" id="planAdults" class="plan-input-field" placeholder="2" min="1" max="99" value="2"
+                  inputmode="numeric" required>
+                <button type="button" class="plan-stepper-btn" id="btnAdultsPlus"
+                  aria-label="Tăng số người lớn">+</button>
+              </div>
+            </div>
+
+            <!-- Trẻ em -->
+            <div class="plan-field-group">
+              <label class="plan-label" for="planChildren">Trẻ em</label>
+              <div class="plan-input-container plan-stepper-container">
+                <button type="button" class="plan-stepper-btn" id="btnChildrenMinus"
+                  aria-label="Giảm số trẻ em">−</button>
+                <input type="number" id="planChildren" class="plan-input-field" placeholder="0" min="0" max="99"
+                  value="0" inputmode="numeric">
+                <button type="button" class="plan-stepper-btn" id="btnChildrenPlus"
+                  aria-label="Tăng số trẻ em">+</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Trường: Chi phí / người (Chữ xám placeholder, khi nhập thì biến mất, tự động ngăn cách dấu chấm) -->
           <div class="plan-field-group">
-            <label class="plan-label" for="planAdults">Người lớn</label>
-            <div class="plan-input-container plan-stepper-container">
-              <button type="button" class="plan-stepper-btn" id="btnAdultsMinus" aria-label="Giảm số người lớn">−</button>
-              <input type="number" id="planAdults" class="plan-input-field" placeholder="2" min="1" max="99" value="2" inputmode="numeric" required>
-              <button type="button" class="plan-stepper-btn" id="btnAdultsPlus" aria-label="Tăng số người lớn">+</button>
+            <label class="plan-label" for="planBudget">Chi phí / người</label>
+            <div class="plan-input-container">
+              <span class="plan-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
+                  <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"></path>
+                  <path d="M18 12a2 2 0 0 0 0 4h4v-4Z"></path>
+                </svg>
+              </span>
+              <input type="text" id="planBudget" class="plan-input-field" placeholder="Nhập chi phí dự kiến..." value=""
+                inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                required>
+              <span class="plan-currency-suffix">đ</span>
             </div>
+            <div class="plan-budget-hint" id="planBudgetTotalHint"></div>
           </div>
 
-          <!-- Trẻ em -->
+          <!-- Trường: Sở thích của bạn (Cố định vị trí các nút trên lưới 3 cột, tách riêng Nghỉ dưỡng & Cà phê, thêm Check-in, Mua sắm, Vui chơi, đầy đủ icon SVG) -->
           <div class="plan-field-group">
-            <label class="plan-label" for="planChildren">Trẻ em</label>
-            <div class="plan-input-container plan-stepper-container">
-              <button type="button" class="plan-stepper-btn" id="btnChildrenMinus" aria-label="Giảm số trẻ em">−</button>
-              <input type="number" id="planChildren" class="plan-input-field" placeholder="0" min="0" max="99" value="0" inputmode="numeric">
-              <button type="button" class="plan-stepper-btn" id="btnChildrenPlus" aria-label="Tăng số trẻ em">+</button>
+            <label class="plan-label">Sở thích của bạn</label>
+            <div class="plan-tags-grid">
+              <!-- 1. Thiên nhiên -->
+              <button type="button" class="plan-tag-btn selected" data-tag="Thiên nhiên" aria-pressed="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
+                  <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
+                </svg>
+                <span>Thiên nhiên</span>
+              </button>
+
+              <!-- 2. Văn hóa -->
+              <button type="button" class="plan-tag-btn selected" data-tag="Văn hóa" aria-pressed="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="3" x2="21" y1="22" y2="22" />
+                  <line x1="6" x2="6" y1="18" y2="11" />
+                  <line x1="10" x2="10" y1="18" y2="11" />
+                  <line x1="14" x2="14" y1="18" y2="11" />
+                  <line x1="18" x2="18" y1="18" y2="11" />
+                  <polygon points="12 2 20 7 4 7" />
+                </svg>
+                <span>Văn hóa</span>
+              </button>
+
+              <!-- 3. Ẩm thực -->
+              <button type="button" class="plan-tag-btn" data-tag="Ẩm thực" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
+                  <path d="M15 11v11" />
+                  <path d="M5 2v13a3 3 0 0 0 3 3h1v4" />
+                  <path d="M9 2v4" />
+                </svg>
+                <span>Ẩm thực</span>
+              </button>
+
+              <!-- 4. Nghỉ dưỡng (Đã tách riêng) -->
+              <button type="button" class="plan-tag-btn" data-tag="Nghỉ dưỡng" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2v20" />
+                  <path d="M2 12c0-5.5 4.5-10 10-10s10 4.5 10 10H2Z" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10" />
+                  <path d="M12 2a15.3 15.3 0 0 0-4 10" />
+                </svg>
+                <span>Nghỉ dưỡng</span>
+              </button>
+
+              <!-- 5. Cà phê (Đã tách riêng) -->
+              <button type="button" class="plan-tag-btn" data-tag="Cà phê" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
+                  <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
+                  <line x1="6" x2="6" y1="2" y2="4" />
+                  <line x1="10" x2="10" y1="2" y2="4" />
+                  <line x1="14" x2="14" y1="2" y2="4" />
+                </svg>
+                <span>Cà phê</span>
+              </button>
+
+              <!-- 6. Check-in (Mới bổ sung) -->
+              <button type="button" class="plan-tag-btn" data-tag="Check-in" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path
+                    d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+                <span>Check-in</span>
+              </button>
+
+              <!-- 7. Mua sắm (Mới bổ sung) -->
+              <button type="button" class="plan-tag-btn" data-tag="Mua sắm" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+                  <path d="M3 6h18" />
+                  <path d="M16 10a4 4 0 0 1-8 0" />
+                </svg>
+                <span>Mua sắm</span>
+              </button>
+
+              <!-- 8. Vui chơi (Mới bổ sung) -->
+              <button type="button" class="plan-tag-btn" data-tag="Vui chơi" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="6" x2="10" y1="12" y2="12" />
+                  <line x1="8" x2="8" y1="10" y2="14" />
+                  <line x1="15" x2="15.01" y1="13" y2="13" />
+                  <line x1="18" x2="18.01" y1="11" y2="11" />
+                  <rect width="20" height="12" x="2" y="6" rx="6" />
+                </svg>
+                <span>Vui chơi</span>
+              </button>
             </div>
           </div>
-        </div>
 
-        <!-- Trường: Chi phí / người (Chữ xám placeholder, khi nhập thì biến mất, tự động ngăn cách dấu chấm) -->
-        <div class="plan-field-group">
-          <label class="plan-label" for="planBudget">Chi phí / người</label>
-          <div class="plan-input-container">
-            <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
-                <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"></path>
-                <path d="M18 12a2 2 0 0 0 0 4h4v-4Z"></path>
-              </svg>
-            </span>
-            <input type="text" id="planBudget" class="plan-input-field" placeholder="Nhập chi phí dự kiến..." value="" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required>
-            <span class="plan-currency-suffix">đ</span>
+          <!-- Trường bổ sung: Ghi chú / Ràng buộc thêm -->
+          <div class="plan-field-group">
+            <label class="plan-label" for="planNotes">Ghi chú / Ràng buộc thêm</label>
+            <div class="plan-input-container">
+              <span class="plan-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+                </svg>
+              </span>
+              <input type="text" id="planNotes" class="plan-input-field"
+                placeholder="VD: Không dậy quá sớm, tránh chỗ đông..." value="" autocomplete="off">
+            </div>
           </div>
-          <div class="plan-budget-hint" id="planBudgetTotalHint"></div>
-        </div>
 
-        <!-- Trường: Sở thích của bạn (Cố định vị trí các nút trên lưới 3 cột, tách riêng Nghỉ dưỡng & Cà phê, thêm Check-in, Mua sắm, Vui chơi, đầy đủ icon SVG) -->
-        <div class="plan-field-group">
-          <label class="plan-label">Sở thích của bạn</label>
-          <div class="plan-tags-grid">
-            <!-- 1. Thiên nhiên -->
-            <button type="button" class="plan-tag-btn selected" data-tag="Thiên nhiên" aria-pressed="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
-                <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
-              </svg>
-              <span>Thiên nhiên</span>
-            </button>
-
-            <!-- 2. Văn hóa -->
-            <button type="button" class="plan-tag-btn selected" data-tag="Văn hóa" aria-pressed="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="3" x2="21" y1="22" y2="22"/>
-                <line x1="6" x2="6" y1="18" y2="11"/>
-                <line x1="10" x2="10" y1="18" y2="11"/>
-                <line x1="14" x2="14" y1="18" y2="11"/>
-                <line x1="18" x2="18" y1="18" y2="11"/>
-                <polygon points="12 2 20 7 4 7"/>
-              </svg>
-              <span>Văn hóa</span>
-            </button>
-
-            <!-- 3. Ẩm thực -->
-            <button type="button" class="plan-tag-btn" data-tag="Ẩm thực" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2"/>
-                <path d="M15 11v11"/>
-                <path d="M5 2v13a3 3 0 0 0 3 3h1v4"/>
-                <path d="M9 2v4"/>
-              </svg>
-              <span>Ẩm thực</span>
-            </button>
-
-            <!-- 4. Nghỉ dưỡng (Đã tách riêng) -->
-            <button type="button" class="plan-tag-btn" data-tag="Nghỉ dưỡng" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2v20"/>
-                <path d="M2 12c0-5.5 4.5-10 10-10s10 4.5 10 10H2Z"/>
-                <path d="M12 2a15.3 15.3 0 0 1 4 10"/>
-                <path d="M12 2a15.3 15.3 0 0 0-4 10"/>
-              </svg>
-              <span>Nghỉ dưỡng</span>
-            </button>
-
-            <!-- 5. Cà phê (Đã tách riêng) -->
-            <button type="button" class="plan-tag-btn" data-tag="Cà phê" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17 8h1a4 4 0 1 1 0 8h-1"/>
-                <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/>
-                <line x1="6" x2="6" y1="2" y2="4"/>
-                <line x1="10" x2="10" y1="2" y2="4"/>
-                <line x1="14" x2="14" y1="2" y2="4"/>
-              </svg>
-              <span>Cà phê</span>
-            </button>
-
-            <!-- 6. Check-in (Mới bổ sung) -->
-            <button type="button" class="plan-tag-btn" data-tag="Check-in" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
-                <circle cx="12" cy="13" r="3"/>
-              </svg>
-              <span>Check-in</span>
-            </button>
-
-            <!-- 7. Mua sắm (Mới bổ sung) -->
-            <button type="button" class="plan-tag-btn" data-tag="Mua sắm" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/>
-                <path d="M3 6h18"/>
-                <path d="M16 10a4 4 0 0 1-8 0"/>
-              </svg>
-              <span>Mua sắm</span>
-            </button>
-
-            <!-- 8. Vui chơi (Mới bổ sung) -->
-            <button type="button" class="plan-tag-btn" data-tag="Vui chơi" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="6" x2="10" y1="12" y2="12"/>
-                <line x1="8" x2="8" y1="10" y2="14"/>
-                <line x1="15" x2="15.01" y1="13" y2="13"/>
-                <line x1="18" x2="18.01" y1="11" y2="11"/>
-                <rect width="20" height="12" x="2" y="6" rx="6"/>
-              </svg>
-              <span>Vui chơi</span>
-            </button>
+          <!-- Banner lỗi API / Mạng kèm nút Thử lại -->
+          <div class="plan-submit-error-banner" id="planSubmitErrorBanner" role="alert">
+            <span id="planSubmitErrorText"></span>
+            <button type="button" class="btn-plan-retry" id="btnRetryPlan">Thử lại</button>
           </div>
-        </div>
 
-        <!-- Trường bổ sung: Ghi chú / Ràng buộc thêm -->
-        <div class="plan-field-group">
-          <label class="plan-label" for="planNotes">Ghi chú / Ràng buộc thêm</label>
-          <div class="plan-input-container">
-            <span class="plan-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 20h9"></path>
-                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
-              </svg>
-            </span>
-            <input type="text" id="planNotes" class="plan-input-field" placeholder="VD: Không dậy quá sớm, tránh chỗ đông..." value="" autocomplete="off">
-          </div>
-        </div>
-
-        <!-- Banner lỗi API / Mạng kèm nút Thử lại -->
-        <div class="plan-submit-error-banner" id="planSubmitErrorBanner" role="alert">
-          <span id="planSubmitErrorText"></span>
-          <button type="button" class="btn-plan-retry" id="btnRetryPlan">Thử lại</button>
-        </div>
-
-        <!-- Nút Submit Lập kế hoạch chuyến đi -->
-        <button type="submit" class="btn-plan-full-submit" id="btnSubmitPlan" aria-label="Xác nhận Lập kế hoạch chuyến đi">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
-            <path d="M5 3v4"></path>
-            <path d="M19 17v4"></path>
-            <path d="M3 5h4"></path>
-            <path d="M17 19h4"></path>
-          </svg>
-          <span>Lập kế hoạch chuyến đi</span>
-        </button>
+          <!-- Nút Submit Lập kế hoạch chuyến đi -->
+          <button type="submit" class="btn-plan-full-submit" id="btnSubmitPlan"
+            aria-label="Xác nhận Lập kế hoạch chuyến đi">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path
+                d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z">
+              </path>
+              <path d="M5 3v4"></path>
+              <path d="M19 17v4"></path>
+              <path d="M3 5h4"></path>
+              <path d="M17 19h4"></path>
+            </svg>
+            <span>Lập kế hoạch chuyến đi</span>
+          </button>
 
       </form>
     </div>
@@ -278,7 +398,8 @@
       <div class="plan-ai-loading-card">
         <div class="plan-ai-spinner"></div>
         <div class="plan-ai-loading-title">AI đang thiết kế lịch trình cá nhân hóa cho bạn...</div>
-        <div class="plan-ai-loading-sub">Đang tối ưu lộ trình di chuyển, ngân sách 6 khoản mục và dự báo thời tiết theo sở thích của bạn.</div>
+        <div class="plan-ai-loading-sub">Đang tối ưu lộ trình di chuyển, ngân sách 6 khoản mục và dự báo thời tiết theo
+          sở thích của bạn.</div>
       </div>
     </div>
 
