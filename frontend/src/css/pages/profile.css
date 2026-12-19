@@ -3142,3 +3142,68 @@
   font-weight: 700;
   cursor: pointer;
 }
+
+/* ==========================================================================
+   PROFILE POPUP: 3-GROUP TRAVEL STYLE PREFERENCES INSIDE #modalEditProfileSheet
+   ========================================================================== */
+#modalEditProfileSheet .profile-prefs-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#modalEditProfileSheet .profile-prefs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#modalEditProfileSheet .profile-prefs-grid-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#modalEditProfileSheet .profile-prefs-row-3col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+#modalEditProfileSheet .profile-pref-chip,
+#modalEditProfileSheet .profile-pace-chip,
+#modalEditProfileSheet .profile-budget-chip {
+  min-height: 38px;
+  padding: 7px 9px !important;
+  border-radius: 11px !important;
+  border: 1px solid #E4DDD3 !important;
+  background: #F5F2EC !important;
+  color: #162844 !important;
+  font-family: var(--font-main);
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 15px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+  width: 100% !important;
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+#modalEditProfileSheet .profile-pref-chip.selected,
+#modalEditProfileSheet .profile-budget-chip.selected {
+  background: #D85A2B !important;
+  border-color: #D85A2B !important;
+  color: #FFFFFF !important;
+  font-weight: 700 !important;
+}
+
+#modalEditProfileSheet .profile-pace-chip.selected {
+  background: #FEF0E8 !important;
+  border: 1.5px solid #D85A2B !important;
+  color: #D85A2B !important;
+  font-weight: 700 !important;
+}

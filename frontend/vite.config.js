@@ -56,10 +56,11 @@ module.exports = defineConfig({
       input: {
         root: resolve(__dirname, 'index.html'),
 
-        // Auth screens (6: intro, login, register, reset_password, terms, privacy)
+        // Auth screens (7: intro, login, register, my_style, reset_password, terms, privacy)
         authIntro: resolve(__dirname, 'src/screens/auth/intro.html'),
         authLogin: resolve(__dirname, 'src/screens/auth/login.html'),
         authRegister: resolve(__dirname, 'src/screens/auth/register.html'),
+        authMyStyle: resolve(__dirname, 'src/screens/auth/my_style.html'),
         authResetPassword: resolve(__dirname, 'src/screens/auth/reset_password.html'),
         terms: resolve(__dirname, 'src/screens/auth/terms.html'),
         privacy: resolve(__dirname, 'src/screens/auth/privacy.html'),

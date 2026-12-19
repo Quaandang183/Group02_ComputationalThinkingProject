@@ -544,14 +544,36 @@
             </div>
           </div>
 
-          <div class="profile-field-group" id="profilePrefsGroup" hidden>
-            <label class="profile-field-label">Gu du lịch của tôi</label>
-            <div class="plan-tags-row profile-prefs-tags" id="profilePrefsTagsRow">
-              <button type="button" class="plan-tag-btn selected" data-pref-tag="Thiên nhiên" aria-pressed="true" aria-label="Sở thích Thiên nhiên">✓ Thiên nhiên</button>
-              <button type="button" class="plan-tag-btn selected" data-pref-tag="Văn hóa" aria-pressed="true" aria-label="Sở thích Văn hóa">✓ Văn hóa</button>
-              <button type="button" class="plan-tag-btn" data-pref-tag="Ẩm thực địa phương" aria-pressed="false" aria-label="Sở thích Ẩm thực địa phương">Ẩm thực địa phương</button>
-              <button type="button" class="plan-tag-btn" data-pref-tag="Nghỉ dưỡng & Cà phê" aria-pressed="false" aria-label="Sở thích Nghỉ dưỡng & Cà phê">Nghỉ dưỡng &amp; Cà phê</button>
-              <button type="button" class="plan-tag-btn" data-pref-tag="Khám phá mạo hiểm" aria-pressed="false" aria-label="Sở thích Khám phá mạo hiểm">Khám phá mạo hiểm</button>
+          <div class="profile-field-group profile-prefs-group" id="profilePrefsGroup" hidden>
+            <div class="profile-prefs-section">
+              <label class="profile-field-label">Phong cách yêu thích (chọn từ 2)</label>
+              <div class="profile-prefs-grid-2col" id="profilePrefsTagsRow" role="group" aria-label="Phong cách yêu thích">
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Thiên nhiên" aria-pressed="false">Thiên nhiên</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Ẩm thực địa phương" aria-pressed="false">Ẩm thực địa phương</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Văn hóa & Di sản" aria-pressed="false">Văn hóa &amp; Di sản</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Nghỉ dưỡng & Cà phê" aria-pressed="false">Nghỉ dưỡng &amp; Cà phê</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Chụp ảnh / Sống ảo" aria-pressed="false">Chụp ảnh / Sống ảo</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Khám phá mới lạ" aria-pressed="false">Khám phá mới lạ</button>
+              </div>
+              <p class="profile-field-error-txt" id="profilePrefsStyleError" hidden></p>
+            </div>
+
+            <div class="profile-prefs-section">
+              <label class="profile-field-label">Nhịp độ chuyến đi</label>
+              <div class="profile-prefs-row-3col" id="profilePaceRow" role="radiogroup" aria-label="Nhịp độ chuyến đi">
+                <button type="button" class="profile-pace-chip" data-pace="relaxed" aria-pressed="false">Thong thả</button>
+                <button type="button" class="profile-pace-chip selected" data-pace="moderate" aria-pressed="true">Cân bằng</button>
+                <button type="button" class="profile-pace-chip" data-pace="packed" aria-pressed="false">Dày đặc</button>
+              </div>
+            </div>
+
+            <div class="profile-prefs-section">
+              <label class="profile-field-label">Mức ngân sách / ngày</label>
+              <div class="profile-prefs-row-3col" id="profileBudgetRow" role="radiogroup" aria-label="Mức ngân sách mỗi ngày">
+                <button type="button" class="profile-budget-chip" data-budget="budget" aria-pressed="false">Tiết kiệm</button>
+                <button type="button" class="profile-budget-chip selected" data-budget="mid_range" aria-pressed="true">✓ 1 – 2 triệu</button>
+                <button type="button" class="profile-budget-chip" data-budget="luxury" aria-pressed="false">Thoải mái</button>
+              </div>
             </div>
           </div>
 

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>TripWise · Gu du lịch của bạn</title>
+  <link rel="stylesheet" href="../../css/base.css">
+  <link rel="stylesheet" href="../../css/components/index.css">
+  <link rel="stylesheet" href="../../css/pages/auth.css">
+  <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
+</head>
+<body class="phone-screen-body">
+  <div class="app-container auth-form-container mystyle-container">
+
+    <!-- Curved Midnight Navy Header -->
+    <header class="auth-hero-header mystyle-hero-header">
+      <div class="auth-hero-wave" aria-hidden="true">
+        <svg viewBox="0 0 400 90" fill="none">
+          <path d="M-10 52C90 12 200 84 310 38C355 18 390 26 410 18" stroke="#F6C88F" stroke-width="1.3" stroke-opacity="0.22" stroke-dasharray="4 5"></path>
+          <circle cx="348" cy="24" r="34" stroke="#F6C88F" stroke-width="1" stroke-opacity="0.16"></circle>
+        </svg>
+      </div>
+
+      <div class="mystyle-progress-row">
+        <div class="mystyle-progress-track" aria-hidden="true">
+          <div class="mystyle-progress-fill"></div>
+        </div>
+        <button type="button" class="btn-mystyle-skip" id="btnSkipMyStyle" aria-label="Bỏ qua bước chọn gu du lịch">Bỏ qua</button>
+      </div>
+
+      <div class="mystyle-hero-body">
+        <div class="mystyle-ai-badge">
+          <span aria-hidden="true">✦</span>
+          <span>Cá nhân hóa AI</span>
+        </div>
+        <h1 class="mystyle-hero-title">Gu du lịch của bạn?</h1>
+        <p class="mystyle-hero-desc">TripWise dùng thông tin này để tìm kiếm và đề xuất lịch trình chuẩn ý bạn nhất.</p>
+      </div>
+    </header>
+
+    <!-- White Card Overlapping Header -->
+    <main class="auth-main-content mystyle-main-content">
+      <div class="auth-form-card mystyle-form-card">
+        <form id="myStyleForm" class="mystyle-form" novalidate>
+
+          <!-- Nhóm 1: Phong cách yêu thích (chọn từ 2) -->
+          <section class="mystyle-group" aria-labelledby="lblStyleGroup">
+            <h2 class="mystyle-group-title" id="lblStyleGroup">Phong cách yêu thích (chọn từ 2)</h2>
+            <div class="mystyle-grid-2col" id="myStyleTagsGrid" role="group" aria-label="Phong cách yêu thích">
+              <button type="button" class="mystyle-chip mystyle-chip-primary" data-style-tag="Thiên nhiên" aria-pressed="false">Thiên nhiên</button>
+              <button type="button" class="mystyle-chip mystyle-chip-primary" data-style-tag="Ẩm thực địa phương" aria-pressed="false">Ẩm thực địa phương</button>
+              <button type="button" class="mystyle-chip mystyle-chip-primary" data-style-tag="Văn hóa & Di sản" aria-pressed="false">Văn hóa &amp; Di sản</button>
+              <button type="button" class="mystyle-chip mystyle-chip-primary" data-style-tag="Nghỉ dưỡng & Cà phê" aria-pressed="false">Nghỉ dưỡng &amp; Cà phê</button>
+              <button type="button" class="mystyle-chip mystyle-chip-primary" data-style-tag="Chụp ảnh / Sống ảo" aria-pressed="false">Chụp ảnh / Sống ảo</button>
+              <button type="button" class="mystyle-chip mystyle-chip-primary" data-style-tag="Khám phá mới lạ" aria-pressed="false">Khám phá mới lạ</button>
+            </div>
+            <p class="mystyle-inline-error" id="myStyleErrorText" role="alert" hidden></p>
+          </section>
+
+          <!-- Nhóm 2: Nhịp độ chuyến đi -->
+          <section class="mystyle-group" aria-labelledby="lblPaceGroup">
+            <h2 class="mystyle-group-title" id="lblPaceGroup">Nhịp độ chuyến đi</h2>
+            <div class="mystyle-row-3col" id="myPaceGrid" role="radiogroup" aria-label="Nhịp độ chuyến đi">
+              <button type="button" class="mystyle-chip mystyle-chip-pace" data-pace="relaxed" aria-pressed="false">Thong thả</button>
+              <button type="button" class="mystyle-chip mystyle-chip-pace selected" data-pace="moderate" aria-pressed="true">Cân bằng</button>
+              <button type="button" class="mystyle-chip mystyle-chip-pace" data-pace="packed" aria-pressed="false">Dày đặc</button>
+            </div>
+          </section>
+
+          <!-- Nhóm 3: Mức ngân sách / ngày -->
+          <section class="mystyle-group" aria-labelledby="lblBudgetGroup">
+            <h2 class="mystyle-group-title" id="lblBudgetGroup">Mức ngân sách / ngày</h2>
+            <div class="mystyle-row-3col" id="myBudgetGrid" role="radiogroup" aria-label="Mức ngân sách mỗi ngày">
+              <button type="button" class="mystyle-chip mystyle-chip-budget" data-budget="budget" aria-pressed="false">Tiết kiệm</button>
+              <button type="button" class="mystyle-chip mystyle-chip-budget selected" data-budget="mid_range" aria-pressed="true">✓ 1 – 2 triệu</button>
+              <button type="button" class="mystyle-chip mystyle-chip-budget" data-budget="luxury" aria-pressed="false">Thoải mái</button>
+            </div>
+          </section>
+
+          <p class="mystyle-api-error" id="myStyleApiError" role="alert" hidden></p>
+
+          <div class="mystyle-footer">
+            <button type="submit" class="btn-auth-submit" id="btnSubmitMyStyle">Hoàn tất &amp; Khám phá</button>
+            <p class="mystyle-footer-note">Bạn có thể chỉnh sửa lại bất cứ lúc nào ở mục Cá nhân</p>
+          </div>
+
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="../../js/features/auth/my-style.js"></script>
+</body>
+</html>

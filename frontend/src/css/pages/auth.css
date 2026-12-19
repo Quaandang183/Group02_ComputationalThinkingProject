@@ -961,3 +961,206 @@
 .reset-home-link:hover {
   text-decoration: underline;
 }
+
+/* ==========================================================================
+   MY STYLE ONBOARDING (src/screens/auth/my_style.html)
+   ========================================================================== */
+.mystyle-hero-header {
+  padding-top: calc(14px + var(--safe-top));
+  padding-bottom: 44px;
+  gap: 14px;
+}
+
+.mystyle-progress-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mystyle-progress-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.mystyle-progress-fill {
+  width: 68%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #EC7B46 0%, #F6C88F 100%);
+}
+
+.btn-mystyle-skip {
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #E2E8F0;
+  font-family: var(--font-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-mystyle-skip:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.mystyle-hero-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.mystyle-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(246, 200, 143, 0.3);
+  color: #F6C88F;
+  font-family: var(--font-main);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.mystyle-hero-title {
+  margin: 0;
+  font-family: var(--font-main);
+  font-size: 25px;
+  font-weight: 800;
+  line-height: 32px;
+  color: #FFFFFF;
+  letter-spacing: -0.02em;
+}
+
+.mystyle-hero-desc {
+  margin: 0;
+  font-family: var(--font-main);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 19px;
+  color: #CBD5E1;
+}
+
+.mystyle-main-content {
+  margin-top: -24px;
+  padding-bottom: calc(20px + var(--safe-bottom));
+}
+
+.mystyle-form-card {
+  padding: 20px 16px 20px 16px;
+  border-radius: 24px;
+}
+
+.mystyle-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.mystyle-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mystyle-group-title {
+  margin: 0;
+  font-family: var(--font-main);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #162844;
+  line-height: 18px;
+}
+
+.mystyle-grid-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.mystyle-row-3col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mystyle-chip {
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid #ECE7DF;
+  background: #F5F2EC;
+  color: #162844;
+  font-family: var(--font-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.mystyle-chip:active {
+  transform: scale(0.97);
+}
+
+.mystyle-chip-primary.selected,
+.mystyle-chip-budget.selected {
+  background: #D85A2B;
+  border-color: #D85A2B;
+  color: #FFFFFF;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(216, 90, 43, 0.24);
+}
+
+.mystyle-chip-pace.selected {
+  background: #FEF0E8;
+  border: 1.5px solid #D85A2B;
+  color: #D85A2B;
+  font-weight: 700;
+}
+
+.mystyle-inline-error,
+.mystyle-api-error {
+  margin: 0;
+  font-family: var(--font-main);
+  font-size: 12px;
+  font-weight: 600;
+  color: #B91C1C;
+  line-height: 16px;
+}
+
+.mystyle-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.mystyle-footer-note {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-main);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64707D;
+  line-height: 16px;
+}

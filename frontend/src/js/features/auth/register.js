@@ -242,8 +242,8 @@ function initRegisterPage() {
         bio
       });
       clearRegisterDraft();
-      showBanner(banner, 'Đăng ký thành công! Đang chuyển tới Trang chủ...', true);
-      window.location.href = '../trip/home.html';
+      showBanner(banner, 'Đăng ký thành công! Đang chuyển tới bước chọn gu du lịch...', true);
+      window.location.href = 'my_style.html';
     } catch (error) {
       const msg = error?.message || 'Đăng ký tài khoản thất bại. Vui lòng thử lại.';
       showBanner(banner, msg, false);

@@ -29,6 +29,10 @@ import {
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
 import { resolvePlaceImageUrl } from '../../core/place-image-mapper.js';
+import {
+  normalizeUserPreferences,
+  buildPreferencesPatch
+} from '../auth/travel-style-prefs.js';
 
 const DEFAULT_AVATAR_URL = '../../images/avatars/avatar.png';
 
@@ -246,7 +250,10 @@ function initProfilePage() {
   const inputEmail = document.getElementById('inputProfileEmail');
   const inputFullName = document.getElementById('inputProfileFullName');
   const inputBio = document.getElementById('inputProfileBio');
-  const prefTagBtns = Array.from(document.querySelectorAll('#modalEditProfileSheet .plan-tag-btn, #modalChangeProfile .plan-tag-btn'));
+  const prefTagBtns = Array.from(document.querySelectorAll('#profilePrefsTagsRow .profile-pref-chip'));
+  const paceTagBtns = Array.from(document.querySelectorAll('#profilePaceRow .profile-pace-chip'));
+  const budgetTagBtns = Array.from(document.querySelectorAll('#profileBudgetRow .profile-budget-chip'));
+  const prefsStyleErrorEl = document.getElementById('profilePrefsStyleError');
   const btnSubmitProfile = document.getElementById('btnSubmitEditProfile');
   const editProfileErrorBox = ensureModalErrorBox(modalEditProfileSheet || modalChangeProfile, 'editProfileErrorBox');
 
@@ -398,7 +405,8 @@ function initProfilePage() {
     if (inputFullName) inputFullName.value = displayName;
     if (inputBio) inputBio.value = typeof user.bio === 'string' ? user.bio : '';
 
-    const normalizedStyles = new Set(styles.map((s) => String(s).trim().toLowerCase()));
+    const normalizedPrefs = normalizeUserPreferences(user.preferences);
+    const normalizedStyles = new Set(normalizedPrefs.travel_styles.map((s) => String(s).trim().toLowerCase()));
     let selectedStylesCount = 0;
     prefTagBtns.forEach((btn) => {
       const tagValue = btn.dataset.prefTag || btn.textContent.replace(/^✓\s*/, '').trim();
@@ -408,6 +416,26 @@ function initProfilePage() {
       btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
       btn.textContent = isSelected ? `✓ ${tagValue}` : tagValue;
     });
+
+    paceTagBtns.forEach((btn) => {
+      const isSel = btn.dataset.pace === normalizedPrefs.pace;
+      btn.classList.toggle('selected', isSel);
+      btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+    });
+
+    budgetTagBtns.forEach((btn) => {
+      const rawLbl = btn.dataset.rawLabel || btn.textContent.replace(/^✓\s*/, '').trim();
+      if (!btn.dataset.rawLabel) btn.dataset.rawLabel = rawLbl;
+      const isSel = btn.dataset.budget === normalizedPrefs.daily_budget;
+      btn.classList.toggle('selected', isSel);
+      btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+      btn.textContent = isSel ? `✓ ${rawLbl}` : rawLbl;
+    });
+
+    if (prefsStyleErrorEl) {
+      prefsStyleErrorEl.hidden = true;
+      prefsStyleErrorEl.textContent = '';
+    }
 
     const tasteScore = Math.min(100, Math.max(60, 60 + selectedStylesCount * 10 + (user.bio ? 10 : 0)));
     if (tastePctEl) tastePctEl.textContent = `${tasteScore}%`;
@@ -891,13 +919,40 @@ function initProfilePage() {
     }
   });
 
-  // Travel Preferences Tag Toggle inside Edit Profile Modal
+  // Travel Preferences (Styles, Pace, Daily Budget) Toggle inside Edit Profile Modal
   prefTagBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (prefsStyleErrorEl) {
+        prefsStyleErrorEl.hidden = true;
+        prefsStyleErrorEl.textContent = '';
+      }
       const rawText = btn.dataset.prefTag || btn.textContent.replace(/^✓\s*/, '').trim();
       const isSelected = btn.classList.toggle('selected');
       btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
       btn.textContent = isSelected ? `✓ ${rawText}` : rawText;
+    });
+  });
+
+  paceTagBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      paceTagBtns.forEach((b) => {
+        const isSel = b === btn;
+        b.classList.toggle('selected', isSel);
+        b.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+      });
+    });
+  });
+
+  budgetTagBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      budgetTagBtns.forEach((b) => {
+        const rawLbl = b.dataset.rawLabel || b.textContent.replace(/^✓\s*/, '').trim();
+        if (!b.dataset.rawLabel) b.dataset.rawLabel = rawLbl;
+        const isSel = b === btn;
+        b.classList.toggle('selected', isSel);
+        b.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+        b.textContent = isSel ? `✓ ${rawLbl}` : rawLbl;
+      });
     });
   });
 
@@ -920,6 +975,16 @@ function initProfilePage() {
       .filter((b) => b.classList.contains('selected'))
       .map((b) => b.dataset.prefTag || b.textContent.replace(/^✓\s*/, '').trim())
       .filter(Boolean);
+    const selectedPace = paceTagBtns.find((b) => b.classList.contains('selected'))?.dataset.pace || 'moderate';
+    const selectedBudget = budgetTagBtns.find((b) => b.classList.contains('selected'))?.dataset.budget || 'mid_range';
+
+    if (isTasteOnlyMode && selectedTags.length < 2) {
+      if (prefsStyleErrorEl) {
+        prefsStyleErrorEl.textContent = 'Vui lòng chọn ít nhất 2 phong cách yêu thích.';
+        prefsStyleErrorEl.hidden = false;
+      }
+      return;
+    }
 
     if (!isTasteOnlyMode && !fullName) {
       setBoxError(editProfileErrorBox, 'Vui lòng nhập họ và tên của bạn.');
@@ -939,10 +1004,11 @@ function initProfilePage() {
         email,
         bio,
         avatar_url: nextAvatarUrl,
-        preferences: {
-          ...(currentUser?.preferences || {}),
-          travel_styles: selectedTags
-        }
+        preferences: buildPreferencesPatch(currentUser?.preferences, {
+          travel_styles: selectedTags,
+          pace: selectedPace,
+          daily_budget: selectedBudget
+        })
       });
       applyUserToProfileDom(updated, loadedTrips);
       closeModal('modalEditProfileSheet');

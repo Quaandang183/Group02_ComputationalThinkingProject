@@ -41,6 +41,7 @@ export const USER_DATA_EXACT_KEYS = [
   'tripwise_mock_gps_coords',
   'tripwise_register_draft_v1',
   'tripwise_pw_reset_tx_v1',
+  'tripwise_pw_pending_style_v1',
   'activeTripProposalApplied'
 ];
 
