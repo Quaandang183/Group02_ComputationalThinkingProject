@@ -207,6 +207,10 @@ function initPlanPage() {
 
   const inputBudget = document.getElementById('planBudget');
   const budgetTotalHint = document.getElementById('planBudgetTotalHint');
+  const inputReserveMeals = document.getElementById('planReserveMeals');
+  const inputReserveLocalTransport = document.getElementById('planReserveLocalTransport');
+  const inputReserveContingency = document.getElementById('planReserveContingency');
+  const chkReserveMealsIncludeFood = document.getElementById('planReserveMealsIncludeFood');
   const inputNotes = document.getElementById('planNotes');
   const tagButtons = document.querySelectorAll('.plan-tag-btn');
   const btnSubmitPlan = document.getElementById('btnSubmitPlan');
@@ -594,6 +598,13 @@ function initPlanPage() {
     updateBudgetHint();
   });
 
+  [inputReserveMeals, inputReserveLocalTransport, inputReserveContingency].forEach((el) => {
+    el?.addEventListener('input', (e) => {
+      const digitsOnly = e.target.value.replace(/\D/g, '');
+      e.target.value = digitsOnly ? Number(digitsOnly).toLocaleString('vi-VN') : '';
+    });
+  });
+
   // ---------------------------------------------------------------------------
   // 5. Preference Tags Toggle
   // ---------------------------------------------------------------------------
@@ -702,6 +713,20 @@ function initPlanPage() {
     const stayType = selectStayType ? selectStayType.value : 'Khách sạn';
     const stayRooms = stayType === 'Không cần lưu trú' ? 0 : Math.max(1, parseInt(inputStayRooms?.value, 10) || 1);
 
+    const hasAnyReserveInput = Boolean(
+      (inputReserveMeals?.value || '').trim() ||
+      (inputReserveLocalTransport?.value || '').trim() ||
+      (inputReserveContingency?.value || '').trim()
+    );
+    const budgetReserves = hasAnyReserveInput
+      ? {
+          meals_vnd: Number.isFinite(parseVndNumber(inputReserveMeals?.value)) ? Math.max(0, parseVndNumber(inputReserveMeals?.value)) : 0,
+          local_transport_vnd: Number.isFinite(parseVndNumber(inputReserveLocalTransport?.value)) ? Math.max(0, parseVndNumber(inputReserveLocalTransport?.value)) : 0,
+          contingency_vnd: Number.isFinite(parseVndNumber(inputReserveContingency?.value)) ? Math.max(0, parseVndNumber(inputReserveContingency?.value)) : 0,
+          meals_includes_itinerary_food: chkReserveMealsIncludeFood ? Boolean(chkReserveMealsIncludeFood.checked) : true
+        }
+      : undefined;
+
     return {
       isValid,
       values: isValid
@@ -730,6 +755,7 @@ function initPlanPage() {
             num_people: numPeople,
             budget_per_person: budgetPerPerson,
             budget: budgetPerPerson * numPeople,
+            ...(budgetReserves ? { budget_reserves: budgetReserves } : {}),
             travel_style: Array.from(document.querySelectorAll('.plan-tag-btn.selected')).map((b) => b.dataset.tag),
             preferences: Array.from(document.querySelectorAll('.plan-tag-btn.selected')).map((b) => b.dataset.tag),
             notes: inputNotes ? inputNotes.value.trim() : ''

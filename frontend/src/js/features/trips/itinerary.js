@@ -113,18 +113,21 @@ function initItineraryPage() {
   let isChecklistSyncing = false;
   const expandedItemIds = new Set();
 
-  async function handleBookingStatusChange(target, nextStatus, prevStatus, selectEl) {
+  async function handleBookingStatusChange(target, nextStatus, prevStatus, selectEl, bookingId = '') {
     if (!activeTrip?.trip_id || !target) return;
     if (selectEl) selectEl.disabled = true;
     try {
-      const res = await tripsService.updateTripBookingStatus(activeTrip.trip_id, target, nextStatus);
-      if (res?.trip) {
-        activeTrip = res.trip;
+      const res = await tripsService.updateTripBookingStatus(activeTrip.trip_id, target, nextStatus, {
+        booking_id: bookingId || undefined
+      });
+      if (res?.updated_trip || res?.trip) {
+        activeTrip = res.updated_trip || res.trip;
       }
       renderTripLogisticsCard(logisticsSection, activeTrip, {
         editableBooking: true,
         onBookingChange: handleBookingStatusChange
       });
+      renderChecklist(activeTrip);
       showToast('Đã cập nhật trạng thái đặt vé/phòng.', 'success', 2200);
     } catch (err) {
       if (selectEl) {
@@ -324,7 +327,11 @@ function initItineraryPage() {
       const tid = encodeURIComponent(trip.trip_id || '');
       const milestones = buildDayLogisticsMilestones(trip, dayObj.day_number);
 
-      if (items.length === 0 && !milestones.hasAny) {
+      const isTransportOnly =
+        String(dayObj.day_type || '').toUpperCase() === 'TRANSPORT_ONLY' ||
+        (Array.isArray(trip.transport_only_days) && trip.transport_only_days.includes(Number(dayObj.day_number)));
+
+      if (items.length === 0 && !milestones.hasAny && !isTransportOnly) {
         renderEmptyState(timelineContainer, {
           title: `Ngày ${dayObj.day_number} chưa có điểm dừng`,
           description: 'Bạn có thể thêm địa điểm văn hóa, ẩm thực từ mục Khám phá hoặc chỉnh sửa thủ công.',
@@ -344,6 +351,9 @@ function initItineraryPage() {
       }
 
       let html = milestones.beforeHtml;
+      if (isTransportOnly && items.length === 0) {
+        html += `<div class="tw-day-milestone" data-milestone="transport_only"><div class="tw-day-milestone-head"><span class="tw-day-milestone-time">Ngày chỉ di chuyển (TRANSPORT_ONLY)</span></div><div class="tw-day-milestone-desc">Ngày này dành cho việc tập trung/di chuyển liên tỉnh, không xếp điểm tham quan.</div></div>`;
+      }
       if (items.length > 0) {
         html += '<div class="timeline-axis-line" aria-hidden="true"></div>';
       }

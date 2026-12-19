@@ -316,15 +316,20 @@ function initEditPlanPage() {
     showFeedback('');
 
     try {
-      const res = await tripsService.updateTripManualEdit(currentTrip.trip_id, workingDays);
+      const res = await tripsService.updateTripManualEdit(currentTrip.trip_id, workingDays, {
+        expected_revision: currentTrip.revision
+      });
       const tid = encodeURIComponent(res?.updated_trip?.trip_id || currentTrip.trip_id);
       window.location.href = `itinerary.html?trip_id=${tid}&day=${encodeURIComponent(activeDayNumber)}&edited=1`;
     } catch (err) {
       isSaving = false;
       setButtonLoading(btnManualSubmit, false);
-      const msg = err?.message || 'Không thể lưu thay đổi lúc này. Vui lòng thử lại.';
+      const isConflict = err?.status === 409;
+      const msg = isConflict && err?.code === 'CONCURRENT_MODIFICATION'
+        ? `${err.message || 'Lịch trình vừa được cập nhật từ nơi khác.'} Vui lòng tải lại trang để đồng bộ bản mới nhất.`
+        : err?.message || 'Không thể lưu thay đổi lúc này. Vui lòng thử lại.';
       showFeedback(msg, 'error');
-      showToast(msg, 'error');
+      showToast(msg, 'error', isConflict ? 4500 : 3200);
     }
   });
 

@@ -311,6 +311,9 @@
               <span>Chi tiêu dự kiến: <strong id="budgetEstPerPersonText">0 ₫/người</strong></span>
               <span id="budgetRemainWrap">Còn lại: <strong id="budgetRemainPerPersonText">0 ₫/người</strong></span>
             </div>
+
+            <!-- Khối Dự trù & Cảnh báo ngân sách chính thức từ Backend (chỉ hiển thị khi có reserves / phạm vi giá / cảnh báo) -->
+            <div id="budgetAuthoritativePanel" style="display: none; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: #F8FAFC; border: 1px solid #E2E8F0; font-size: 12px; color: #334155;"></div>
           </div>
 
           <!-- Summary Estimated, Actual & Recorded Expenses Card -->
@@ -585,6 +588,29 @@
                 aria-label="Nhập số tiền chi tiêu mỗi người" required>
               <span class="budget-edit-unit">VND</span>
             </div>
+          </div>
+
+          <!-- Field 3 (Tùy chọn): Quỹ dự trù ngân sách toàn chuyến (BE06.3) -->
+          <div class="profile-field-group" style="border-top: 1px solid #E2E8F0; padding-top: 10px;">
+            <label class="profile-field-label" style="margin-bottom: 6px;">Quỹ dự trù toàn chuyến (tùy chọn)</label>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+              <div>
+                <label for="inputReserveMeals" style="font-size: 11px; color: #64748B;">Ăn uống (VND)</label>
+                <input type="text" id="inputReserveMeals" class="profile-input-field" placeholder="0" inputmode="numeric" autocomplete="off">
+              </div>
+              <div>
+                <label for="inputReserveLocalTransport" style="font-size: 11px; color: #64748B;">Di chuyển nội thành</label>
+                <input type="text" id="inputReserveLocalTransport" class="profile-input-field" placeholder="0" inputmode="numeric" autocomplete="off">
+              </div>
+            </div>
+            <div style="margin-bottom: 8px;">
+              <label for="inputReserveContingency" style="font-size: 11px; color: #64748B;">Quỹ dự phòng (không tính vào dự chi)</label>
+              <input type="text" id="inputReserveContingency" class="profile-input-field" placeholder="0" inputmode="numeric" autocomplete="off">
+            </div>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #334155; cursor: pointer;">
+              <input type="checkbox" id="chkReserveMealsIncludeFood" checked>
+              <span>Quỹ ăn uống gộp chi phí quán ăn trong lịch trình (ENVELOPE_MAX)</span>
+            </label>
           </div>
 
           <!-- Live Calculation Preview -->

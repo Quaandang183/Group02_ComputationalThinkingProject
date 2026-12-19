@@ -7,7 +7,7 @@
 
 export const API_PREFIX = '/api/v1';
 export const DEFAULT_TIMEOUT_MS = 10000;
-export const AI_TIMEOUT_MS = 35000;
+export const AI_TIMEOUT_MS = 65000;
 
 /**
  * Khóa cấu hình kết nối môi trường — ĐƯỢC GIỮ LẠI khi logout / đổi tài khoản / xóa tài khoản.

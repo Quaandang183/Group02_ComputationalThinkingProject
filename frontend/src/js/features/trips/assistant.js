@@ -221,13 +221,30 @@ function initTripAssistant() {
       payload?.message ||
       'Tôi đã ghi nhận câu hỏi nhưng chưa có dữ liệu chi tiết cho yêu cầu này.';
     const extraNotes = Array.isArray(payload?.suggestions) ? payload.suggestions.slice(0, 3) : [];
+    const reminders = Array.isArray(payload?.reminders) ? payload.reminders.filter(Boolean).slice(0, 4) : [];
+    const proposals = Array.isArray(payload?.proposals) ? payload.proposals.filter(Boolean) : [];
     const warningText = payload?.warning || '';
+
+    const remindersHtml = reminders.length > 0
+      ? `<div class="tw-assistant-meta-note" data-assistant-reminders="true">${reminders
+          .map((r) => `<div>• ${escapeHtml(r)}</div>`)
+          .join('')}</div>`
+      : '';
+
+    const proposalsHtml = proposals.length > 0
+      ? `<div class="tw-assistant-meta-note" data-assistant-proposals="true">
+          <div><strong>Đề xuất thay đổi (chỉ xem · chưa tự động đổi lịch):</strong> Có ${proposals.length} phương án cần bạn xác nhận trong Thông báo thông minh.</div>
+          <button type="button" class="tw-assistant-followup-chip" data-open-smart-notice="true" style="margin-top:6px;">Mở Thông báo để xác nhận</button>
+        </div>`
+      : '';
 
     loadingNode.className = 'tw-assistant-msg is-bot';
     loadingNode.dataset.assistantState = 'reply';
     loadingNode.innerHTML = `
       <div class="tw-assistant-bubble">
         <div>${formatAssistantMessageHtml(replyText)}</div>
+        ${remindersHtml}
+        ${proposalsHtml}
         ${warningText
         ? `<div class="tw-assistant-meta-note">${escapeHtml(warningText)}</div>`
         : ''
@@ -246,11 +263,16 @@ function initTripAssistant() {
       </div>
     `;
 
-    loadingNode.querySelectorAll('.tw-assistant-followup-chip').forEach((btn) => {
+    loadingNode.querySelectorAll('.tw-assistant-followup-chip[data-assistant-prompt]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const prompt = btn.dataset.assistantPrompt || '';
         if (prompt) sendQuestion(prompt);
       });
+    });
+
+    loadingNode.querySelector('[data-open-smart-notice]')?.addEventListener('click', () => {
+      closePanel();
+      document.getElementById('btnOpenNotification')?.click();
     });
 
     scrollToBottom();

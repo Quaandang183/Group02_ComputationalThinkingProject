@@ -168,9 +168,9 @@ function replaceStopInTrip(trip, targetItemId, suggestedPlace) {
 
 export const notificationsService = {
   /**
-   * Lấy danh sách thông báo thông minh (GET /api/v1/notifications?trip_id=...)
+   * Lấy danh sách thông báo thông minh (GET /api/v1/notifications?trip_id=...&refresh=...)
    */
-  async fetchNotifications(tripId = '') {
+  async fetchNotifications(tripId = '', options = {}) {
     const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
     const resolvedTripId = tripId || active?.trip_id || '';
 
@@ -182,7 +182,12 @@ export const notificationsService = {
       };
     }
 
-    const qs = resolvedTripId ? `?trip_id=${encodeURIComponent(resolvedTripId)}` : '';
+    const params = new URLSearchParams();
+    if (resolvedTripId) params.set('trip_id', resolvedTripId);
+    if (options?.refresh && resolvedTripId && String(active?.status || '').toUpperCase() === 'ACTIVE') {
+      params.set('refresh', 'true');
+    }
+    const qs = params.toString() ? `?${params.toString()}` : '';
     const res = await apiRequest(`/api/v1/notifications${qs}`, { method: 'GET' });
     const rawList = Array.isArray(res?.notifications) ? res.notifications : Array.isArray(res) ? res : [];
     const normalizedList = rawList.map(normalizeNotificationItem).filter(Boolean);
@@ -260,12 +265,18 @@ export const notificationsService = {
   },
 
   /**
-   * Chấp nhận đổi điểm đến khi gặp xung đột thời tiết / tắc đường
-   * (POST /api/v1/trips/{trip_id}/resolve-conflict)
+   * Chấp nhận hoặc từ chối đổi điểm đến khi gặp xung đột thời tiết / tắc đường / đóng cửa
+   * (POST /api/v1/trips/{trip_id}/resolve-conflict) — luôn truyền expected_revision khi có.
    */
-  async resolveScheduleConflict({ trip_id, notification_id, item_id, accept_alternative = true } = {}) {
+  async resolveScheduleConflict({ trip_id, notification_id, item_id, accept_alternative = true, expected_revision } = {}) {
     const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
     const resolvedTripId = trip_id || active?.trip_id || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE.trip_id : '');
+    const resolvedRevision =
+      Number.isInteger(expected_revision) && expected_revision >= 1
+        ? expected_revision
+        : active && active.trip_id === resolvedTripId && Number.isInteger(active.revision) && active.revision >= 1
+          ? active.revision
+          : undefined;
 
     if (!isMockApiEnabled()) {
       if (!resolvedTripId) {
@@ -278,6 +289,9 @@ export const notificationsService = {
       };
       if (item_id && String(item_id).trim()) {
         requestBody.item_id = String(item_id).trim();
+      }
+      if (resolvedRevision) {
+        requestBody.expected_revision = resolvedRevision;
       }
 
       const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/resolve-conflict`, {

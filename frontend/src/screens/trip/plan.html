@@ -352,6 +352,43 @@
             </div>
           </div>
 
+          <!-- Trường bổ sung: Dự trù ngân sách toàn chuyến (tùy chọn, thu gọn mặc định) -->
+          <details class="plan-field-group" id="planReservesDetails" style="background: rgba(22,40,68,0.03); border: 1px solid rgba(22,40,68,0.1); border-radius: 14px; padding: 10px 12px;">
+            <summary class="plan-label" style="cursor: pointer; margin-bottom: 0; list-style: none; display: flex; align-items: center; justify-content: space-between;">
+              <span>Dự trù ngân sách chi tiết (tùy chọn)</span>
+              <span style="font-size: 11px; color: #5F7A6B; font-weight: 500;">Mở rộng ▾</span>
+            </summary>
+            <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+              <div class="plan-field-group" style="margin: 0;">
+                <label class="plan-label" for="planReserveMeals" style="font-size: 12px;">Dự trù ăn uống (VNĐ)</label>
+                <div class="plan-input-container">
+                  <input type="text" id="planReserveMeals" class="plan-input-field" placeholder="VD: 1.800.000" inputmode="numeric" autocomplete="off">
+                  <span class="plan-currency-suffix">đ</span>
+                </div>
+              </div>
+              <div class="plan-dual-row">
+                <div class="plan-field-group" style="margin: 0;">
+                  <label class="plan-label" for="planReserveLocalTransport" style="font-size: 12px;">Di chuyển nội thành</label>
+                  <div class="plan-input-container">
+                    <input type="text" id="planReserveLocalTransport" class="plan-input-field" placeholder="VD: 600.000" inputmode="numeric" autocomplete="off">
+                    <span class="plan-currency-suffix">đ</span>
+                  </div>
+                </div>
+                <div class="plan-field-group" style="margin: 0;">
+                  <label class="plan-label" for="planReserveContingency" style="font-size: 12px;">Dự phòng</label>
+                  <div class="plan-input-container">
+                    <input type="text" id="planReserveContingency" class="plan-input-field" placeholder="VD: 500.000" inputmode="numeric" autocomplete="off">
+                    <span class="plan-currency-suffix">đ</span>
+                  </div>
+                </div>
+              </div>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #334155; cursor: pointer;">
+                <input type="checkbox" id="planReserveMealsIncludeFood" checked>
+                <span>Quỹ ăn uống đã bao gồm chi phí quán ăn trong lịch trình (không tính trùng)</span>
+              </label>
+            </div>
+          </details>
+
           <!-- Trường bổ sung: Ghi chú / Ràng buộc thêm -->
           <div class="plan-field-group">
             <label class="plan-label" for="planNotes">Ghi chú / Ràng buộc thêm</label>

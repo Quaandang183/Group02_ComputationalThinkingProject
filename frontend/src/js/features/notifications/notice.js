@@ -358,7 +358,7 @@ export function initSmartNotice() {
 
     panel.querySelector('#btnSmartNoticeRefresh')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      refreshNotifications(true);
+      refreshNotifications(true, true);
     });
 
     // Bind mark all read
@@ -460,7 +460,7 @@ export function initSmartNotice() {
     });
   }
 
-  async function refreshNotifications(showSkeleton = false) {
+  async function refreshNotifications(showSkeleton = false, triggerServerRefresh = false) {
     loadErrorMsg = '';
     if (showSkeleton) {
       isLoadingNotifs = true;
@@ -468,7 +468,9 @@ export function initSmartNotice() {
     }
     try {
       const activeTrip = tripsService.getActiveTrip();
-      const data = await notificationsService.fetchNotifications(activeTrip?.trip_id || '');
+      const data = await notificationsService.fetchNotifications(activeTrip?.trip_id || '', {
+        refresh: Boolean(triggerServerRefresh)
+      });
       notifications = data.notifications || [];
       isLoadingNotifs = false;
       updateHeaderBadge(data.unread_count);

@@ -101,6 +101,61 @@ function simulateDelay(ms = 320) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const ALLOWED_BACKEND_PREF_LANGUAGES = new Set(['vi-VN', 'en-US', 'vi', 'en']);
+const ALLOWED_BACKEND_PREF_CURRENCIES = new Set(['VND', 'USD']);
+const BUDGET_LEVEL_MAP = {
+  budget: 'Tiết kiệm',
+  'tiết kiệm': 'Tiết kiệm',
+  mid_range: 'Trung bình',
+  'trung bình': 'Trung bình',
+  luxury: 'Thoải mái',
+  'thoải mái': 'Thoải mái'
+};
+
+export function sanitizePreferencesForBackend(rawPrefs) {
+  if (!rawPrefs || typeof rawPrefs !== 'object') return null;
+  const out = {};
+  const cleanList = (arr) =>
+    Array.from(
+      new Set(
+        (Array.isArray(arr) ? arr : [])
+          .map((item) => String(item ?? '').trim())
+          .filter((s) => s.length > 0 && s.length <= 80)
+      )
+    ).slice(0, 20);
+
+  if (Array.isArray(rawPrefs.travel_styles)) {
+    out.travel_styles = cleanList(rawPrefs.travel_styles);
+  } else if (Array.isArray(rawPrefs.interests)) {
+    out.travel_styles = cleanList(rawPrefs.interests);
+  }
+  if (Array.isArray(rawPrefs.food_preferences)) {
+    out.food_preferences = cleanList(rawPrefs.food_preferences);
+  }
+  if (Array.isArray(rawPrefs.disliked_tags)) {
+    out.disliked_tags = cleanList(rawPrefs.disliked_tags);
+  }
+  const rawBudget = rawPrefs.budget_level || rawPrefs.daily_budget || rawPrefs.budget_tier;
+  if (typeof rawBudget === 'string' && rawBudget.trim()) {
+    const mapped = BUDGET_LEVEL_MAP[rawBudget.trim().toLowerCase()] || rawBudget.trim().slice(0, 50);
+    out.budget_level = mapped;
+  }
+  if (typeof rawPrefs.language === 'string' && ALLOWED_BACKEND_PREF_LANGUAGES.has(rawPrefs.language.trim())) {
+    out.language = rawPrefs.language.trim();
+  }
+  if (typeof rawPrefs.currency === 'string' && ALLOWED_BACKEND_PREF_CURRENCIES.has(rawPrefs.currency.trim())) {
+    out.currency = rawPrefs.currency.trim();
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function isBackendSafeAvatarUrl(url) {
+  const s = String(url || '').trim();
+  if (!s || s.length > 1000) return false;
+  if (/^https?:\/\//i.test(s)) return true;
+  return /^(?:\.\.\/\.\.\/images\/avatars\/|\/images\/avatars\/|images\/avatars\/)[A-Za-z0-9._-]+\.(?:png|jpe?g|webp|gif|svg)$/i.test(s);
+}
+
 export const authService = {
   /**
    * Đăng nhập tài khoản (POST /api/v1/auth/login)
@@ -357,13 +412,45 @@ export const authService = {
         });
       }
 
+      const current = getCurrentUser();
+      const currentEmail = String(current?.email || '').trim().toLowerCase();
+      const apiPatch = {};
+      if (patch.full_name) apiPatch.full_name = patch.full_name;
+      if (patch.email && patch.email.toLowerCase() !== currentEmail) {
+        apiPatch.email = patch.email;
+        if (typeof payload.current_password === 'string' && payload.current_password) {
+          apiPatch.current_password = payload.current_password;
+        }
+      }
+      if (patch.bio !== undefined) apiPatch.bio = patch.bio;
+      if (patch.avatar_url && isBackendSafeAvatarUrl(patch.avatar_url)) {
+        apiPatch.avatar_url = patch.avatar_url;
+      }
+      if (patch.preferences) {
+        const backendPrefs = sanitizePreferencesForBackend(patch.preferences);
+        if (backendPrefs) {
+          apiPatch.preferences = backendPrefs;
+        }
+      }
+
       try {
         const remote = await apiRequest('/api/v1/auth/me', {
           method: 'PUT',
-          body: patch,
+          body: apiPatch,
           auth: true
         });
-        const merged = normalizeUserProfile({ ...(remote || {}), ...patch }, { useMockDefaults: false });
+        const mergedPrefs = {
+          ...(patch.preferences || {}),
+          ...(remote?.preferences || {})
+        };
+        const merged = normalizeUserProfile(
+          {
+            ...(remote || {}),
+            ...(patch.avatar_url && !apiPatch.avatar_url ? { avatar_url: patch.avatar_url } : {}),
+            preferences: mergedPrefs
+          },
+          { useMockDefaults: false }
+        );
         updateStoredUser(merged);
         groupService.syncOwnerFromUser(merged);
         return merged;

@@ -279,7 +279,11 @@ function initProposalPage() {
       dayThemeEl.textContent = dayObj?.theme || 'Lịch trình trong ngày';
     }
 
-    if (!dayObj || (items.length === 0 && !milestones.hasAny)) {
+    const isTransportOnly =
+      String(dayObj?.day_type || '').toUpperCase() === 'TRANSPORT_ONLY' ||
+      (Array.isArray(trip.transport_only_days) && trip.transport_only_days.includes(Number(dayObj?.day_number || dayNumber)));
+
+    if (!dayObj || (items.length === 0 && !milestones.hasAny && !isTransportOnly)) {
       renderEmptyState(timelineWrap, {
         title: 'Chưa có hoạt động cho ngày này',
         description: 'Bạn có thể tạo lại phương án với AI hoặc quay lại điều chỉnh thông tin chuyến đi.',
@@ -297,6 +301,9 @@ function initProposalPage() {
     });
 
     let html = milestones.beforeHtml;
+    if (isTransportOnly && items.length === 0) {
+      html += `<div class="tw-day-milestone" data-milestone="transport_only"><div class="tw-day-milestone-head"><span class="tw-day-milestone-time">Ngày chỉ di chuyển (TRANSPORT_ONLY)</span></div><div class="tw-day-milestone-desc">Ngày này dành cho việc di chuyển liên tỉnh, không xếp điểm tham quan.</div></div>`;
+    }
 
     items.forEach((item, index) => {
       const costText = formatTripCost(item.estimated_cost);
@@ -366,20 +373,46 @@ function initProposalPage() {
     const b = trip.budget_summary;
     if (!b) return;
 
-    if (budgetValEl) budgetValEl.textContent = formatVnd(b.total_estimated);
+    const hasReserves = Boolean(b.budget_reserves || trip.budget_reserves || Number(b.total_reserves_vnd) > 0);
+    const allocatedTotal = Number.isFinite(Number(b.allocated_budget_total))
+      ? Number(b.allocated_budget_total)
+      : Number(b.total_estimated) || 0;
+    const expectedTotal = Number.isFinite(Number(b.expected_expenditure_total))
+      ? Number(b.expected_expenditure_total)
+      : allocatedTotal;
+    const hasUnknown = Boolean(b.has_unknown_costs || b.has_lower_bound_costs);
+
+    if (budgetValEl) {
+      if (b.estimated_min_total !== undefined && b.estimated_max_total !== undefined && b.estimated_max_total !== null && Number(b.estimated_max_total) > Number(b.estimated_min_total)) {
+        budgetValEl.textContent = `${formatVnd(b.estimated_min_total)} – ${formatVnd(b.estimated_max_total)}`;
+      } else if (hasUnknown && Number.isFinite(Number(b.estimated_min_total))) {
+        budgetValEl.textContent = `Từ ${formatVnd(b.estimated_min_total)}`;
+      } else {
+        budgetValEl.textContent = formatVnd(allocatedTotal);
+      }
+    }
     if (budgetTargetEl) budgetTargetEl.textContent = formatVnd(b.total_budget);
     if (budgetSubEl) {
-      budgetSubEl.textContent = `${trip.num_people || 2} người • Dự kiến/người: ${formatVnd(b.per_person_estimated)}`;
+      if (hasReserves && Number.isFinite(Number(b.expected_per_person)) && Number.isFinite(Number(b.allocated_per_person))) {
+        budgetSubEl.textContent = `${trip.num_people || 2} người • Dự chi: ${formatVnd(expectedTotal)} (${formatVnd(b.expected_per_person)}/người) • Đã phân bổ (gồm dự phòng): ${formatVnd(allocatedTotal)} (${formatVnd(b.allocated_per_person)}/người)`;
+      } else {
+        budgetSubEl.textContent = `${trip.num_people || 2} người • Dự kiến/người: ${formatVnd(b.per_person_estimated)}`;
+      }
     }
 
     if (budgetRemainEl) {
-      const remain = (b.total_budget || 0) - (b.total_estimated || 0);
-      if (remain >= 0) {
-        budgetRemainEl.textContent = `Còn lại: ${formatVnd(remain)}`;
-        budgetRemainEl.classList.remove('over-budget');
-      } else {
+      const remain = Number.isFinite(Number(b.remaining_budget))
+        ? Number(b.remaining_budget)
+        : (b.total_budget || 0) - allocatedTotal;
+      if (b.within_budget_certain === false || remain < 0) {
         budgetRemainEl.textContent = `Vượt ngân sách: ${formatVnd(Math.abs(remain))}`;
         budgetRemainEl.classList.add('over-budget');
+      } else if (hasUnknown) {
+        budgetRemainEl.textContent = `Còn tối đa: ${formatVnd(b.remaining_budget_max ?? remain)} (chưa đủ dữ liệu giá)`;
+        budgetRemainEl.classList.remove('over-budget');
+      } else {
+        budgetRemainEl.textContent = `Còn lại: ${formatVnd(remain)}`;
+        budgetRemainEl.classList.remove('over-budget');
       }
     }
 
@@ -392,7 +425,7 @@ function initProposalPage() {
     }
 
     if (budgetLegendEl) {
-      budgetLegendEl.innerHTML = categories.map((cat) => {
+      let legendHtml = categories.map((cat) => {
         const meta = CATEGORY_META[cat.key] || { label: cat.label, colorClass: 'prop-seg-other' };
         return `
           <div class="prop-legend-item" data-category-key="${escapeHtml(cat.key)}">
@@ -404,6 +437,10 @@ function initProposalPage() {
           </div>
         `;
       }).join('');
+      if (b.budget_status_message) {
+        legendHtml += `<div class="prop-legend-item" style="grid-column:1/-1;font-size:12px;color:#64748B;"><span>${escapeHtml(b.budget_status_message)}</span></div>`;
+      }
+      budgetLegendEl.innerHTML = legendHtml;
     }
   }
 

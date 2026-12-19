@@ -27,7 +27,22 @@ function getSafeExternalHref(rawUrl, fallbackUrl) {
   return fallbackUrl;
 }
 
-function renderBookingControlHtml(target, rawStatus, editableBooking) {
+function formatCostOrRange(exactCost, minCost, maxCost) {
+  if (exactCost !== null && exactCost !== undefined && exactCost !== '' && Number.isFinite(Number(exactCost))) {
+    return formatTripCost(exactCost);
+  }
+  const hasMin = minCost !== null && minCost !== undefined && Number.isFinite(Number(minCost));
+  const hasMax = maxCost !== null && maxCost !== undefined && Number.isFinite(Number(maxCost));
+  if (hasMin && hasMax && Number(maxCost) > Number(minCost)) {
+    return `${formatTripCost(minCost)} – ${formatTripCost(maxCost)}`;
+  }
+  if (hasMin && !hasMax) {
+    return `Từ ${formatTripCost(minCost)} (chưa rõ trần)`;
+  }
+  return 'Chưa rõ giá / Cần tra cứu';
+}
+
+function renderBookingControlHtml(target, rawStatus, editableBooking, bookingId = '') {
   const normalized = normalizeBookingStatus(rawStatus);
   if (!editableBooking) {
     return `<span class="tw-booking-pill ${normalized.className}">${escapeHtml(normalized.label)}</span>`;
@@ -39,12 +54,14 @@ function renderBookingControlHtml(target, rawStatus, editableBooking) {
       <select
         class="tw-booking-select"
         data-booking-target="${escapeHtml(target)}"
+        data-booking-id="${escapeHtml(bookingId || '')}"
         data-prev-status="${escapeHtml(currentVal)}"
         aria-label="Cập nhật trạng thái đặt chỗ (${escapeHtml(target)})"
       >
         <option value="not_booked" ${currentVal === 'not_booked' ? 'selected' : ''}>Chưa đặt</option>
         <option value="pending" ${currentVal === 'pending' ? 'selected' : ''}>Đang chờ</option>
         <option value="booked" ${currentVal === 'booked' ? 'selected' : ''}>Đã đặt</option>
+        <option value="not_required" ${currentVal === 'not_required' ? 'selected' : ''}>Không cần đặt</option>
       </select>
     </div>
   `;
@@ -128,9 +145,9 @@ export function renderTripLogisticsCard(containerEl, trip, options = {}) {
           </div>
         </div>
         <div class="tw-logistics-row-main">${escapeHtml(outLeg.from_station || originLabel)} → ${escapeHtml(outLeg.to_station || destLabel)}</div>
-        <div class="tw-logistics-row-sub">Khởi hành / Đến nơi: <strong>${escapeHtml(scheduleLine)}</strong> · Chi phí: <strong>${escapeHtml(formatTripCost(outLeg.estimated_cost))}</strong></div>
+        <div class="tw-logistics-row-sub">Khởi hành / Đến nơi: <strong>${escapeHtml(scheduleLine)}</strong> · Chi phí: <strong>${escapeHtml(formatCostOrRange(outLeg.estimated_cost, outLeg.total_cost_min, outLeg.total_cost_max))}</strong></div>
         <div class="tw-logistics-row-footer">
-          ${renderBookingControlHtml('outbound_leg', outLeg.booking_status || trip.booking_status, editableBooking)}
+          ${renderBookingControlHtml('outbound_leg', outLeg.booking_status || trip.booking_status, editableBooking, outLeg.booking_id || outLeg.transport_id || '')}
           <a href="${escapeHtml(outHref)}" class="tw-lookup-link" target="_blank" rel="noopener noreferrer">Tra cứu vé đi ↗</a>
         </div>
       </div>
@@ -159,9 +176,9 @@ export function renderTripLogisticsCard(containerEl, trip, options = {}) {
           ${renderTrustBadgeHtml(stay.data_status || (stay.estimated_cost != null ? 'estimated' : 'unknown'))}
         </div>
         <div class="tw-logistics-row-main">${escapeHtml(stay.name || stay.type || 'Lưu trú địa phương')}</div>
-        <div class="tw-logistics-row-sub">${escapeHtml(checkInOut)} · Dự kiến: <strong>${escapeHtml(formatTripCost(stay.estimated_cost))}</strong></div>
+        <div class="tw-logistics-row-sub">${escapeHtml(checkInOut)} · Dự kiến: <strong>${escapeHtml(formatCostOrRange(stay.estimated_cost, stay.total_cost_min, stay.total_cost_max))}</strong></div>
         <div class="tw-logistics-row-footer">
-          ${renderBookingControlHtml('stay', stay.booking_status || trip.booking_status, editableBooking)}
+          ${renderBookingControlHtml('stay', stay.booking_status || trip.booking_status, editableBooking, stay.booking_id || stay.accommodation_id || '')}
           <a href="${escapeHtml(stayHref)}" class="tw-lookup-link" target="_blank" rel="noopener noreferrer">Tra cứu phòng ↗</a>
         </div>
       </div>
@@ -191,9 +208,9 @@ export function renderTripLogisticsCard(containerEl, trip, options = {}) {
           ${renderTrustBadgeHtml(retLeg.data_status || (retLeg.estimated_cost != null ? 'estimated' : 'unknown'))}
         </div>
         <div class="tw-logistics-row-main">${escapeHtml(retLeg.from_station || destLabel)} → ${escapeHtml(retLeg.to_station || originLabel)}</div>
-        <div class="tw-logistics-row-sub">Khởi hành / Về tới: <strong>${escapeHtml(retSchedule)}</strong> · Chi phí: <strong>${escapeHtml(formatTripCost(retLeg.estimated_cost))}</strong></div>
+        <div class="tw-logistics-row-sub">Khởi hành / Về tới: <strong>${escapeHtml(retSchedule)}</strong> · Chi phí: <strong>${escapeHtml(formatCostOrRange(retLeg.estimated_cost, retLeg.total_cost_min, retLeg.total_cost_max))}</strong></div>
         <div class="tw-logistics-row-footer">
-          ${renderBookingControlHtml('return_leg', retLeg.booking_status || trip.booking_status, editableBooking)}
+          ${renderBookingControlHtml('return_leg', retLeg.booking_status || trip.booking_status, editableBooking, retLeg.booking_id || retLeg.transport_id || '')}
           <a href="${escapeHtml(retHref)}" class="tw-lookup-link" target="_blank" rel="noopener noreferrer">Tra cứu vé về ↗</a>
         </div>
       </div>
@@ -210,7 +227,7 @@ export function renderTripLogisticsCard(containerEl, trip, options = {}) {
               <span>${escapeHtml(c.label || c.key)}</span>
               ${renderTrustBadgeHtml(c.data_status || (c.amount != null ? 'estimated' : 'unknown'))}
             </div>
-            <span class="tw-cost-breakdown-amt">${escapeHtml(formatTripCost(c.amount))}</span>
+            <span class="tw-cost-breakdown-amt">${escapeHtml(formatCostOrRange(c.amount, c.min_amount, c.max_amount))}</span>
           </div>
         `).join('')}
       </div>
@@ -233,9 +250,10 @@ export function renderTripLogisticsCard(containerEl, trip, options = {}) {
     containerEl.querySelectorAll('.tw-booking-select').forEach((sel) => {
       sel.addEventListener('change', () => {
         const target = sel.dataset.bookingTarget || '';
+        const bookingId = sel.dataset.bookingId || '';
         const prevStatus = sel.dataset.prevStatus || 'not_booked';
         const nextStatus = sel.value || 'not_booked';
-        onBookingChange(target, nextStatus, prevStatus, sel);
+        onBookingChange(target, nextStatus, prevStatus, sel, bookingId);
       });
     });
   }

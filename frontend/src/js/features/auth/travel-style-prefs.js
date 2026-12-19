@@ -51,12 +51,27 @@ const PACE_ALIASES = new Map([
 const BUDGET_ALIASES = new Map([
   ['budget', 'budget'],
   ['tiết kiệm', 'budget'],
+  ['tiet kiem', 'budget'],
   ['mid_range', 'mid_range'],
+  ['trung bình', 'mid_range'],
+  ['trung binh', 'mid_range'],
   ['1 – 2 triệu', 'mid_range'],
   ['1 - 2 triệu', 'mid_range'],
   ['luxury', 'luxury'],
-  ['thoải mái', 'luxury']
+  ['thoải mái', 'luxury'],
+  ['thoai mai', 'luxury']
 ]);
+
+const BUDGET_LEVEL_TO_BACKEND = {
+  budget: 'Tiết kiệm',
+  mid_range: 'Trung bình',
+  luxury: 'Thoải mái'
+};
+
+export function mapDailyBudgetToBudgetLevel(rawBudget) {
+  const norm = BUDGET_ALIASES.get(String(rawBudget || '').trim().toLowerCase()) || 'mid_range';
+  return BUDGET_LEVEL_TO_BACKEND[norm] || 'Trung bình';
+}
 
 export function normalizeTravelStyleTag(raw) {
   const clean = String(raw || '').replace(/^✓\s*/, '').trim();
@@ -85,7 +100,7 @@ export function normalizeUserPreferences(rawPrefs = {}) {
   const rawPace = String(prefs.pace || '').trim().toLowerCase();
   const pace = PACE_ALIASES.get(rawPace) || 'moderate';
 
-  const rawBudget = String(prefs.daily_budget || prefs.budget_tier || '').trim().toLowerCase();
+  const rawBudget = String(prefs.daily_budget || prefs.budget_tier || prefs.budget_level || '').trim().toLowerCase();
   const dailyBudget = BUDGET_ALIASES.get(rawBudget) || 'mid_range';
 
   return {
@@ -94,7 +109,8 @@ export function normalizeUserPreferences(rawPrefs = {}) {
     interests: [...travelStyles],
     pace,
     daily_budget: dailyBudget,
-    budget_tier: dailyBudget
+    budget_tier: dailyBudget,
+    budget_level: mapDailyBudgetToBudgetLevel(dailyBudget)
   };
 }
 
@@ -112,6 +128,7 @@ export function buildPreferencesPatch(existingPrefs = {}, { travel_styles, pace,
     interests: [...cleanStyles],
     pace: cleanPace,
     daily_budget: cleanBudget,
-    budget_tier: cleanBudget
+    budget_tier: cleanBudget,
+    budget_level: mapDailyBudgetToBudgetLevel(cleanBudget)
   };
 }

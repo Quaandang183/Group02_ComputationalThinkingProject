@@ -6,6 +6,7 @@
  * vẽ biểu đồ SVG Donut & thanh tiến trình 100% động (0 hard-code, 0 NaN/undefined).
  */
 
+import { isMockApiEnabled } from '../../core/config.js';
 import { requireAuth } from '../../core/auth-storage.js';
 import { tripsService } from '../../services/trips.service.js';
 import { expensesService } from '../../services/expenses.service.js';
@@ -247,11 +248,23 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
     };
   });
 
+  const hasBackendAuthoritative =
+    'known_estimated_total' in summary ||
+    'allocated_budget_total' in summary ||
+    'within_budget_certain' in summary;
+
   const sumEstimated = rawCategories.reduce((acc, c) => acc + c.estimated, 0);
   const sumAllocated = rawCategories.reduce((acc, c) => acc + c.allocated, 0);
-  const estimatedTotal = sumEstimated > 0
-    ? sumEstimated
-    : safeNonNegativeNumber(summary.total_estimated, 0);
+  const estimatedTotal = hasBackendAuthoritative && Number.isFinite(Number(summary.allocated_budget_total ?? summary.total_estimated))
+    ? safeNonNegativeNumber(summary.allocated_budget_total ?? summary.total_estimated, 0)
+    : sumEstimated > 0
+      ? sumEstimated
+      : safeNonNegativeNumber(summary.total_estimated, 0);
+
+  const expectedExpenditureTotal =
+    hasBackendAuthoritative && Number.isFinite(Number(summary.expected_expenditure_total))
+      ? safeNonNegativeNumber(summary.expected_expenditure_total, estimatedTotal)
+      : estimatedTotal;
 
   // Tính % phân bổ biểu đồ theo estimated (nếu tất cả estimated = 0 nhưng allocated > 0 -> dùng allocated)
   const basisValues = sumEstimated > 0
@@ -283,10 +296,27 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
   });
 
   const perPersonBudget = numPeople > 0 ? Math.round(totalBudget / numPeople) : 0;
-  const perPersonEstimated = numPeople > 0 ? Math.round(estimatedTotal / numPeople) : 0;
-  const remainingBudget = totalBudget - estimatedTotal;
+  const perPersonEstimated =
+    hasBackendAuthoritative && Number.isFinite(Number(summary.allocated_per_person ?? summary.per_person_estimated))
+      ? Math.round(Number(summary.allocated_per_person ?? summary.per_person_estimated))
+      : numPeople > 0
+        ? Math.round(estimatedTotal / numPeople)
+        : 0;
+  const expectedPerPerson =
+    hasBackendAuthoritative && Number.isFinite(Number(summary.expected_per_person))
+      ? Math.round(Number(summary.expected_per_person))
+      : perPersonEstimated;
+  const remainingBudget =
+    hasBackendAuthoritative && Number.isFinite(Number(summary.remaining_budget))
+      ? Math.round(Number(summary.remaining_budget))
+      : totalBudget - estimatedTotal;
   const remainingPerPerson = perPersonBudget - perPersonEstimated;
-  const isOverBudget = totalBudget > 0 ? estimatedTotal > totalBudget : estimatedTotal > 0;
+  const isOverBudget =
+    hasBackendAuthoritative && typeof summary.within_budget_certain === 'boolean'
+      ? summary.within_budget_certain === false
+      : totalBudget > 0
+        ? estimatedTotal > totalBudget
+        : estimatedTotal > 0;
   const overallUsagePct = totalBudget > 0
     ? Math.min(100, Math.round((estimatedTotal / totalBudget) * 100))
     : estimatedTotal > 0
@@ -298,18 +328,50 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
       ? 100
       : 0;
 
+  const reserves = summary.budget_reserves || safeTrip.budget_reserves || null;
+
   return {
     tripId: safeTrip.trip_id || '',
     currency: summary.currency || 'VND',
     numPeople,
     totalBudget,
     estimatedTotal,
+    expectedExpenditureTotal,
+    allocatedBudgetTotal: estimatedTotal,
+    estimatedMinTotal: Number.isFinite(Number(summary.estimated_min_total)) ? Number(summary.estimated_min_total) : estimatedTotal,
+    estimatedMaxTotal:
+      summary.estimated_max_total !== undefined && summary.estimated_max_total !== null && Number.isFinite(Number(summary.estimated_max_total))
+        ? Number(summary.estimated_max_total)
+        : null,
     actualSpentTotal,
     remainingBudget,
+    remainingBudgetMin:
+      summary.remaining_budget_min !== undefined && summary.remaining_budget_min !== null && Number.isFinite(Number(summary.remaining_budget_min))
+        ? Number(summary.remaining_budget_min)
+        : null,
+    remainingBudgetMax:
+      summary.remaining_budget_max !== undefined && summary.remaining_budget_max !== null && Number.isFinite(Number(summary.remaining_budget_max))
+        ? Number(summary.remaining_budget_max)
+        : remainingBudget,
     perPersonBudget,
     perPersonEstimated,
+    expectedPerPerson,
+    allocatedPerPerson: perPersonEstimated,
     remainingPerPerson,
     isOverBudget,
+    withinBudgetCertain: typeof summary.within_budget_certain === 'boolean' ? summary.within_budget_certain : null,
+    hasUnknownCosts: Boolean(summary.has_unknown_costs),
+    unknownCostItemsCount: Number(summary.unknown_cost_items_count) || 0,
+    hasPriceRangeCosts: Boolean(summary.has_price_range_costs),
+    hasLowerBoundCosts: Boolean(summary.has_lower_bound_costs),
+    budgetStatusMessage: String(summary.budget_status_message || ''),
+    budgetWarnings: Array.isArray(summary.budget_warnings) ? summary.budget_warnings : [],
+    reserves,
+    mealReserveVnd: safeNonNegativeNumber(summary.meal_reserve_vnd ?? reserves?.meals_vnd, 0),
+    localTransportReserveVnd: safeNonNegativeNumber(summary.local_transport_reserve_vnd ?? reserves?.local_transport_vnd, 0),
+    contingencyReserveVnd: safeNonNegativeNumber(summary.contingency_reserve_vnd ?? reserves?.contingency_vnd, 0),
+    mealAccountingMode: summary.meal_accounting_mode || reserves?.meal_accounting_mode || null,
+    hasBackendAuthoritative,
     overallUsagePct,
     actualUsagePct,
     hasChartData: basisValues.some((v) => v > 0),
@@ -358,6 +420,7 @@ function initBudgetPage() {
   const elSummaryActualVal = document.getElementById('budgetSummaryActualVal');
   const elSummaryRemainPill = document.getElementById('budgetSummaryRemainPill');
   const elActualPerPersonVal = document.getElementById('budgetActualPerPersonVal');
+  const elAuthoritativePanel = document.getElementById('budgetAuthoritativePanel');
 
   // Edit Modal DOM
   const btnEditBudget = document.getElementById('btnEditBudget');
@@ -369,6 +432,10 @@ function initBudgetPage() {
   const btnInc = document.getElementById('btnIncParticipants');
   const inputParticipants = document.getElementById('inputBudgetParticipants');
   const inputPerPerson = document.getElementById('inputBudgetPerPerson');
+  const inputReserveMeals = document.getElementById('inputReserveMeals');
+  const inputReserveLocalTransport = document.getElementById('inputReserveLocalTransport');
+  const inputReserveContingency = document.getElementById('inputReserveContingency');
+  const chkReserveMealsIncludeFood = document.getElementById('chkReserveMealsIncludeFood');
   const previewTotalBudget = document.getElementById('previewTotalBudget');
   const previewTotalEst = document.getElementById('previewTotalEst');
   const errorBox = document.getElementById('budgetEditError');
@@ -653,6 +720,52 @@ function initBudgetPage() {
       }
     }
 
+    // Authoritative Reserves, Ranges, Unknowns & Over-Budget Panel (BE06.3 D-R3)
+    if (elAuthoritativePanel) {
+      const hasReserves = Boolean(data.reserves || data.mealReserveVnd > 0 || data.localTransportReserveVnd > 0 || data.contingencyReserveVnd > 0);
+      const hasUncertainties = Boolean(data.hasUnknownCosts || data.hasPriceRangeCosts || data.hasLowerBoundCosts);
+      const hasWarnings = data.budgetWarnings.length > 0 || Boolean(data.budgetStatusMessage) || data.isOverBudget;
+
+      if (!hasReserves && !hasUncertainties && !hasWarnings) {
+        elAuthoritativePanel.style.display = 'none';
+        elAuthoritativePanel.innerHTML = '';
+      } else {
+        const blocks = [];
+        if (hasReserves) {
+          const modeLabel = data.mealAccountingMode === 'ADDITIVE'
+            ? 'Cộng thêm ngoài quán trong lịch (ADDITIVE)'
+            : 'Bao gồm quán ăn trong lịch (ENVELOPE_MAX)';
+          blocks.push(`
+            <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+              <span>Dự chi thực tế (chưa tính dự phòng):</span>
+              <strong>${escapeHtml(formatVnd(data.expectedExpenditureTotal))} (${escapeHtml(formatVnd(data.expectedPerPerson))}/người)</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+              <span>Tổng đã phân bổ (gồm dự phòng):</span>
+              <strong>${escapeHtml(formatVnd(data.allocatedBudgetTotal))} (${escapeHtml(formatVnd(data.allocatedPerPerson))}/người)</strong>
+            </div>
+            <div style="font-size:11px;color:#475569;margin-bottom:6px;">
+              Quỹ ăn uống: <strong>${escapeHtml(formatVnd(data.mealReserveVnd))}</strong> (${escapeHtml(modeLabel)}) ·
+              Di chuyển nội thành: <strong>${escapeHtml(formatVnd(data.localTransportReserveVnd))}</strong> ·
+              Dự phòng: <strong>${escapeHtml(formatVnd(data.contingencyReserveVnd))}</strong>
+            </div>
+          `);
+        }
+        if (hasUncertainties) {
+          const rangeLine = data.estimatedMaxTotal !== null && data.estimatedMaxTotal > data.estimatedMinTotal
+            ? `Khoảng chi dự kiến: ${formatVnd(data.estimatedMinTotal)} – ${formatVnd(data.estimatedMaxTotal)}`
+            : `Chi tối thiểu đã biết: Từ ${formatVnd(data.estimatedMinTotal)} (còn ${data.unknownCostItemsCount} mục chưa rõ giá)`;
+          blocks.push(`<div style="color:#92400E;margin-bottom:4px;"><strong>Lưu ý độ chắc chắn giá:</strong> ${escapeHtml(rangeLine)}</div>`);
+        }
+        if (data.budgetStatusMessage) {
+          const color = data.isOverBudget ? '#B91C1C' : '#334155';
+          blocks.push(`<div style="color:${color};font-weight:${data.isOverBudget ? '600' : '400'};">${escapeHtml(data.budgetStatusMessage)}</div>`);
+        }
+        elAuthoritativePanel.style.display = 'block';
+        elAuthoritativePanel.innerHTML = blocks.join('');
+      }
+    }
+
     // 6-Category Detailed List + Count Badge (không gắn con số vào tiêu đề)
     if (elCategoriesCountBadge) {
       elCategoriesCountBadge.textContent = `${data.categories.length} hạng mục`;
@@ -726,6 +839,14 @@ function initBudgetPage() {
     if (!modalEditBudget || !currentNormalized) return;
     if (inputParticipants) inputParticipants.value = String(currentNormalized.numPeople);
     if (inputPerPerson) inputPerPerson.value = formatNumberDot(currentNormalized.perPersonBudget);
+    if (inputReserveMeals) inputReserveMeals.value = currentNormalized.mealReserveVnd > 0 ? formatNumberDot(currentNormalized.mealReserveVnd) : '';
+    if (inputReserveLocalTransport) inputReserveLocalTransport.value = currentNormalized.localTransportReserveVnd > 0 ? formatNumberDot(currentNormalized.localTransportReserveVnd) : '';
+    if (inputReserveContingency) inputReserveContingency.value = currentNormalized.contingencyReserveVnd > 0 ? formatNumberDot(currentNormalized.contingencyReserveVnd) : '';
+    if (chkReserveMealsIncludeFood) {
+      chkReserveMealsIncludeFood.checked = currentNormalized.reserves
+        ? Boolean(currentNormalized.reserves.meals_includes_itinerary_food)
+        : true;
+    }
     clearModalError();
     updateModalPreview();
     modalEditBudget.classList.add('active');
@@ -782,7 +903,15 @@ function initBudgetPage() {
     updateModalPreview();
   });
 
-  formEditBudget?.addEventListener('submit', (e) => {
+  [inputReserveMeals, inputReserveLocalTransport, inputReserveContingency].forEach((el) => {
+    el?.addEventListener('input', (e) => {
+      const amount = parseDigits(e.target.value);
+      e.target.value = amount > 0 ? formatNumberDot(amount) : e.target.value.trim() === '0' ? '0' : '';
+      clearModalError();
+    });
+  });
+
+  formEditBudget?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!currentTrip || !currentNormalized) return;
 
@@ -802,12 +931,70 @@ function initBudgetPage() {
     }
 
     const newTotalBudget = parsedParticipants * parsedPerPerson;
+    const hasReserveValues = Boolean(
+      (inputReserveMeals?.value || '').trim() ||
+      (inputReserveLocalTransport?.value || '').trim() ||
+      (inputReserveContingency?.value || '').trim()
+    );
+    const hadExistingReserves = Boolean(currentNormalized.reserves);
+    const nextReserves = hasReserveValues
+      ? {
+          meals_vnd: parseDigits(inputReserveMeals?.value),
+          local_transport_vnd: parseDigits(inputReserveLocalTransport?.value),
+          contingency_vnd: parseDigits(inputReserveContingency?.value),
+          meals_includes_itinerary_food: chkReserveMealsIncludeFood ? Boolean(chkReserveMealsIncludeFood.checked) : true
+        }
+      : hadExistingReserves
+        ? null
+        : undefined;
+
+    if (!isMockApiEnabled()) {
+      if (newTotalBudget <= 0) {
+        showModalError('Tổng ngân sách chuyến đi phải lớn hơn 0 ₫.');
+        inputPerPerson?.focus();
+        return;
+      }
+      const submitBtn = document.getElementById('btnSubmitEditBudget');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const patchPayload = {
+          total_budget: newTotalBudget,
+          ...(nextReserves !== undefined ? { budget_reserves: nextReserves } : {}),
+          expected_revision: currentTrip.revision
+        };
+        const updatedTrip = await tripsService.updateTripBudgetReserves(currentTrip.trip_id, patchPayload);
+        renderBudgetView(updatedTrip);
+        document.dispatchEvent(new CustomEvent('tripwise:trip-updated', { detail: { trip: updatedTrip } }));
+        closeEditModal();
+        showToast('Đã đồng bộ ngân sách và quỹ dự trù lên máy chủ thành công!', 'success');
+      } catch (err) {
+        const errMsg = err?.message || 'Không thể cập nhật ngân sách lên máy chủ.';
+        showModalError(errMsg);
+        showToast(errMsg, 'error', 4000);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+      return;
+    }
+
     const peopleRatio = currentNormalized.numPeople > 0 ? parsedParticipants / currentNormalized.numPeople : 1;
 
-    // Cập nhật đồng bộ activeTrip + định mức 6 nhóm chi
+    // Mock mode: Cập nhật đồng bộ activeTrip + định mức 6 nhóm chi
     const updatedTrip = JSON.parse(JSON.stringify(currentTrip));
     updatedTrip.num_people = parsedParticipants;
     updatedTrip.budget_per_person = parsedPerPerson;
+    if (nextReserves !== undefined) {
+      updatedTrip.budget_reserves = nextReserves
+        ? {
+            version: 1,
+            currency: 'VND',
+            ...nextReserves,
+            non_contingency_reserves_vnd: nextReserves.meals_vnd + nextReserves.local_transport_vnd,
+            total_reserves_vnd: nextReserves.meals_vnd + nextReserves.local_transport_vnd + nextReserves.contingency_vnd,
+            meal_accounting_mode: nextReserves.meals_includes_itinerary_food ? 'ENVELOPE_MAX' : 'ADDITIVE'
+          }
+        : null;
+    }
 
     const updatedCategories = currentNormalized.categories.map((cat) => {
       const nextAllocated = newTotalBudget > 0 ? Math.round((newTotalBudget * cat.defaultRatio) / 10000) * 10000 : 0;
