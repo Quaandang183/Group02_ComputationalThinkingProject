@@ -32,6 +32,8 @@ from app.modules.planning.feasibility_checker import _coordinates
 from app.modules.planning.logistics_service import (
     build_assistant_bookings_snapshot,
     compute_trip_budget_summary,
+    format_budget_reserves_public,
+    read_budget_reserves_meta,
     read_logistics_meta,
 )
 from app.modules.planning.opening_hours_service import (
@@ -149,8 +151,25 @@ _SAFE_BUDGET_FIELDS = (
     "logistics_min_total",
     "logistics_max_total",
     "known_ticket_total",
+    "known_non_food_activity_total",
+    "known_food_activity_total",
+    "effective_food_total",
+    "meal_reserve_vnd",
+    "local_transport_reserve_vnd",
+    "contingency_reserve_vnd",
+    "total_reserves_vnd",
+    "meal_accounting_mode",
+    "budget_reserves",
+    "expected_expenditure_total",
+    "expected_expenditure_min_total",
+    "expected_expenditure_max_total",
+    "allocated_budget_total",
+    "allocated_budget_min_total",
+    "allocated_budget_max_total",
     "actual_expenses_total",
     "remaining_budget",
+    "remaining_budget_min",
+    "remaining_budget_max",
     "has_unknown_costs",
     "unknown_cost_items_count",
     "range_cost_items_count",
@@ -161,6 +180,8 @@ _SAFE_BUDGET_FIELDS = (
     "estimated_min_total",
     "estimated_max_total",
     "per_person_estimated",
+    "expected_per_person",
+    "allocated_per_person",
     "has_lower_bound_costs",
     "has_price_range_costs",
     "budget_warnings",
@@ -321,6 +342,9 @@ _STRUCTURAL_SAFE_KEYS = frozenset({
     "meeting_time_source",
     "accommodation_type",
     "lower_bound_operator",
+    "trip_status",
+    "meal_accounting_mode",
+    "currency",
 })
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
@@ -428,6 +452,7 @@ def _safe_budget_summary(
     places_by_id: Mapping[str, Place],
     logistics: Mapping[str, Any],
     actual_expenses_total: Decimal,
+    budget_reserves: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     full_summary = compute_trip_budget_summary(
         total_budget=trip.total_budget or 0,
@@ -436,6 +461,7 @@ def _safe_budget_summary(
         places_by_id=places_by_id,
         logistics=logistics,
         actual_expenses_total=actual_expenses_total,
+        budget_reserves=budget_reserves,
     )
     return {field: full_summary.get(field) for field in _SAFE_BUDGET_FIELDS}
 
@@ -706,6 +732,7 @@ def build_authorized_trip_snapshot(
         for row in build_assistant_bookings_snapshot(logistics).get("bookings", [])
     ]
 
+    budget_reserves = read_budget_reserves_meta(meta)
     budget_summary = _safe_budget_summary(
         trip=trip,
         party_size=party_size,
@@ -713,10 +740,12 @@ def build_authorized_trip_snapshot(
         places_by_id=places_by_id,
         logistics=logistics,
         actual_expenses_total=actual_expenses_total,
+        budget_reserves=budget_reserves,
     )
 
     return _sanitize_nested({
         "trip_id": trip.id,
+        "trip_status": trip.status,
         "revision": revision,
         "party_size": party_size,
         "current_time": local_now.isoformat() if local_now is not None else None,
@@ -733,6 +762,7 @@ def build_authorized_trip_snapshot(
         "notices": notices,
         "transportation": _safe_transport_rows(logistics),
         "accommodations": _safe_accommodation_rows(logistics),
+        "budget_reserves": format_budget_reserves_public(budget_reserves),
         "budget_summary": budget_summary,
         "current_item_id": current_item_id,
     })

@@ -163,6 +163,7 @@ _BUDGET_PHRASES = (
     "moi nguoi", "moi dua", "binh quan", "dau nguoi", "can tra bao nhieu",
     "tien xe", "tien phong", "tien homestay", "tien khach san", "tien luu tru", "tien ve",
     "bao nhieu tien",
+    "du tru", "quy an uong", "du phong", "phan bo", "hoat dong con lai",
 )
 _MEETING_PHRASES = (
     "tap trung", "diem hen", "hen o dau", "co mat o ben", "co mat luc",
@@ -349,10 +350,13 @@ def _intent(question: str, kinds: tuple[str, ...], snapshot: Snapshot) -> str:
     if _has(text, "ket xe", "tre", "canh bao", "thong bao", "thay doi lich", "doi lich", "de xuat", "su co"):
         return "notice"
 
-    # Itinerary: today, tomorrow ("mai đi đâu?"), next activity, or specific day N
+    # Itinerary: today, tomorrow ("mai đi đâu?"), next activity, current trip day, remaining schedule, or specific day N
     if (
         _is_tomorrow_query(text)
-        or _has(text, "hom nay", "di dau", "lich trinh", "co lich gi", "hoat dong", "tiep theo", "sap toi")
+        or _has(
+            text, "hom nay", "di dau", "lich trinh", "co lich gi", "hoat dong", "tiep theo", "sap toi",
+            "ngay thu may", "dang o ngay", "ngay may", "con lai hom nay", "lich trinh con lai",
+        )
         or bool(re.search(r"\bngay\s+\d+\b", text))
     ):
         return "itinerary"
@@ -1002,8 +1006,25 @@ def _budget_answer(snapshot: Snapshot, trip_id: str, question: str, text: str) -
     known_est = _parse_dec(budget.get("known_estimated_total"))
     legacy_rem = _parse_dec(budget.get("remaining_budget"))
 
+    reserves_obj = budget.get("budget_reserves")
+    if not isinstance(reserves_obj, Mapping):
+        snap_res = snapshot.get("budget_reserves")
+        reserves_obj = snap_res if isinstance(snap_res, Mapping) else None
+    meal_res = _parse_dec(budget.get("meal_reserve_vnd"))
+    local_res = _parse_dec(budget.get("local_transport_reserve_vnd"))
+    cont_res = _parse_dec(budget.get("contingency_reserve_vnd"))
+    total_res = _parse_dec(budget.get("total_reserves_vnd"))
+    exp_min = _parse_dec(budget.get("expected_expenditure_min_total"))
+    exp_max = _parse_dec(budget.get("expected_expenditure_max_total"))
+    exp_known = _parse_dec(budget.get("expected_expenditure_total"))
+    alloc_min = _parse_dec(budget.get("allocated_budget_min_total"))
+    alloc_max = _parse_dec(budget.get("allocated_budget_max_total"))
+    meal_mode = str(budget.get("meal_accounting_mode") or "").upper() or None
+    has_reserves = isinstance(reserves_obj, Mapping) or (total_res is not None and total_res > 0)
+
     has_unknown = budget.get("has_unknown_costs") is True
     has_lower_bound = budget.get("has_lower_bound_costs") is True
+    within_certain = budget.get("within_budget_certain")
     status_msg = budget.get("budget_status_message")
 
     # R04: Check whether trip actually has ANY active cost-bearing records (legacy empty trip != free!)
@@ -1019,7 +1040,7 @@ def _budget_answer(snapshot: Snapshot, trip_id: str, question: str, text: str) -
             or has_unknown
         )
     )
-    trip_has_no_cost_data = not (active_transports or active_stays or has_itinerary or has_legacy_totals)
+    trip_has_no_cost_data = not (active_transports or active_stays or has_itinerary or has_legacy_totals or has_reserves)
 
     # Focused actual expenses query
     if ask_actual:
@@ -1038,16 +1059,77 @@ def _budget_answer(snapshot: Snapshot, trip_id: str, question: str, text: str) -
         if party is None or party <= 0:
             return "Chưa xác định được số lượng thành viên để tính chi phí bình quân mỗi người."
         p_dec = Decimal(party)
+        if has_reserves:
+            eff_exp_min = exp_min if exp_min is not None else exp_known
+            eff_exp_max = None if (has_unknown or has_lower_bound) else exp_max
+            eff_alloc_min = alloc_min if alloc_min is not None else est_min
+            eff_alloc_max = None if (has_unknown or has_lower_bound) else (alloc_max if alloc_max is not None else est_max)
+            exp_pp_auth = _parse_dec(budget.get("expected_per_person"))
+            alloc_pp_auth = _parse_dec(budget.get("allocated_per_person"))
+
+            pp_parts: list[str] = []
+            if eff_exp_min is not None:
+                if eff_exp_max is not None and eff_exp_max == eff_exp_min and exp_pp_auth is not None:
+                    exp_pp_lo = exp_pp_auth
+                    exp_pp_hi: Decimal | None = exp_pp_auth
+                else:
+                    exp_pp_lo = (eff_exp_min / p_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+                    exp_pp_hi = (
+                        (eff_exp_max / p_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+                        if eff_exp_max is not None
+                        else None
+                    )
+                pp_parts.append(
+                    f"Chi tiêu dự kiến bình quân mỗi người ({party} người, chưa gồm dự phòng): {_fmt_range(exp_pp_lo, exp_pp_hi)}."
+                )
+            elif exp_pp_auth is not None:
+                pp_parts.append(
+                    f"Chi tiêu dự kiến bình quân mỗi người ({party} người, chưa gồm dự phòng): {_fmt_vnd(exp_pp_auth)}."
+                )
+
+            if eff_alloc_min is not None:
+                if eff_alloc_max is not None and eff_alloc_max == eff_alloc_min and alloc_pp_auth is not None:
+                    alloc_pp_lo = alloc_pp_auth
+                    alloc_pp_hi: Decimal | None = alloc_pp_auth
+                else:
+                    alloc_pp_lo = (eff_alloc_min / p_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+                    alloc_pp_hi = (
+                        (eff_alloc_max / p_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+                        if eff_alloc_max is not None
+                        else None
+                    )
+                pp_parts.append(
+                    f"Phân bổ ngân sách bình quân mỗi người (gồm dự phòng): {_fmt_range(alloc_pp_lo, alloc_pp_hi)}."
+                )
+            elif alloc_pp_auth is not None:
+                pp_parts.append(
+                    f"Phân bổ ngân sách bình quân mỗi người (gồm dự phòng): {_fmt_vnd(alloc_pp_auth)}."
+                )
+
+            if not pp_parts:
+                return "TripWise chưa đủ dữ liệu để tính chi phí mỗi người cho chuyến này."
+            if meal_mode == "ENVELOPE_MAX":
+                pp_parts.append("Quỹ ăn uống áp dụng chế độ gộp đồ ăn trong lịch (không cộng trùng).")
+            elif meal_mode == "ADDITIVE":
+                pp_parts.append("Quỹ ăn uống áp dụng chế độ cộng thêm ngoài lịch trình.")
+            if within_certain is False:
+                pp_parts.append("Tổng phân bổ tối thiểu chắc chắn vượt ngân sách chuyến đi.")
+            elif has_unknown or has_lower_bound or eff_alloc_max is None:
+                pp_parts.append("Còn khoản chi phí chưa xác định hoặc cận dưới nên đây chưa phải tổng cuối cùng.")
+            return " ".join(pp_parts)
+
         if est_min is not None:
             pp_min = (est_min / p_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-            pp_max = (est_max / p_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP) if est_max is not None else None
+            pp_max = (est_max / p_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP) if (est_max is not None and not has_unknown and not has_lower_bound) else None
             ans = f"Chi phí dự kiến bình quân mỗi người ({party} người): {_fmt_range(pp_min, pp_max)}."
         elif known_est is not None:
             pp = (known_est / p_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             ans = f"Chi phí đã biết bình quân mỗi người ({party} người): {_fmt_vnd(pp)}."
         else:
             return "TripWise chưa đủ dữ liệu để tính chi phí mỗi người cho chuyến này."
-        if has_unknown or est_max is None:
+        if within_certain is False:
+            ans += " Chi phí tối thiểu chắc chắn vượt ngân sách chuyến đi."
+        elif has_unknown or has_lower_bound or est_max is None:
             ans += " Còn khoản chi phí chưa xác định nên đây chưa phải tổng cuối cùng."
         return ans
 
@@ -1066,12 +1148,44 @@ def _budget_answer(snapshot: Snapshot, trip_id: str, question: str, text: str) -
         )
         return " ".join(parts)
 
-    # General whole-trip budget / remaining / over-budget query (BE061-R02 full 5-part clarity!)
+    # General whole-trip budget / remaining / over-budget query (BE061-R02 + Phase D-R3 budget_reserves clarity!)
     parts = []
     if total_budget is not None:
         parts.append(f"Ngân sách ban đầu: {_fmt_vnd(total_budget)}.")
 
-    if est_min is not None:
+    if has_reserves:
+        eff_exp_min = exp_min if exp_min is not None else exp_known
+        eff_exp_max = exp_max
+        eff_alloc_min = alloc_min if alloc_min is not None else est_min
+        eff_alloc_max = alloc_max if alloc_max is not None else est_max
+        if eff_exp_min is not None:
+            if eff_exp_max is not None and not has_unknown and not has_lower_bound:
+                parts.append(f"Chi tiêu dự kiến (chưa gồm dự phòng): {_fmt_range(eff_exp_min, eff_exp_max)}.")
+            else:
+                parts.append(f"Chi tiêu dự kiến tối thiểu (chưa gồm dự phòng): {_fmt_vnd(eff_exp_min)}.")
+        if eff_alloc_min is not None:
+            if eff_alloc_max is not None and not has_unknown and not has_lower_bound:
+                parts.append(f"Tổng phân bổ ngân sách (gồm dự phòng): {_fmt_range(eff_alloc_min, eff_alloc_max)}.")
+            else:
+                parts.append(
+                    f"Tổng phân bổ ngân sách tối thiểu (gồm dự phòng): {_fmt_vnd(eff_alloc_min)} "
+                    "(chưa xác định giới hạn trên do còn khoản chưa rõ giá/cận dưới)."
+                )
+        res_details: list[str] = []
+        if meal_res is not None:
+            mode_note = (
+                "gộp đồ ăn trong lịch, không cộng trùng"
+                if meal_mode == "ENVELOPE_MAX"
+                else ("cộng thêm ngoài lịch" if meal_mode == "ADDITIVE" else "")
+            )
+            res_details.append(f"ăn uống {_fmt_vnd(meal_res)}" + (f" ({mode_note})" if mode_note else ""))
+        if local_res is not None:
+            res_details.append(f"di chuyển nội thành {_fmt_vnd(local_res)}")
+        if cont_res is not None:
+            res_details.append(f"dự phòng {_fmt_vnd(cont_res)}")
+        if res_details:
+            parts.append("Khoản dự trù: " + ", ".join(res_details) + ".")
+    elif est_min is not None:
         if est_max is not None and not has_unknown and not has_lower_bound:
             parts.append(f"Chi phí dự kiến: {_fmt_range(est_min, est_max)}.")
         else:
@@ -1086,19 +1200,20 @@ def _budget_answer(snapshot: Snapshot, trip_id: str, question: str, text: str) -
         parts.append(f"Đã chi thực tế: {_fmt_vnd(actual)}.")
 
     if total_budget is not None:
+        rem_label = "Còn lại cho hoạt động theo dự toán" if has_reserves else "Còn lại theo dự toán"
         if est_min is not None and est_max is not None and not has_unknown and not has_lower_bound:
             rem_min = total_budget - est_max
             rem_max = total_budget - est_min
             if rem_min == rem_max:
                 if rem_min >= 0:
-                    parts.append(f"Còn lại theo dự toán: {_fmt_vnd(rem_min)}.")
+                    parts.append(f"{rem_label}: {_fmt_vnd(rem_min)}.")
                 else:
                     parts.append(f"Vượt ngân sách theo dự toán: {_fmt_vnd(-rem_min)}.")
             elif rem_min >= 0:
-                parts.append(f"Còn lại theo dự toán: {_fmt_vnd(rem_min)}–{_fmt_vnd(rem_max)}.")
+                parts.append(f"{rem_label}: {_fmt_vnd(rem_min)}–{_fmt_vnd(rem_max)}.")
             elif rem_max >= 0:
                 parts.append(
-                    f"Còn lại theo dự toán: có thể dư tối đa {_fmt_vnd(rem_max)} hoặc vượt ngân sách tới {_fmt_vnd(-rem_min)}."
+                    f"{rem_label}: có thể dư tối đa {_fmt_vnd(rem_max)} hoặc vượt ngân sách tới {_fmt_vnd(-rem_min)}."
                 )
             else:
                 parts.append(
@@ -1107,16 +1222,20 @@ def _budget_answer(snapshot: Snapshot, trip_id: str, question: str, text: str) -
         elif est_min is not None and (est_max is None or has_unknown or has_lower_bound):
             if est_min > total_budget:
                 parts.append(
-                    f"Chi phí tối thiểu đã vượt ngân sách ít nhất {_fmt_vnd(est_min - total_budget)} "
+                    f"Chi phí tối thiểu đã chắc chắn vượt ngân sách ít nhất {_fmt_vnd(est_min - total_budget)} "
                     "(chưa tính các khoản chưa xác định)."
+                )
+            elif within_certain is False:
+                parts.append(
+                    f"Chi phí dự kiến vượt trên {_fmt_vnd(est_min)}, chắc chắn vượt ngân sách {_fmt_vnd(total_budget)}."
                 )
             else:
                 parts.append(
-                    f"Còn lại theo dự toán tối đa {_fmt_vnd(total_budget - est_min)}; "
+                    f"{rem_label} tối đa {_fmt_vnd(total_budget - est_min)}; "
                     "chưa thể xác định mức còn lại tối thiểu vì còn khoản chi phí chưa xác định."
                 )
         elif legacy_rem is not None:
-            parts.append(f"Còn lại theo dự toán: {_fmt_vnd(legacy_rem)}.")
+            parts.append(f"{rem_label}: {_fmt_vnd(legacy_rem)}.")
 
         if actual is not None:
             parts.append(f"Còn lại theo thực chi: {_fmt_vnd(total_budget - actual)}.")
@@ -1253,6 +1372,9 @@ def _fmt_timeline_entry(entry: _TimelineEntry, ref_date: date) -> str:
 
 def _next_activity_answer(snapshot: Snapshot, trip_id: str, local_now: datetime) -> str:
     """Answer 'Hoạt động tiếp theo là gì?' using server-side Asia/Ho_Chi_Minh datetime (BE06.1-R R01)."""
+    if str(snapshot.get("trip_status") or "").upper() == "COMPLETED":
+        return "Chuyến đi đã kết thúc; không còn hoạt động tiếp theo nào trong lịch trình."
+
     entries = _build_trip_timeline(snapshot, trip_id)
 
     trip_start: date | None = None
@@ -1372,10 +1494,67 @@ def _format_day_timeline(days: list[Snapshot], trip_id: str) -> list[tuple[str, 
     return timeline
 
 
+def _trip_day_status_answer(snapshot: Snapshot, trip_id: str, local_now: datetime) -> str:
+    """Answer 'Hôm nay là ngày thứ mấy?' using authoritative local dates and trip status."""
+    trip_start: date | None = None
+    trip_end: date | None = None
+    for attr_key, target in (("start_date", "start"), ("end_date", "end")):
+        raw = snapshot.get(attr_key)
+        if isinstance(raw, str) and len(raw) >= 10:
+            try:
+                parsed = date.fromisoformat(raw[:10])
+                if target == "start":
+                    trip_start = parsed
+                else:
+                    trip_end = parsed
+            except ValueError:
+                pass
+    today = local_now.date()
+    if str(snapshot.get("trip_status") or "").upper() == "COMPLETED":
+        return "Chuyến đi đã kết thúc."
+    if trip_start is None or trip_end is None or trip_end < trip_start:
+        return "Chưa đủ thông tin ngày bắt đầu và kết thúc của chuyến đi."
+    total_days = (trip_end - trip_start).days + 1
+    if today < trip_start:
+        return (
+            f"Chuyến đi chưa bắt đầu (khởi hành ngày {trip_start.strftime('%d/%m/%Y')}, "
+            f"tổng {total_days} ngày)."
+        )
+    if today > trip_end:
+        return f"Chuyến đi đã kết thúc (từ {trip_start.strftime('%d/%m/%Y')} đến {trip_end.strftime('%d/%m/%Y')})."
+    day_num = (today - trip_start).days + 1
+    return f"Hôm nay là ngày {day_num}/{total_days} của chuyến đi ({today.strftime('%d/%m/%Y')})."
+
+
+def _remaining_today_answer(snapshot: Snapshot, trip_id: str, local_now: datetime) -> str:
+    """List ongoing (including cross-midnight overnight) and remaining upcoming events intersecting today."""
+    if str(snapshot.get("trip_status") or "").upper() == "COMPLETED":
+        return "Chuyến đi đã kết thúc; không còn hoạt động nào trong lịch trình."
+    today = local_now.date()
+    entries = _build_trip_timeline(snapshot, trip_id)
+    remaining = [
+        e for e in entries
+        if (
+            (e.start_dt <= local_now < e.end_dt)
+            or (e.start_dt == e.end_dt == local_now)
+            or (e.start_dt.date() == today and e.start_dt > local_now)
+        )
+    ]
+    if not remaining:
+        return "Hôm nay không còn hoạt động nào trong lịch trình còn lại."
+    return "Lịch trình còn lại hôm nay: " + "; ".join(_fmt_timeline_entry(e, today) for e in remaining) + "."
+
+
 def _itinerary_answer(snapshot: Snapshot, trip_id: str, text: str, local_now: datetime) -> str:
-    """Show fixed events and visits together in local time, supporting today, tomorrow, day N, and time-aware next stop."""
+    """Show fixed events and visits together in local time, supporting today, tomorrow, day N, current day, remaining today, and next stop."""
     today = local_now.date()
     day_match = re.search(r"\bngay\s+(\d+)\b", text)
+
+    if _has(text, "ngay thu may", "dang o ngay", "ngay may"):
+        return _trip_day_status_answer(snapshot, trip_id, local_now)
+
+    if _has(text, "con lai") and _has(text, "lich", "hoat dong", "hom nay"):
+        return _remaining_today_answer(snapshot, trip_id, local_now)
 
     if _is_tomorrow_query(text):
         target = today + timedelta(days=1)

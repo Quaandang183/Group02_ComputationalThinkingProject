@@ -49,11 +49,19 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 
 
 @pytest.fixture(autouse=True)
-def isolate_external_apis_and_db(monkeypatch):
+def isolate_external_apis_and_db(monkeypatch, request):
     """Prevent every test from making live external API calls or touching production DB."""
     monkeypatch.setattr(settings, "GOOGLE_MAPS_API_KEY", "")
     monkeypatch.setattr(settings, "TOMTOM_API_KEY", "")
-    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    # Only the explicitly approved live test may use real Gemini.
+    allow_live_gemini = (
+        os.getenv("TRIPWISE_GEMINI_LIVE") == "1"
+        and request.node.nodeid.endswith(
+            "test_planning_service.py::test_live_gemini_structured_output"
+        )
+    )
+    if not allow_live_gemini:
+        monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
     monkeypatch.setattr(settings, "OPENWEATHER_API_KEY", "")
     monkeypatch.setattr(app_main, "engine", engine)
     monkeypatch.setattr(db_connection, "engine", engine)

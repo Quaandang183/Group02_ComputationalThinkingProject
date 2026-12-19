@@ -4,8 +4,13 @@ Tự động nạp và kiểm tra tính hợp lệ của các biến môi trư�
 Đảm bảo an toàn, không bao giờ để lộ API Key nhạy cảm.
 """
 
+from collections.abc import Iterable
+import logging
 from pathlib import Path
+import re
+import traceback
 from typing import Dict, List
+from urllib.parse import quote, quote_plus, unquote
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, model_validator
 
@@ -14,7 +19,96 @@ ENV_FILE_PATH = BACKEND_DIR / ".env"
 
 DEFAULT_DEV_JWT_SECRET = "default_insecure_secret_key_change_in_production"
 DEFAULT_DEV_DATABASE_URL = "sqlite:///./tripwise_dalat.db"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+REDACTED_VALUE = "***REDACTED***"
+
+SENSITIVE_SETTING_FIELDS = frozenset({
+    "DATABASE_URL",
+    "SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_ANON_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_MAPS_API_KEY",
+    "TOMTOM_API_KEY",
+    "OPENWEATHER_API_KEY",
+    "JWT_SECRET_KEY",
+})
+
+_SENSITIVE_KEY_NAMES = (
+    r"(?:x-goog-api-key|x-api-key|proxy-authorization|authorization|apikey|"
+    r"api[_-]?key|jwt[_-]?secret[_-]?key|service[_-]?role[_-]?key|"
+    r"supabase[_-]?(?:service[_-]?role[_-]?key|anon[_-]?key|key)|"
+    r"(?:gemini|google[_-]?maps|tomtom|openweather)[_-]?api[_-]?key|"
+    r"access[_-]?token|refresh[_-]?token|client[_-]?secret)"
+)
+_AUTH_SCHEME = r"(?:(?:Bearer|Basic|Token|ApiKey)\s+)?"
+
+_URI_CREDENTIALS_RE = re.compile(
+    r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s@\"'<>]+:)([^@\s/\"'<>]+)(@)"
+)
+_QUERY_SECRET_RE = re.compile(
+    r"([?&](?:key|api_key|apikey|appid|token|access_token|refresh_token|secret)=)"
+    r"([^&\s\"'<>)\],;]+)",
+    re.IGNORECASE,
+)
+_ENCODED_QUERY_SECRET_RE = re.compile(
+    r"((?:%3F|%26|[?&])(?:key|api_key|apikey|appid|token|access_token|refresh_token|secret)%3D)"
+    r"((?:(?!%26)[^&\s\"'<>)\],;])+)",
+    re.IGNORECASE,
+)
+# Matches dict-style ({'x-goog-api-key': '...'}), tuple-style (('x-goog-api-key', '...')),
+# and bytes-style HTTP debug headers ([(b'x-goog-api-key', b'...')]).
+_STRUCTURED_SECRET_RE = re.compile(
+    rf"((?:b)?(?P<kq>['\"]){_SENSITIVE_KEY_NAMES}(?P=kq)(?:\s*:\s*|\s*,\s*)(?:b)?(?P<vq>['\"]){_AUTH_SCHEME})"
+    rf"((?:(?!(?P=vq)).)+)(?P=vq)",
+    re.IGNORECASE,
+)
+_PLAIN_HEADER_SECRET_RE = re.compile(
+    rf"(\b{_SENSITIVE_KEY_NAMES}\s*[:=]\s*{_AUTH_SCHEME})([^\s,;\"'<>)\]\}}]+)",
+    re.IGNORECASE,
+)
+_ENCODED_HEADER_SECRET_RE = re.compile(
+    r"((?:authorization|x-goog-api-key|x-api-key|apikey)%3A(?:%20|\+)*"
+    r"(?:(?:Bearer|Basic|Token|ApiKey)(?:%20|\+)+)?)((?:(?!%26)[^&\s\"'<>)\],;])+)",
+    re.IGNORECASE,
+)
+_GOOGLE_API_KEY_RE = re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")
+_SUPABASE_KEY_RE = re.compile(r"\b(?:sb_secret|sb_publishable|sbp)_[0-9A-Za-z_-]{12,}\b")
+_JWT_TOKEN_RE = re.compile(
+    r"\beyJ[A-Za-z0-9_-]{4,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b"
+)
+
+
+def _expand_secret_variants(secret: str) -> tuple[str, ...]:
+    trimmed = secret.strip()
+    if len(trimmed) < 6:
+        return ()
+    variants: list[str] = [trimmed]
+    for candidate in (quote(trimmed, safe=""), quote_plus(trimmed), unquote(trimmed)):
+        if len(candidate) >= 6 and candidate not in variants:
+            variants.append(candidate)
+    return tuple(variants)
+
+
+def redact_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
+    """Redact credentials, structured/bytes headers, query params, JWTs, and runtime secrets."""
+    if not text:
+        return text
+    sanitized = _URI_CREDENTIALS_RE.sub(rf"\1{REDACTED_VALUE}\3", text)
+    sanitized = _QUERY_SECRET_RE.sub(rf"\1{REDACTED_VALUE}", sanitized)
+    sanitized = _ENCODED_QUERY_SECRET_RE.sub(rf"\1{REDACTED_VALUE}", sanitized)
+    sanitized = _STRUCTURED_SECRET_RE.sub(rf"\1{REDACTED_VALUE}\g<vq>", sanitized)
+    sanitized = _PLAIN_HEADER_SECRET_RE.sub(rf"\1{REDACTED_VALUE}", sanitized)
+    sanitized = _ENCODED_HEADER_SECRET_RE.sub(rf"\1{REDACTED_VALUE}", sanitized)
+    sanitized = _GOOGLE_API_KEY_RE.sub(REDACTED_VALUE, sanitized)
+    sanitized = _SUPABASE_KEY_RE.sub(REDACTED_VALUE, sanitized)
+    sanitized = _JWT_TOKEN_RE.sub(REDACTED_VALUE, sanitized)
+    for secret in extra_secrets:
+        if isinstance(secret, str):
+            for variant in _expand_secret_variants(secret):
+                if variant in sanitized:
+                    sanitized = sanitized.replace(variant, REDACTED_VALUE)
+    return sanitized
 
 
 class Settings(BaseSettings):
@@ -128,11 +222,134 @@ class Settings(BaseSettings):
             "using_default_jwt_secret": self.JWT_SECRET_KEY == DEFAULT_DEV_JWT_SECRET,
         }
 
+    def __repr_args__(self):
+        """Redact sensitive credentials from repr() and str() to prevent traceback/log leakage."""
+        for key, value in super().__repr_args__():
+            if key == "DATABASE_URL":
+                masked = f"{self._database_backend()}://{REDACTED_VALUE}" if str(value or "").strip() else ""
+                yield key, masked
+            elif key in SENSITIVE_SETTING_FIELDS:
+                yield key, (REDACTED_VALUE if str(value or "").strip() else "")
+            else:
+                yield key, value
+
+    # Note: In Pydantic v2, hide_input_in_errors=True suppresses input_value in formatted
+    # str(ValidationError) tracebacks, but ValidationError.errors() / .json() still include
+    # raw "input" unless callers explicitly pass include_input=False (and model_dump() is
+    # unredacted). Use masked_summary() for safe diagnostic serialization.
     model_config = SettingsConfigDict(
         env_file=str(ENV_FILE_PATH),
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
+        hide_input_in_errors=True,
     )
 
 
 settings = Settings()
+
+
+def _active_secret_values() -> tuple[str, ...]:
+    values: list[str] = []
+    for field_name in SENSITIVE_SETTING_FIELDS:
+        raw = str(getattr(settings, field_name, "") or "").strip()
+        if not raw:
+            continue
+        if field_name == "DATABASE_URL":
+            match = _URI_CREDENTIALS_RE.search(raw)
+            if match and len(match.group(2)) >= 6:
+                values.append(match.group(2))
+            continue
+        if len(raw) >= 6 and raw != DEFAULT_DEV_JWT_SECRET:
+            values.append(raw)
+    return tuple(values)
+
+
+def _redact_log_record(record: logging.LogRecord) -> None:
+    """Sanitize a LogRecord's formatted message, exception traceback, and stack info in place."""
+    active_secrets = _active_secret_values()
+    try:
+        rendered = record.getMessage()
+    except Exception:
+        rendered = str(record.msg)
+    redacted_msg = redact_secrets(rendered, extra_secrets=active_secrets)
+    if redacted_msg != rendered:
+        record.msg = redacted_msg
+        record.args = ()
+
+    if record.exc_text:
+        record.exc_text = redact_secrets(record.exc_text, extra_secrets=active_secrets)
+    elif (
+        isinstance(record.exc_info, tuple)
+        and len(record.exc_info) == 3
+        and record.exc_info[0] is not None
+    ):
+        try:
+            formatted_exc = "".join(traceback.format_exception(*record.exc_info)).rstrip("\n")
+        except Exception:
+            formatted_exc = ""
+        if formatted_exc:
+            redacted_exc = redact_secrets(formatted_exc, extra_secrets=active_secrets)
+            if redacted_exc != formatted_exc:
+                record.exc_text = redacted_exc
+
+    if isinstance(record.stack_info, str) and record.stack_info:
+        record.stack_info = redact_secrets(record.stack_info, extra_secrets=active_secrets)
+
+
+class SecretRedactingFilter(logging.Filter):
+    """Logging filter that scrubs secrets from messages, args, and tracebacks before emission."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        _redact_log_record(record)
+        return True
+
+
+_LOG_RECORD_FACTORY_INSTALLED = False
+_PREVIOUS_LOG_RECORD_FACTORY = None
+
+
+def _attach_filter_idempotent(target: logging.Filterer) -> None:
+    if not any(isinstance(flt, SecretRedactingFilter) for flt in target.filters):
+        target.addFilter(SecretRedactingFilter())
+
+
+def install_secret_log_filters(handler: logging.Handler | None = None) -> None:
+    """Install secret redaction across propagated child loggers, handlers, and LogRecord creation.
+
+    Python's logging module does not invoke ancestor logger filters when child loggers
+    (such as ``httpcore.http11`` or ``app.modules.planning.planning_service``) propagate
+    records to root or parent handlers. Wrapping the LogRecord factory guarantees every
+    emitted record is sanitized before reaching any existing or future handler, while
+    handler-level filters provide defense-in-depth for manually constructed records.
+    """
+    global _LOG_RECORD_FACTORY_INSTALLED, _PREVIOUS_LOG_RECORD_FACTORY
+
+    if not getattr(logging.getLogRecordFactory(), "_tripwise_secret_redacting", False):
+        prev_factory = logging.getLogRecordFactory()
+        _PREVIOUS_LOG_RECORD_FACTORY = prev_factory
+
+        def _secret_redacting_record_factory(*args, **kwargs):
+            record = prev_factory(*args, **kwargs)
+            _redact_log_record(record)
+            return record
+
+        _secret_redacting_record_factory._tripwise_secret_redacting = True  # type: ignore[attr-defined]
+        logging.setLogRecordFactory(_secret_redacting_record_factory)
+        _LOG_RECORD_FACTORY_INSTALLED = True
+
+    if handler is not None:
+        _attach_filter_idempotent(handler)
+        return
+
+    root_logger = logging.getLogger()
+    for root_handler in root_logger.handlers:
+        _attach_filter_idempotent(root_handler)
+
+    for logger_name in ("httpx", "httpcore", "app"):
+        target_logger = logging.getLogger(logger_name)
+        _attach_filter_idempotent(target_logger)
+        for logger_handler in target_logger.handlers:
+            _attach_filter_idempotent(logger_handler)
+
+
+install_secret_log_filters()

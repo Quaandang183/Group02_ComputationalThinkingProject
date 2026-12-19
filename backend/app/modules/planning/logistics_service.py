@@ -35,6 +35,23 @@ LOGISTICS_META_KEY = "_logistics"
 LOGISTICS_META_VERSION = 1
 LOGISTICS_EVENT_PREFIX = "logi:"
 LOGISTICS_CHECKLIST_PREFIX = "logi_"
+BUDGET_RESERVES_META_KEY = "_budget_reserves"
+BUDGET_RESERVES_META_VERSION = 1
+_MAX_RESERVE_VND = Decimal("9999999999.99")
+_FOOD_CATEGORY_TOKENS = (
+    "food",
+    "ẩm thực",
+    "nhà hàng",
+    "restaurant",
+    "eatery",
+    "quán ăn",
+    "quán nướng",
+    "lẩu",
+    "quán chay",
+    "sushi",
+    "pizza",
+)
+_CAFE_SHOPPING_TOKENS = ("cà phê", "cafe", "café", "coffee", "shopping", "mua sắm")
 
 TRANSPORT_DIRECTIONS = ("OUTBOUND", "RETURN")
 TRANSPORT_MODES = ("BUS", "FLIGHT", "TRAIN", "PRIVATE_CAR", "MOTORBIKE", "OTHER", "UNDECIDED")
@@ -1157,6 +1174,102 @@ def recommend_accommodations(
     return [item for _, item in ranked[: max(1, min(3, limit))]]
 
 
+def is_food_place(place: Any) -> bool:
+    """Classify food/eatery stops strictly from trusted catalog metadata (never AI text)."""
+    if place is None or _is_lodging_place(place):
+        return False
+    cat_raw = place.get("category") if isinstance(place, Mapping) else getattr(place, "category", None)
+    cat = str(cat_raw or "").casefold()
+    if not cat:
+        return False
+    return any(tok in cat for tok in _FOOD_CATEGORY_TOKENS)
+
+
+def _validate_reserve_money(raw: Any, field_name: str) -> Decimal:
+    if raw is None:
+        return Decimal("0.00")
+    if isinstance(raw, bool):
+        raise ValueError(f"{field_name} không được là boolean.")
+    if isinstance(raw, float) and not math.isfinite(raw):
+        raise ValueError(f"{field_name} phải là số hữu hạn.")
+    val = to_decimal_money(raw)
+    if val is None or not val.is_finite() or val < 0:
+        raise ValueError(f"{field_name} phải là số tiền không âm hợp lệ.")
+    if val > _MAX_RESERVE_VND:
+        raise ValueError(f"{field_name} vượt quá giới hạn tối đa cho phép.")
+    return val.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def normalize_budget_reserves(raw: Any) -> dict[str, Any] | None:
+    """Validate and normalize optional user budget reserves into a versioned JSON dict."""
+    if raw is None:
+        return None
+    if hasattr(raw, "model_dump"):
+        item = raw.model_dump()
+    elif isinstance(raw, Mapping):
+        item = dict(raw)
+    else:
+        raise ValueError("budget_reserves phải là một đối tượng hợp lệ.")
+    meals = _validate_reserve_money(item.get("meals_vnd"), "meals_vnd")
+    local_t = _validate_reserve_money(item.get("local_transport_vnd"), "local_transport_vnd")
+    contingency = _validate_reserve_money(item.get("contingency_vnd"), "contingency_vnd")
+    raw_inc = item.get("meals_includes_itinerary_food", True)
+    if not isinstance(raw_inc, bool):
+        raise ValueError("meals_includes_itinerary_food phải là boolean.")
+    return {
+        "version": BUDGET_RESERVES_META_VERSION,
+        "currency": "VND",
+        "meals_vnd": str(meals),
+        "local_transport_vnd": str(local_t),
+        "contingency_vnd": str(contingency),
+        "meals_includes_itinerary_food": raw_inc,
+    }
+
+
+def read_budget_reserves_meta(meta: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Read normalized budget_reserves from Trip.budget_breakdown metadata."""
+    if not isinstance(meta, Mapping):
+        return None
+    raw = meta.get(BUDGET_RESERVES_META_KEY)
+    if not isinstance(raw, Mapping):
+        return None
+    try:
+        return normalize_budget_reserves(raw)
+    except ValueError:
+        return None
+
+
+def format_budget_reserves_public(reserves: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Return a clean, JSON-safe public representation of stored budget reserves."""
+    if reserves is None or not isinstance(reserves, Mapping):
+        return None
+    norm = normalize_budget_reserves(reserves)
+    assert norm is not None
+    meals = Decimal(norm["meals_vnd"])
+    local_t = Decimal(norm["local_transport_vnd"])
+    contingency = Decimal(norm["contingency_vnd"])
+    non_cont = (meals + local_t).quantize(CENT, rounding=ROUND_HALF_UP)
+    total_res = (non_cont + contingency).quantize(CENT, rounding=ROUND_HALF_UP)
+    return {
+        "version": int(norm["version"]),
+        "currency": norm["currency"],
+        "meals_vnd": float(meals),
+        "local_transport_vnd": float(local_t),
+        "contingency_vnd": float(contingency),
+        "non_contingency_reserves_vnd": float(non_cont),
+        "total_reserves_vnd": float(total_res),
+        "meals_includes_itinerary_food": bool(norm["meals_includes_itinerary_food"]),
+        "meal_accounting_mode": "ENVELOPE_MAX" if norm["meals_includes_itinerary_food"] else "ADDITIVE",
+    }
+
+
+def budget_reserves_fingerprint(reserves: Mapping[str, Any] | None) -> str:
+    """Stable content digest for optimistic concurrency checks across reserve updates."""
+    norm = normalize_budget_reserves(reserves) if reserves is not None else None
+    canonical = json.dumps(norm, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def compute_trip_budget_summary(
     *,
     total_budget: Decimal | float | int,
@@ -1165,11 +1278,13 @@ def compute_trip_budget_summary(
     places_by_id: Mapping[str, Any],
     logistics: Mapping[str, Any],
     actual_expenses_total: Decimal | float = Decimal(0),
+    budget_reserves: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute exact Decimal budget summary without double-counting homestays or actual expenses."""
+    """Compute exact Decimal budget summary without double-counting homestays, meal envelopes, or actual expenses."""
     total_dec = money(total_budget or 0)
     party = max(1, int(party_size))
     alloc = allocate_budget(total_dec)
+    norm_reserves = normalize_budget_reserves(budget_reserves) if budget_reserves is not None else None
 
     managed_accommodations = [
         stay for stay in logistics.get("accommodations", []) if stay.get("booking_status") != "CANCELLED"
@@ -1181,10 +1296,24 @@ def compute_trip_budget_summary(
 
     # 1. Sightseeing / food / cafe itinerary totals (never double-count lodging managed in accommodations).
     known_ticket_total = Decimal(0)
+    known_food_activity_total = Decimal(0)
+    known_non_food_activity_total = Decimal(0)
+    food_uncertain_min = Decimal(0)
+    food_uncertain_max = Decimal(0)
+    food_has_unknown = False
+    food_has_lb = False
+    food_has_strict_lb = False
+    non_food_uncertain_min = Decimal(0)
+    non_food_uncertain_max = Decimal(0)
+    non_food_has_unknown = False
+    non_food_has_lb = False
+    non_food_has_strict_lb = False
+
     uncertain_min_extra = Decimal(0)
     uncertain_max_extra = Decimal(0)
     has_lower_bound = False
     has_strict_lower_bound = False
+    accom_has_strict_lower_bound = False
     has_price_ranges = False
     range_cost_items_count = 0
     lower_bound_cost_items_count = 0
@@ -1205,6 +1334,7 @@ def compute_trip_budget_summary(
                 continue
             seen_lodging_itinerary_places.add(pid)
 
+        stop_is_food = is_food_place(place)
         est_val = getattr(row, "estimated_cost", None)
         if place is not None:
             exact_dec, cost_est = estimate_itinerary_stop_cost(
@@ -1214,11 +1344,15 @@ def compute_trip_budget_summary(
             )
             if exact_dec is not None:
                 known_ticket_total += exact_dec
+                if stop_is_food:
+                    known_food_activity_total += exact_dec
+                else:
+                    known_non_food_activity_total += exact_dec
                 cat_label = str(getattr(place, "category", None) or "").casefold()
-                if any(s in cat_label for s in ("cà phê", "cafe", "café", "coffee", "shopping", "mua sắm")):
-                    category_est["activities"] += exact_dec
-                elif any(s in cat_label for s in ("food", "ẩm thực", "nhà hàng", "quán ăn", "quán nướng", "lẩu", "quán chay")):
+                if stop_is_food:
                     category_est["food"] += exact_dec
+                elif any(s in cat_label for s in _CAFE_SHOPPING_TOKENS):
+                    category_est["activities"] += exact_dec
                 elif _is_lodging_place(place):
                     category_est["accommodation"] += exact_dec
                 else:
@@ -1226,6 +1360,10 @@ def compute_trip_budget_summary(
             elif cost_est.is_unknown:
                 # Truly unknown, unknown_unit, per_glass/per_item without quantity, or lodging without room/nights.
                 unknown_cost_items_count += 1
+                if stop_is_food:
+                    food_has_unknown = True
+                else:
+                    non_food_has_unknown = True
             elif cost_est.is_lower_bound and cost_est.min_total is not None:
                 # Lower-bound has a known minimum but unbounded maximum; NOT counted as completely unknown.
                 has_lower_bound = True
@@ -1233,20 +1371,46 @@ def compute_trip_budget_summary(
                     has_strict_lower_bound = True
                 lower_bound_cost_items_count += 1
                 uncertain_min_extra += cost_est.min_total
+                if stop_is_food:
+                    food_has_lb = True
+                    food_uncertain_min += cost_est.min_total
+                    if cost_est.operator == ">":
+                        food_has_strict_lb = True
+                else:
+                    non_food_has_lb = True
+                    non_food_uncertain_min += cost_est.min_total
+                    if cost_est.operator == ">":
+                        non_food_has_strict_lb = True
             elif cost_est.is_range and cost_est.min_total is not None and cost_est.max_total is not None:
                 # Bounded price range has both min and max; NOT counted as unknown!
                 has_price_ranges = True
                 range_cost_items_count += 1
                 uncertain_min_extra += cost_est.min_total
                 uncertain_max_extra += cost_est.max_total
+                if stop_is_food:
+                    food_uncertain_min += cost_est.min_total
+                    food_uncertain_max += cost_est.max_total
+                else:
+                    non_food_uncertain_min += cost_est.min_total
+                    non_food_uncertain_max += cost_est.max_total
             else:
                 unknown_cost_items_count += 1
+                if stop_is_food:
+                    food_has_unknown = True
+                else:
+                    non_food_has_unknown = True
         elif est_val is not None:
             item_cost = money(est_val)
             known_ticket_total += item_cost
+            known_non_food_activity_total += item_cost
             category_est["tickets"] += item_cost
         else:
             unknown_cost_items_count += 1
+            non_food_has_unknown = True
+
+    known_ticket_total = known_ticket_total.quantize(CENT, rounding=ROUND_HALF_UP)
+    known_food_activity_total = known_food_activity_total.quantize(CENT, rounding=ROUND_HALF_UP)
+    known_non_food_activity_total = known_non_food_activity_total.quantize(CENT, rounding=ROUND_HALF_UP)
 
     # 2. Transportation costs (outbound + return independent, supporting exact & bounded range prices).
     known_outbound_transport = Decimal(0)
@@ -1321,6 +1485,7 @@ def compute_trip_budget_summary(
             has_lower_bound = True
             if stay.get("lower_bound_operator") == ">":
                 has_strict_lower_bound = True
+                accom_has_strict_lower_bound = True
             lower_bound_cost_items_count += 1
             uncertain_min_extra += cost_min
             accommodation_range_min += cost_min
@@ -1380,40 +1545,181 @@ def compute_trip_budget_summary(
     category_est["accommodation"] += known_accommodation_total
 
     known_other_total = Decimal(0)
-    known_estimated_total = (
-        known_ticket_total + known_transport_total + known_accommodation_total + known_other_total
-    ).quantize(CENT, rounding=ROUND_HALF_UP)
-    remaining_budget = (total_dec - known_estimated_total).quantize(CENT, rounding=ROUND_HALF_UP)
-    per_person_estimated = (known_estimated_total / Decimal(party)).quantize(CENT, rounding=ROUND_HALF_UP)
     has_unknown_costs = unknown_cost_items_count > 0
-
     has_logistics = bool(managed_transports or managed_accommodations)
-    if not has_logistics:
-        estimate_scope = "known_ticket_costs_only"
-    elif has_unknown_costs or has_lower_bound:
-        estimate_scope = "known_trip_costs_partial"
+
+    if norm_reserves is not None:
+        meals_reserve_dec = Decimal(norm_reserves["meals_vnd"])
+        local_transport_reserve_dec = Decimal(norm_reserves["local_transport_vnd"])
+        contingency_reserve_dec = Decimal(norm_reserves["contingency_vnd"])
+        meals_inc_food = bool(norm_reserves["meals_includes_itinerary_food"])
+        meal_accounting_mode: str | None = "ENVELOPE_MAX" if meals_inc_food else "ADDITIVE"
+        reserves_non_cont_dec = (meals_reserve_dec + local_transport_reserve_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+        total_reserves_dec = (reserves_non_cont_dec + contingency_reserve_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+
+        food_min_dec = (known_food_activity_total + food_uncertain_min).quantize(CENT, rounding=ROUND_HALF_UP)
+        food_max_dec: Decimal | None = (
+            None
+            if (food_has_unknown or food_has_lb)
+            else (known_food_activity_total + food_uncertain_max).quantize(CENT, rounding=ROUND_HALF_UP)
+        )
+        non_food_min_dec = (known_non_food_activity_total + non_food_uncertain_min).quantize(CENT, rounding=ROUND_HALF_UP)
+        non_food_max_dec: Decimal | None = (
+            None
+            if (non_food_has_unknown or non_food_has_lb)
+            else (known_non_food_activity_total + non_food_uncertain_max).quantize(CENT, rounding=ROUND_HALF_UP)
+        )
+
+        if meals_inc_food:
+            effective_food_known = max(meals_reserve_dec, known_food_activity_total).quantize(CENT, rounding=ROUND_HALF_UP)
+            effective_food_min = max(meals_reserve_dec, food_min_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+            effective_food_max = (
+                None if food_max_dec is None else max(meals_reserve_dec, food_max_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+            )
+            eff_food_strict_lb = food_has_strict_lb and food_min_dec >= meals_reserve_dec
+        else:
+            effective_food_known = (meals_reserve_dec + known_food_activity_total).quantize(CENT, rounding=ROUND_HALF_UP)
+            effective_food_min = (meals_reserve_dec + food_min_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+            effective_food_max = (
+                None if food_max_dec is None else (meals_reserve_dec + food_max_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+            )
+            eff_food_strict_lb = food_has_strict_lb
+
+        effective_strict_lb = non_food_has_strict_lb or accom_has_strict_lower_bound or eff_food_strict_lb
+
+        expected_expenditure_known = (
+            known_transport_total
+            + known_accommodation_total
+            + known_non_food_activity_total
+            + effective_food_known
+            + local_transport_reserve_dec
+        ).quantize(CENT, rounding=ROUND_HALF_UP)
+        expected_expenditure_min = (
+            transport_min_total
+            + accommodation_min_total
+            + non_food_min_dec
+            + effective_food_min
+            + local_transport_reserve_dec
+        ).quantize(CENT, rounding=ROUND_HALF_UP)
+        expected_expenditure_max: Decimal | None = (
+            None
+            if (
+                has_unknown_costs
+                or has_lower_bound
+                or transport_max_total is None
+                or accommodation_max_total is None
+                or non_food_max_dec is None
+                or effective_food_max is None
+            )
+            else (
+                transport_max_total
+                + accommodation_max_total
+                + non_food_max_dec
+                + effective_food_max
+                + local_transport_reserve_dec
+            ).quantize(CENT, rounding=ROUND_HALF_UP)
+        )
+
+        allocated_known_total = (expected_expenditure_known + contingency_reserve_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+        allocated_min_total = (expected_expenditure_min + contingency_reserve_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+        allocated_max_total: Decimal | None = (
+            None
+            if expected_expenditure_max is None
+            else (expected_expenditure_max + contingency_reserve_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+        )
+
+        known_estimated_total = allocated_known_total
+        estimated_min_total = allocated_min_total
+        estimated_max_total = allocated_max_total
+        remaining_budget = (total_dec - allocated_known_total).quantize(CENT, rounding=ROUND_HALF_UP)
+        remaining_budget_max = (total_dec - allocated_min_total).quantize(CENT, rounding=ROUND_HALF_UP)
+        remaining_budget_min: Decimal | None = (
+            None if allocated_max_total is None else (total_dec - allocated_max_total).quantize(CENT, rounding=ROUND_HALF_UP)
+        )
+        expected_per_person = (expected_expenditure_known / Decimal(party)).quantize(CENT, rounding=ROUND_HALF_UP)
+        allocated_per_person = (allocated_known_total / Decimal(party)).quantize(CENT, rounding=ROUND_HALF_UP)
+        per_person_estimated = allocated_per_person
+
+        # Update category display estimates with user reserves (no meal double-counting).
+        category_est["food"] = effective_food_known
+        category_est["transport"] += local_transport_reserve_dec
+        category_est["contingency"] += contingency_reserve_dec
+
+        estimate_scope = (
+            "full_trip_with_user_reserves_partial"
+            if (has_unknown_costs or has_lower_bound)
+            else "full_trip_with_user_reserves_complete"
+        )
+        msg_min_extra = max(Decimal("0.00"), (allocated_min_total - allocated_known_total).quantize(CENT, rounding=ROUND_HALF_UP))
+        msg_max_extra = (
+            None
+            if (has_lower_bound or has_unknown_costs or allocated_max_total is None)
+            else max(Decimal("0.00"), (allocated_max_total - allocated_known_total).quantize(CENT, rounding=ROUND_HALF_UP))
+        )
+        budget_status_message, within_budget_certain = build_budget_status_message(
+            total_budget=total_dec,
+            known_total=allocated_known_total,
+            unknown_count=unknown_cost_items_count,
+            uncertain_min_extra=msg_min_extra,
+            uncertain_max_extra=msg_max_extra,
+            has_lower_bound=has_lower_bound,
+            has_strict_lower_bound=effective_strict_lb,
+        )
+        strict_over = total_dec > 0 and (
+            estimated_min_total > total_dec or (effective_strict_lb and estimated_min_total >= total_dec)
+        )
     else:
-        estimate_scope = "known_trip_costs_complete"
+        meals_reserve_dec = Decimal("0.00")
+        local_transport_reserve_dec = Decimal("0.00")
+        contingency_reserve_dec = Decimal("0.00")
+        total_reserves_dec = Decimal("0.00")
+        meal_accounting_mode = None
+        effective_food_known = known_food_activity_total
 
-    budget_status_message, within_budget_certain = build_budget_status_message(
-        total_budget=total_dec,
-        known_total=known_estimated_total,
-        unknown_count=unknown_cost_items_count,
-        uncertain_min_extra=uncertain_min_extra,
-        uncertain_max_extra=None if (has_lower_bound or has_unknown_costs) else uncertain_max_extra,
-        has_lower_bound=has_lower_bound,
-        has_strict_lower_bound=has_strict_lower_bound,
-    )
-    estimated_min_total = (known_estimated_total + uncertain_min_extra).quantize(CENT, rounding=ROUND_HALF_UP)
-    estimated_max_total: Decimal | None = (
-        None
-        if (has_lower_bound or has_unknown_costs)
-        else (known_estimated_total + uncertain_max_extra).quantize(CENT, rounding=ROUND_HALF_UP)
-    )
+        known_estimated_total = (
+            known_ticket_total + known_transport_total + known_accommodation_total + known_other_total
+        ).quantize(CENT, rounding=ROUND_HALF_UP)
+        remaining_budget = (total_dec - known_estimated_total).quantize(CENT, rounding=ROUND_HALF_UP)
+        per_person_estimated = (known_estimated_total / Decimal(party)).quantize(CENT, rounding=ROUND_HALF_UP)
 
-    strict_over = total_dec > 0 and (
-        estimated_min_total > total_dec or (has_strict_lower_bound and estimated_min_total >= total_dec)
-    )
+        if not has_logistics:
+            estimate_scope = "known_ticket_costs_only"
+        elif has_unknown_costs or has_lower_bound:
+            estimate_scope = "known_trip_costs_partial"
+        else:
+            estimate_scope = "known_trip_costs_complete"
+
+        budget_status_message, within_budget_certain = build_budget_status_message(
+            total_budget=total_dec,
+            known_total=known_estimated_total,
+            unknown_count=unknown_cost_items_count,
+            uncertain_min_extra=uncertain_min_extra,
+            uncertain_max_extra=None if (has_lower_bound or has_unknown_costs) else uncertain_max_extra,
+            has_lower_bound=has_lower_bound,
+            has_strict_lower_bound=has_strict_lower_bound,
+        )
+        estimated_min_total = (known_estimated_total + uncertain_min_extra).quantize(CENT, rounding=ROUND_HALF_UP)
+        estimated_max_total = (
+            None
+            if (has_lower_bound or has_unknown_costs)
+            else (known_estimated_total + uncertain_max_extra).quantize(CENT, rounding=ROUND_HALF_UP)
+        )
+        expected_expenditure_known = known_estimated_total
+        expected_expenditure_min = estimated_min_total
+        expected_expenditure_max = estimated_max_total
+        allocated_known_total = known_estimated_total
+        allocated_min_total = estimated_min_total
+        allocated_max_total = estimated_max_total
+        remaining_budget_max = (total_dec - estimated_min_total).quantize(CENT, rounding=ROUND_HALF_UP)
+        remaining_budget_min = (
+            None if estimated_max_total is None else (total_dec - estimated_max_total).quantize(CENT, rounding=ROUND_HALF_UP)
+        )
+        expected_per_person = per_person_estimated
+        allocated_per_person = per_person_estimated
+        strict_over = total_dec > 0 and (
+            estimated_min_total > total_dec or (has_strict_lower_bound and estimated_min_total >= total_dec)
+        )
+
     budget_warnings: list[str] = list(accommodation_warnings)
     if has_unknown_costs:
         budget_warnings.append(
@@ -1448,6 +1754,9 @@ def compute_trip_budget_summary(
         "total_budget": total_f,
         "total_estimated": float(known_estimated_total),
         "known_ticket_total": float(known_ticket_total),
+        "known_non_food_activity_total": float(known_non_food_activity_total),
+        "known_food_activity_total": float(known_food_activity_total),
+        "effective_food_total": float(effective_food_known),
         "known_outbound_transport_total": float(known_outbound_transport),
         "known_return_transport_total": float(known_return_transport),
         "known_transport_total": float(known_transport_total),
@@ -1458,13 +1767,29 @@ def compute_trip_budget_summary(
         "accommodation_max_total": float(accommodation_max_total) if accommodation_max_total is not None else None,
         "logistics_min_total": float(logistics_min_total),
         "logistics_max_total": float(logistics_max_total) if logistics_max_total is not None else None,
+        "meal_reserve_vnd": float(meals_reserve_dec),
+        "local_transport_reserve_vnd": float(local_transport_reserve_dec),
+        "contingency_reserve_vnd": float(contingency_reserve_dec),
+        "total_reserves_vnd": float(total_reserves_dec),
+        "meal_accounting_mode": meal_accounting_mode,
+        "budget_reserves": format_budget_reserves_public(norm_reserves),
         "known_other_total": float(known_other_total),
         "known_estimated_total": float(known_estimated_total),
         "estimated_min_total": float(estimated_min_total),
         "estimated_max_total": float(estimated_max_total) if estimated_max_total is not None else None,
+        "expected_expenditure_total": float(expected_expenditure_known),
+        "expected_expenditure_min_total": float(expected_expenditure_min),
+        "expected_expenditure_max_total": float(expected_expenditure_max) if expected_expenditure_max is not None else None,
+        "allocated_budget_total": float(allocated_known_total),
+        "allocated_budget_min_total": float(allocated_min_total),
+        "allocated_budget_max_total": float(allocated_max_total) if allocated_max_total is not None else None,
         "actual_expenses_total": float(actual_dec),
         "remaining_budget": float(remaining_budget),
+        "remaining_budget_min": float(remaining_budget_min) if remaining_budget_min is not None else None,
+        "remaining_budget_max": float(remaining_budget_max),
         "per_person_estimated": float(per_person_estimated),
+        "expected_per_person": float(expected_per_person),
+        "allocated_per_person": float(allocated_per_person),
         "estimate_scope": estimate_scope,
         "has_unknown_costs": has_unknown_costs,
         "unknown_cost_items_count": unknown_cost_items_count,
@@ -1493,15 +1818,18 @@ def compute_activity_budget_context(
     total_budget: Decimal | float | int,
     party_size: int,
     logistics: Mapping[str, Any] | None,
+    budget_reserves: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute real remaining activity budget (preserving EXACT/RANGE/LOWER_BOUND/UNKNOWN/INSUFFICIENT_DATA)."""
+    """Compute real remaining activity budget (preserving EXACT/RANGE/LOWER_BOUND/UNKNOWN/INSUFFICIENT_DATA and reserves)."""
     logi = dict(logistics or {})
+    norm_reserves = normalize_budget_reserves(budget_reserves) if budget_reserves is not None else None
     summary = compute_trip_budget_summary(
         total_budget=total_budget,
         party_size=party_size,
         itinerary_rows=(),
         places_by_id={},
         logistics=logi,
+        budget_reserves=norm_reserves,
     )
     active_transports = [
         leg for leg in logi.get("transportation", []) if leg.get("booking_status") != "CANCELLED"
@@ -1514,6 +1842,11 @@ def compute_activity_budget_context(
     total_dec = money(total_budget or 0)
     logi_min_dec = money(summary["logistics_min_total"])
     logi_max_dec = money(summary["logistics_max_total"]) if summary["logistics_max_total"] is not None else None
+    reserves_total_dec = money(summary["total_reserves_vnd"])
+    committed_min_dec = (logi_min_dec + reserves_total_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+    committed_max_dec: Decimal | None = (
+        None if logi_max_dec is None else (logi_max_dec + reserves_total_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+    )
     has_unknown = bool(summary["has_unknown_costs"])
     has_lb = bool(summary["has_lower_bound_costs"])
     has_strict_lb = any(
@@ -1537,35 +1870,56 @@ def compute_activity_budget_context(
         cost_status = "EXACT"
 
     logistics_exceeds = (
-        (total_dec > 0 and (logi_min_dec > total_dec or (has_strict_lb and logi_min_dec >= total_dec)))
-        or (total_dec == 0 and logi_min_dec > 0)
+        (total_dec > 0 and (committed_min_dec > total_dec or (has_strict_lb and committed_min_dec >= total_dec)))
+        or (total_dec == 0 and committed_min_dec > 0)
     )
     shortfall_min_dec = (
-        (logi_min_dec - total_dec).quantize(CENT, rounding=ROUND_HALF_UP)
-        if logi_min_dec > total_dec
+        (committed_min_dec - total_dec).quantize(CENT, rounding=ROUND_HALF_UP)
+        if committed_min_dec > total_dec
         else Decimal("0.00")
     )
-    remaining_max_dec = max(Decimal("0.00"), (total_dec - logi_min_dec).quantize(CENT, rounding=ROUND_HALF_UP))
+    remaining_max_dec = max(Decimal("0.00"), (total_dec - committed_min_dec).quantize(CENT, rounding=ROUND_HALF_UP))
     if logistics_exceeds or total_dec == 0:
         remaining_min_dec: Decimal | None = Decimal("0.00")
-    elif logi_max_dec is not None and not has_unknown and not has_lb:
-        remaining_min_dec = max(Decimal("0.00"), (total_dec - logi_max_dec).quantize(CENT, rounding=ROUND_HALF_UP))
+    elif committed_max_dec is not None and not has_unknown and not has_lb:
+        remaining_min_dec = max(Decimal("0.00"), (total_dec - committed_max_dec).quantize(CENT, rounding=ROUND_HALF_UP))
     else:
         remaining_min_dec = None
 
     within_budget_certain: bool | None
     if logistics_exceeds:
         within_budget_certain = False
-    elif has_unknown or has_lb or logi_max_dec is None:
+    elif has_unknown or has_lb or committed_max_dec is None:
         within_budget_certain = None
     elif total_dec == 0:
-        within_budget_certain = True if logi_max_dec == 0 else False
-    elif logi_max_dec <= total_dec:
+        within_budget_certain = True if committed_max_dec == 0 else False
+    elif committed_max_dec <= total_dec:
         within_budget_certain = True
     else:
         within_budget_certain = None
 
-    return {
+    reserves_public = format_budget_reserves_public(norm_reserves)
+    if norm_reserves is not None:
+        if norm_reserves["meals_includes_itinerary_food"]:
+            scope_note = (
+                "Ngân sách hoạt động còn lại đã trừ phương tiện, lưu trú và các khoản dự trù "
+                "(ăn uống, di chuyển nội thành, dự phòng). Các quán ăn/nhà hàng trong lịch trình "
+                "được tính trong quỹ ăn uống meals_vnd (không cộng trùng), chỉ phần vượt meals_vnd "
+                "mới trừ vào remaining_max_vnd; vé tham quan và cà phê trừ trực tiếp vào remaining_max_vnd."
+            )
+        else:
+            scope_note = (
+                "Ngân sách hoạt động còn lại đã trừ phương tiện, lưu trú và các khoản dự trù "
+                "(ăn uống, di chuyển nội thành, dự phòng). Mọi điểm tham quan và ăn uống xếp thêm "
+                "trong lịch trình đều tính cộng thêm vào remaining_max_vnd."
+            )
+    else:
+        scope_note = (
+            "Ngân sách hoạt động còn lại dành cho ăn uống, vé tham quan và trải nghiệm; "
+            "phương tiện và lưu trú đã được tính riêng ở logistics_summary và không được trừ hai lần."
+        )
+
+    out: dict[str, Any] = {
         "currency": "VND",
         "total_trip_budget_vnd": float(total_dec),
         "transport_min_vnd": float(summary["transport_min_total"]),
@@ -1586,11 +1940,21 @@ def compute_activity_budget_context(
         "within_budget_certain": within_budget_certain,
         "managed_accommodation_place_ids": managed_place_ids,
         "budget_status_message": summary["budget_status_message"],
-        "scope_note": (
-            "Ngân sách hoạt động còn lại dành cho ăn uống, vé tham quan và trải nghiệm; "
-            "phương tiện và lưu trú đã được tính riêng ở logistics_summary và không được trừ hai lần."
-        ),
+        "scope_note": scope_note,
     }
+    if reserves_public is not None:
+        out.update({
+            "budget_reserves": reserves_public,
+            "meals_reserve_vnd": reserves_public["meals_vnd"],
+            "local_transport_reserve_vnd": reserves_public["local_transport_vnd"],
+            "contingency_reserve_vnd": reserves_public["contingency_vnd"],
+            "total_reserves_vnd": reserves_public["total_reserves_vnd"],
+            "meals_includes_itinerary_food": reserves_public["meals_includes_itinerary_food"],
+            "meal_accounting_mode": reserves_public["meal_accounting_mode"],
+            "committed_min_vnd": float(committed_min_dec),
+            "committed_max_vnd": float(committed_max_dec) if committed_max_dec is not None else None,
+        })
+    return out
 
 
 def build_logistics_summary_for_ai(logistics: Mapping[str, Any] | None) -> dict[str, Any] | None:

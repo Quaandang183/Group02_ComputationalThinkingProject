@@ -137,7 +137,8 @@ def test_transient_errors_have_bounded_retries(monkeypatch, mode, code, expected
 
 @pytest.mark.skipif(os.getenv("TRIPWISE_GEMINI_LIVE") != "1", reason="Requires an approved Gemini environment")
 def test_live_gemini_structured_output():
-    assert service.settings.GEMINI_API_KEY
+    if not (service.settings.GEMINI_API_KEY or "").strip():
+        pytest.fail("Gemini API key is not configured.", pytrace=False)
     result = asyncio.run(service.generate_plan({
         "places": [{"id": "demo-museum", "name": "Demo Museum", "category": "museum",
                     "verification_status": "verified", "open_time": "09:00",

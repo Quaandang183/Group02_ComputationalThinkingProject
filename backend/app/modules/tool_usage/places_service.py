@@ -99,11 +99,11 @@ async def search_places(
                 headers=headers,
             )
             response.raise_for_status()
-    except httpx.HTTPError as exc:
+    except httpx.HTTPError:
         raise HTTPException(
             status_code=502,
             detail="Google Places hiện không khả dụng",
-        ) from exc
+        ) from None
 
     return [
         normalize_place(place)

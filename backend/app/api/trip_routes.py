@@ -43,6 +43,7 @@ from app.modules.planning.feasibility_checker import (
     _coordinates,
     _minutes,
     check_plan_feasibility,
+    evaluate_accommodation_nightly_capacity,
     propose_delayed_schedule,
 )
 from app.modules.planning.opening_hours_service import (
@@ -56,6 +57,7 @@ from app.modules.planning.place_cost_service import (
 )
 from app.modules.planning.json_schemas import (
     BookingStatusUpdateRequest,
+    BudgetReservesUpdateRequest,
     CheckinRequest,
     ChecklistUpdateRequest,
     CreateTripRequest,
@@ -86,8 +88,10 @@ from app.modules.planning.settlement_service import (
     format_settlement_public,
 )
 from app.modules.planning.logistics_service import (
+    BUDGET_RESERVES_META_KEY,
     LOGISTICS_META_KEY,
     LOGISTICS_META_VERSION,
+    budget_reserves_fingerprint,
     build_assistant_bookings_snapshot,
     build_bookings_list,
     build_logistics_fixed_events,
@@ -97,11 +101,15 @@ from app.modules.planning.logistics_service import (
     compute_logistics_transfer_checks,
     compute_trip_budget_summary,
     format_accommodation_public,
+    format_budget_reserves_public,
     format_transport_public,
+    is_food_place,
     merge_checklist_items,
     merge_schedule_fixed_events,
     normalize_accommodations,
+    normalize_budget_reserves,
     normalize_transport_legs,
+    read_budget_reserves_meta,
     read_logistics_meta,
     recommend_accommodations,
     update_single_booking_status,
@@ -528,6 +536,7 @@ def _resolve_generation_logistics_and_schedule(
     known_places: dict[str, _PlaceSnapshot],
     explicit_transport_only_days: list[int] | None = None,
     client_activity_windows: list[Any] | None = None,
+    budget_reserves: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any] | None, ResolvedSchedule, list[str], float | None, dict[str, Any] | None, dict[str, Any]]:
     """Resolve missing intercity transport and lodging during trip generation without overriding user data."""
     existing_t = list((existing_logistics or {}).get("transportation") or [])
@@ -714,10 +723,11 @@ def _resolve_generation_logistics_and_schedule(
         total_budget=total_budget_f,
         party_size=party_size,
         logistics=resolved_logistics or {"transportation": norm_t, "accommodations": norm_a},
+        budget_reserves=budget_reserves,
     )
     remaining_for_activities: float | None = (
         float(activity_budget_ctx["remaining_max_vnd"])
-        if (norm_t or norm_a or total_budget_f == 0)
+        if (norm_t or norm_a or budget_reserves is not None or total_budget_f == 0)
         else (float(total_budget_f) if total_budget_f > 0 else None)
     )
     logistics_summary_for_ai = build_logistics_summary_for_ai(
@@ -929,6 +939,7 @@ async def _check_plan_snapshot(
     incident: bool = False,
     schedule: ResolvedSchedule | None = None,
     logistics: dict[str, Any] | None = None,
+    budget_reserves: dict[str, Any] | None = None,
     forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] | None = None,
     route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
 ):
@@ -939,25 +950,60 @@ async def _check_plan_snapshot(
         schedule_issues = validate_plan_against_schedule(plan_days, schedule)
         if schedule_issues:
             return FeasibilityReport(False, False, schedule_issues, [], 0.0, 0.0, 0), []
-        return FeasibilityReport(
-            True,
-            True,
-            [],
-            ["Toàn bộ chuyến đi là lịch di chuyển cố định; chưa có khung giờ trống cho hoạt động tham quan."],
-            0.0,
-            0.0,
-            0,
-        ), []
+        fixed_only_hc: dict[str, Any] = {
+            "weather_conflicts_are_warnings": incident,
+            "activity_windows": schedule.flat_activity_windows(),
+            "fixed_events": schedule.serialized_fixed_events(),
+        }
+        if budget_reserves is not None:
+            fixed_only_hc["budget_reserves"] = budget_reserves
+        if logistics is not None:
+            fixed_only_hc["logistics"] = logistics
+            ab = compute_activity_budget_context(
+                total_budget=total_budget,
+                party_size=party_size,
+                logistics=logistics,
+                budget_reserves=budget_reserves,
+            )
+            if ab["logistics_cost_status"] != "NONE":
+                fixed_only_hc["has_logistics_budget"] = True
+                fixed_only_hc["logistics_min_cost"] = ab["logistics_min_vnd"]
+                fixed_only_hc["logistics_max_cost"] = ab["logistics_max_vnd"]
+                fixed_only_hc["logistics_has_unknown"] = ab["has_unknown_logistics_costs"]
+                fixed_only_hc["logistics_has_lower_bound"] = ab["has_lower_bound_logistics_costs"]
+                fixed_only_hc["logistics_has_strict_lower_bound"] = ab["has_strict_lower_bound_logistics_costs"]
+                fixed_only_hc["managed_accommodation_place_ids"] = ab["managed_accommodation_place_ids"]
+        fixed_report = await check_plan_feasibility(
+            plan_days,
+            places,
+            start_date=start_date,
+            total_budget=total_budget,
+            party_size=party_size,
+            forecasts=[],
+            route_provider=_make_route_provider(route_cache),
+            hard_constraints=fixed_only_hc,
+        )
+        if not any("chỉ có lịch di chuyển" in w.lower() or "toàn bộ chuyến đi" in w.lower() for w in fixed_report.warnings):
+            fixed_report.warnings.insert(
+                0,
+                "Toàn bộ chuyến đi là lịch di chuyển cố định; chưa có khung giờ trống cho hoạt động tham quan.",
+            )
+        return fixed_report, []
     if forecasts is None:
         forecasts = await _get_forecasts(start_date, end_date, list(places.values()), forecast_cache=forecast_cache)
     hard_constraints: dict[str, Any] = {"weather_conflicts_are_warnings": incident}
     if schedule is not None and schedule.has_constraints:
         hard_constraints["activity_windows"] = schedule.flat_activity_windows()
+        hard_constraints["fixed_events"] = schedule.serialized_fixed_events()
+    if budget_reserves is not None:
+        hard_constraints["budget_reserves"] = budget_reserves
     if logistics is not None:
+        hard_constraints["logistics"] = logistics
         ab = compute_activity_budget_context(
             total_budget=total_budget,
             party_size=party_size,
             logistics=logistics,
+            budget_reserves=budget_reserves,
         )
         if ab["logistics_cost_status"] != "NONE":
             hard_constraints["has_logistics_budget"] = True
@@ -1010,6 +1056,9 @@ async def _check_plan(
         party_size=party_size,
         forecasts=forecasts,
         incident=incident,
+        schedule=_trip_schedule(trip),
+        logistics=read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None,
+        budget_reserves=read_budget_reserves_meta(_meta(trip)),
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -1234,7 +1283,9 @@ def _trip_detail(
             "items": items,
         })
 
-    logistics = read_logistics_meta(_meta(trip))
+    trip_meta = _meta(trip)
+    logistics = read_logistics_meta(trip_meta)
+    budget_reserves = read_budget_reserves_meta(trip_meta)
     actual_expenses_raw = db.query(func.sum(Expense.amount)).filter(Expense.trip_id == trip.id).scalar()
     actual_expenses_total = Decimal(str(actual_expenses_raw)) if actual_expenses_raw is not None else Decimal(0)
     budget_summary = compute_trip_budget_summary(
@@ -1244,6 +1295,7 @@ def _trip_detail(
         places_by_id=places,
         logistics=logistics,
         actual_expenses_total=actual_expenses_total,
+        budget_reserves=budget_reserves,
     )
     result["total_estimated"] = budget_summary["known_estimated_total"]
     scheduling_status = (
@@ -1273,6 +1325,7 @@ def _trip_detail(
         "assistant_bookings_snapshot": assistant_bookings,
         "days": days,
         "members": q.list_trip_members(db, trip),
+        "budget_reserves": format_budget_reserves_public(budget_reserves),
         "budget_summary": budget_summary,
         "checklist": format_checklist_public(trip.checklist_items),
         "travel_style": _meta(trip).get("_travel_style", []),
@@ -1534,6 +1587,65 @@ async def _generate_from_snapshot(
         context.update(schedule_context_for_ai(schedule))
     elif schedule is not None and schedule.origin_city is not None:
         context["origin_city"] = schedule.origin_city
+
+    # Deterministic pre-Gemini budget gate: if mandatory required places alone exceed remaining activity budget,
+    # reject safely with HTTP 422 without spending a Gemini API call.
+    if required_ids:
+        cap_raw = (
+            activity_budget_vnd.get("remaining_max_vnd")
+            if isinstance(activity_budget_vnd, dict) and activity_budget_vnd.get("remaining_max_vnd") is not None
+            else (remaining_budget_for_activities_vnd if remaining_budget_for_activities_vnd is not None else total_budget)
+        )
+        managed_ids = {
+            str(x)
+            for x in (
+                (activity_budget_vnd.get("managed_accommodation_place_ids") if isinstance(activity_budget_vnd, dict) else ())
+                or ()
+            )
+            if x
+        }
+        if cap_raw is not None and math.isfinite(float(cap_raw)) and float(cap_raw) >= 0:
+            cap_dec = Decimal(str(cap_raw))
+            meals_res_cap = Decimal("0.00")
+            meals_inc_food = False
+            if isinstance(activity_budget_vnd, dict) and isinstance(activity_budget_vnd.get("budget_reserves"), dict):
+                meals_res_cap = Decimal(str(activity_budget_vnd.get("meals_reserve_vnd") or 0))
+                meals_inc_food = bool(activity_budget_vnd.get("meals_includes_itinerary_food", True))
+            req_non_food_min = Decimal("0.00")
+            req_food_min = Decimal("0.00")
+            req_non_food_strict_lb = False
+            req_food_strict_lb = False
+            for rpid in required_ids:
+                if rpid in managed_ids:
+                    continue
+                rplace = known_places.get(rpid)
+                if rplace is None:
+                    continue
+                rest = estimate_place_cost(rplace, party_size=party_size)
+                r_is_food = is_food_place(rplace)
+                if rest.known_exact is not None:
+                    if r_is_food:
+                        req_food_min += rest.known_exact
+                    else:
+                        req_non_food_min += rest.known_exact
+                elif (rest.is_range or rest.is_lower_bound) and rest.min_total is not None:
+                    if r_is_food:
+                        req_food_min += rest.min_total
+                        if rest.is_lower_bound and rest.operator == ">":
+                            req_food_strict_lb = True
+                    else:
+                        req_non_food_min += rest.min_total
+                        if rest.is_lower_bound and rest.operator == ">":
+                            req_non_food_strict_lb = True
+            if meals_inc_food:
+                req_min = req_non_food_min + max(Decimal("0.00"), req_food_min - meals_res_cap)
+                req_strict_lb = req_non_food_strict_lb or (req_food_strict_lb and req_food_min >= meals_res_cap)
+            else:
+                req_min = req_non_food_min + req_food_min
+                req_strict_lb = req_non_food_strict_lb or req_food_strict_lb
+            if req_min > cap_dec or (req_strict_lb and req_min >= cap_dec):
+                _error(422, "Ngân sách hoạt động còn lại không đủ cho các địa điểm bắt buộc đã chọn.")
+
     try:
         response = await generate_plan(
             context,
@@ -1607,6 +1719,9 @@ async def _save_draft(
         end_date=end_d,
         total_budget=float(trip.total_budget or 0),
         party_size=party_size,
+        schedule=_trip_schedule(trip),
+        logistics=read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None,
+        budget_reserves=read_budget_reserves_meta(_meta(trip)),
         forecast_cache=local_forecast_cache,
         route_cache=local_route_cache,
     )
@@ -1646,6 +1761,27 @@ def create_trip(payload: CreateTripRequest, db: Session = Depends(get_db), user:
     destination_city = _city(payload.destination)
     logistics_meta, logi_events = _logistics_from_create_payload(db, payload, start_d, end_d, destination_city)
     schedule = _schedule_from_create_payload(payload, start_d, end_d, extra_fixed_events=logi_events)
+    norm_reserves: dict[str, Any] | None = None
+    if payload.budget_reserves is not None:
+        try:
+            norm_reserves = normalize_budget_reserves(payload.budget_reserves)
+        except ValueError as exc:
+            _error(422, str(exc))
+        b_check = compute_trip_budget_summary(
+            total_budget=payload.budget,
+            party_size=payload.num_people,
+            itinerary_rows=(),
+            places_by_id={},
+            logistics=logistics_meta or {},
+            budget_reserves=norm_reserves,
+        )
+        if b_check["within_budget_certain"] is False:
+            _error(
+                422,
+                "Tổng khoản dự trù ngân sách và phương tiện/lưu trú ban đầu vượt ngân sách chuyến đi.",
+                code="BUDGET_EXCEEDED",
+                budget_summary=b_check,
+            )
     trip = q.create_trip(
         db,
         owner_id=user.id,
@@ -1670,6 +1806,8 @@ def create_trip(payload: CreateTripRequest, db: Session = Depends(get_db), user:
         trip.checklist_items = merge_checklist_items([], logistics=logistics_meta)
     if payload.logistics_preferences is not None:
         meta[LOGISTICS_PREFS_META_KEY] = payload.logistics_preferences.model_dump(mode="json")
+    if norm_reserves is not None:
+        meta[BUDGET_RESERVES_META_KEY] = norm_reserves
     trip.budget_breakdown = meta
     _commit_or_rollback(db)
     return _trip_detail(db, trip)
@@ -1694,6 +1832,10 @@ async def create_and_generate(payload: CreateTripRequest, db: Session = Depends(
     initial_schedule = _schedule_from_create_payload(payload, start_d, end_d, extra_fixed_events=logi_events)
     known_places = {} if initial_schedule.is_all_transport_only else _load_generation_candidates(db, destination_city)
     prefs_dict = payload.logistics_preferences.model_dump(mode="json") if payload.logistics_preferences is not None else None
+    try:
+        norm_reserves = normalize_budget_reserves(payload.budget_reserves) if payload.budget_reserves is not None else None
+    except ValueError as exc:
+        _error(422, str(exc))
     logistics_meta, schedule, logistics_warnings, rem_budget, logi_summary, activity_budget_ctx = _resolve_generation_logistics_and_schedule(
         destination_city=destination_city,
         start_date=start_d,
@@ -1707,6 +1849,7 @@ async def create_and_generate(payload: CreateTripRequest, db: Session = Depends(
         known_places=known_places,
         explicit_transport_only_days=payload.transport_only_days,
         client_activity_windows=payload.activity_windows,
+        budget_reserves=norm_reserves,
     )
     db.rollback()
 
@@ -1740,6 +1883,7 @@ async def create_and_generate(payload: CreateTripRequest, db: Session = Depends(
         incident=True,
         schedule=schedule,
         logistics=logistics_meta,
+        budget_reserves=norm_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -1789,6 +1933,8 @@ async def create_and_generate(payload: CreateTripRequest, db: Session = Depends(
             meta[LOGISTICS_META_KEY] = logistics_meta
         if prefs_dict is not None:
             meta[LOGISTICS_PREFS_META_KEY] = prefs_dict
+        if norm_reserves is not None:
+            meta[BUDGET_RESERVES_META_KEY] = norm_reserves
         trip.budget_breakdown = meta
         trip.checklist_items = checklist
         if selected_ids:
@@ -1848,6 +1994,7 @@ def join_trip(invite_code: str, db: Session = Depends(get_db), user: User = Depe
             itinerary_rows=rows,
             places_by_id=catalog,
             logistics=read_logistics_meta(meta_before),
+            budget_reserves=read_budget_reserves_meta(meta_before),
         )
         if budget_check["estimated_min_total"] > float(trip.total_budget or 0) and float(trip.total_budget or 0) > 0:
             warnings.append({
@@ -1944,6 +2091,7 @@ async def get_trip_logistics(
     meta = _meta(trip)
     schedule = _trip_schedule(trip)
     logistics = read_logistics_meta(meta)
+    budget_reserves = read_budget_reserves_meta(meta)
     rows = q.list_itinerary_rows(db, trip.id)
     places = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _all_places(db, {r.place_id for r in rows if r.place_id}).items()}
     first_place = next((places.get(r.place_id) for r in rows if r.place_id in places), None)
@@ -1987,6 +2135,7 @@ async def get_trip_logistics(
         places_by_id=places,
         logistics=logistics,
         actual_expenses_total=actual_expenses_total,
+        budget_reserves=budget_reserves,
     )
     return {
         "trip_id": trip_id,
@@ -2009,6 +2158,7 @@ async def get_trip_logistics(
         "transfer_checks": transfer_checks,
         "completeness": compute_logistics_completeness(schedule, logistics),
         "recommendations": logistics.get("recommendations"),
+        "budget_reserves": format_budget_reserves_public(budget_reserves),
         "budget_summary": budget_summary,
         "fixed_events": schedule.serialized_fixed_events() if schedule is not None else [],
         "activity_windows": schedule.flat_activity_windows() if schedule is not None else None,
@@ -2143,14 +2293,48 @@ def update_trip_logistics(
             "accommodations": norm_a,
             "accommodation_required": payload.accommodation_required,
         }
+        cur_meta = _meta(trip)
+        reserves_provided = "budget_reserves" in payload.model_fields_set
+        if reserves_provided:
+            try:
+                next_reserves = normalize_budget_reserves(payload.budget_reserves) if payload.budget_reserves is not None else None
+            except ValueError as exc:
+                _error(422, str(exc))
+        else:
+            next_reserves = read_budget_reserves_meta(cur_meta)
+
+        if next_reserves is not None:
+            places_for_check = _all_places(db, {r.place_id for r in rows if r.place_id})
+            b_check = compute_trip_budget_summary(
+                total_budget=trip.total_budget or 0,
+                party_size=party,
+                itinerary_rows=rows,
+                places_by_id=places_for_check,
+                logistics=new_logistics,
+                budget_reserves=next_reserves,
+            )
+            if b_check["within_budget_certain"] is False:
+                _error(
+                    409,
+                    "Phương tiện/lưu trú và khoản dự trù ngân sách kết hợp với lịch trình hiện tại vượt ngân sách chuyến đi.",
+                    code="BUDGET_EXCEEDED",
+                    budget_summary=b_check,
+                )
+
         trip.checklist_items = merge_checklist_items(trip.checklist_items, logistics=new_logistics)
-        meta_updates: dict[str, Any] = {
+        next_meta: dict[str, Any] = {
+            **cur_meta,
             LOGISTICS_META_KEY: new_logistics,
             "_revision": current_rev + 1,
         }
         if new_schedule.has_constraints or new_schedule.origin_city is not None:
-            meta_updates[SCHEDULE_META_KEY] = new_schedule.to_storage_meta()
-        _store_meta(trip, **meta_updates)
+            next_meta[SCHEDULE_META_KEY] = new_schedule.to_storage_meta()
+        if reserves_provided:
+            if next_reserves is None:
+                next_meta.pop(BUDGET_RESERVES_META_KEY, None)
+            else:
+                next_meta[BUDGET_RESERVES_META_KEY] = next_reserves
+        trip.budget_breakdown = next_meta
         _commit_or_rollback(db)
     except HTTPException:
         db.rollback()
@@ -2160,6 +2344,80 @@ def update_trip_logistics(
         **detail,
         "schedule_conflicts": schedule_conflicts,
     }
+
+
+@router.patch("/{trip_id}/budget-reserves")
+def update_trip_budget_reserves(
+    trip_id: str,
+    payload: BudgetReservesUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Owner-only atomic update/clear of budget reserves and/or total_budget with OCC and budget guard."""
+    try:
+        trip = _get_trip(db, trip_id, user, lock=True)
+        _owner(trip, user)
+        _editable(trip)
+        current_rev = _revision(trip)
+        if payload.expected_revision is not None and current_rev != payload.expected_revision:
+            _error(
+                409,
+                "Chuyến đi đã thay đổi từ thao tác khác. Vui lòng tải lại trước khi cập nhật dự trù ngân sách.",
+                code="CONCURRENT_MODIFICATION",
+            )
+        cur_meta = _meta(trip)
+        old_reserves = read_budget_reserves_meta(cur_meta)
+        reserves_provided = "budget_reserves" in payload.model_fields_set
+        if reserves_provided:
+            try:
+                next_reserves = normalize_budget_reserves(payload.budget_reserves) if payload.budget_reserves is not None else None
+            except ValueError as exc:
+                _error(422, str(exc))
+        else:
+            next_reserves = old_reserves
+
+        old_budget = Decimal(str(trip.total_budget or 0))
+        next_budget = payload.total_budget if payload.total_budget is not None else old_budget
+        rows = q.list_itinerary_rows(db, trip.id)
+        places_for_check = _all_places(db, {r.place_id for r in rows if r.place_id})
+        party = _party_size(db, trip)
+        b_check = compute_trip_budget_summary(
+            total_budget=next_budget,
+            party_size=party,
+            itinerary_rows=rows,
+            places_by_id=places_for_check,
+            logistics=read_logistics_meta(cur_meta),
+            budget_reserves=next_reserves,
+        )
+        if b_check["within_budget_certain"] is False:
+            _error(
+                409,
+                "Tổng chi phí và khoản dự trù ngân sách tối thiểu vượt ngân sách chuyến đi.",
+                code="BUDGET_EXCEEDED",
+                budget_summary=b_check,
+            )
+
+        changed = (
+            budget_reserves_fingerprint(old_reserves) != budget_reserves_fingerprint(next_reserves)
+            or next_budget != old_budget
+        )
+        if changed:
+            trip.total_budget = next_budget
+            next_meta = {
+                **cur_meta,
+                **{k: float(v) for k, v in allocate_budget(next_budget).items()},
+                "_revision": current_rev + 1,
+            }
+            if next_reserves is None:
+                next_meta.pop(BUDGET_RESERVES_META_KEY, None)
+            else:
+                next_meta[BUDGET_RESERVES_META_KEY] = next_reserves
+            trip.budget_breakdown = next_meta
+            _commit_or_rollback(db)
+    except HTTPException:
+        db.rollback()
+        raise
+    return _trip_detail(db, trip)
 
 
 @router.patch("/{trip_id}/bookings/{booking_id}")
@@ -2265,6 +2523,16 @@ async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Ses
     known_places = {} if (initial_schedule is not None and initial_schedule.is_all_transport_only) else _load_generation_candidates(db, destination_city)
 
     existing_logistics = read_logistics_meta(trip_meta) if LOGISTICS_META_KEY in trip_meta else None
+    existing_reserves = read_budget_reserves_meta(trip_meta)
+    expected_reserves_fp = budget_reserves_fingerprint(existing_reserves)
+    reserves_provided = "budget_reserves" in payload.model_fields_set
+    if reserves_provided:
+        try:
+            effective_reserves = normalize_budget_reserves(payload.budget_reserves) if payload.budget_reserves is not None else None
+        except ValueError as exc:
+            _error(422, str(exc))
+    else:
+        effective_reserves = existing_reserves
     prefs_dict = trip_meta.get(LOGISTICS_PREFS_META_KEY)
     stored_travel_styles = list(trip_meta.get("_travel_style") or ())
     stored_preferences = list(trip_meta.get("_preferences") or ())
@@ -2289,6 +2557,7 @@ async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Ses
             if (initial_schedule is not None and initial_schedule.client_activity_windows is not None)
             else None
         ),
+        budget_reserves=effective_reserves,
     )
     db.rollback()
 
@@ -2322,6 +2591,7 @@ async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Ses
         incident=True,
         schedule=schedule,
         logistics=resolved_logistics,
+        budget_reserves=effective_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -2345,11 +2615,13 @@ async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Ses
         current_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
         current_schedule = _trip_schedule(trip)
         current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        current_reserves_fp = budget_reserves_fingerprint(read_budget_reserves_meta(_meta(trip)))
         if (
             trip.status != expected_status
             or _revision(trip) != expected_revision
             or current_fp != expected_fp
             or current_schedule_fp != expected_schedule_fp
+            or current_reserves_fp != expected_reserves_fp
             or _effective_generate_party_size(db, trip, payload) != party
             or (current_start, current_end) != (start_d, end_d)
             or float(trip.total_budget or 0) != expected_budget
@@ -2359,16 +2631,22 @@ async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Ses
         if selected_ids - verified_places.keys():
             _error(422, "Địa điểm chưa được xác minh")
         _write_plan_sync(db, trip, plan, verified_places, party, legs=legs)
-        meta_updates: dict[str, Any] = {
+        next_meta: dict[str, Any] = {
+            **_meta(trip),
             "_party_size": party,
             "_warnings": _warnings(report),
             "_revision": expected_revision + 1,
         }
         if schedule.has_constraints or schedule.origin_city is not None:
-            meta_updates[SCHEDULE_META_KEY] = schedule.to_storage_meta()
+            next_meta[SCHEDULE_META_KEY] = schedule.to_storage_meta()
         if resolved_logistics is not None:
-            meta_updates[LOGISTICS_META_KEY] = resolved_logistics
-        _store_meta(trip, **meta_updates)
+            next_meta[LOGISTICS_META_KEY] = resolved_logistics
+        if reserves_provided:
+            if effective_reserves is None:
+                next_meta.pop(BUDGET_RESERVES_META_KEY, None)
+            else:
+                next_meta[BUDGET_RESERVES_META_KEY] = effective_reserves
+        trip.budget_breakdown = next_meta
         trip.checklist_items = merge_checklist_items(
             trip.checklist_items,
             generated_base_labels=checklist,
@@ -2401,7 +2679,10 @@ async def validate_manual_edit(trip_id: str, payload: ManualEdit | PlanSubmissio
     expected_budget = float(trip.total_budget or 0)
     destination_city = trip.destination_city or ""
     party = _party_size(db, trip, payload.party_size if isinstance(payload, PlanSubmission) else 1)
-    trip_logistics = read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None
+    trip_meta = _meta(trip)
+    trip_logistics = read_logistics_meta(trip_meta) if LOGISTICS_META_KEY in trip_meta else None
+    trip_reserves = read_budget_reserves_meta(trip_meta)
+    expected_reserves_fp = budget_reserves_fingerprint(trip_reserves)
     expected_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
     place_ids = {s.place_id for d in plan.days for s in d.stops}
     place_snaps = {pid: _PlaceSnapshot.from_orm(p) for pid, p in _get_verified_places(db, place_ids, destination_city).items()} if place_ids else {}
@@ -2419,6 +2700,7 @@ async def validate_manual_edit(trip_id: str, payload: ManualEdit | PlanSubmissio
         party_size=party,
         schedule=schedule,
         logistics=trip_logistics,
+        budget_reserves=trip_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -2436,13 +2718,16 @@ async def validate_manual_edit(trip_id: str, payload: ManualEdit | PlanSubmissio
         current_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
         current_schedule = _trip_schedule(trip)
         current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        current_reserves_fp = budget_reserves_fingerprint(read_budget_reserves_meta(_meta(trip)))
         if (
             trip.status != expected_status
             or _revision(trip) != expected_revision
             or current_fp != expected_fp
             or current_schedule_fp != expected_schedule_fp
+            or current_reserves_fp != expected_reserves_fp
             or _party_size(db, trip) != party
             or (current_start, current_end) != (start_d, end_d)
+            or float(trip.total_budget or 0) != expected_budget
         ):
             _error(409, "Lịch trình đã được cập nhật bởi thao tác khác. Vui lòng tải lại và thử lại.", code="CONCURRENT_MODIFICATION")
         verified_places = _get_verified_places(db, place_ids, destination_city) if place_ids else {}
@@ -2495,7 +2780,9 @@ async def replan_feedback(
                 ActivityCheckin.itinerary_id == row.id
             ).first() is not None:
                 _error(409, "Không thể đề xuất thay đổi điểm đã hoàn thành hoặc đã check-in.")
-        trip_logistics = read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None
+        trip_meta_preview = _meta(trip)
+        trip_logistics = read_logistics_meta(trip_meta_preview) if LOGISTICS_META_KEY in trip_meta_preview else None
+        trip_reserves = read_budget_reserves_meta(trip_meta_preview)
         affected_orm = db.get(Place, payload.rejected_place_id)
         if not affected_orm:
             _error(404, "Không tìm thấy địa điểm")
@@ -2527,12 +2814,20 @@ async def replan_feedback(
                 forecasts=forecasts,
                 schedule=schedule,
                 logistics=trip_logistics,
+                budget_reserves=trip_reserves,
                 forecast_cache=forecast_cache,
                 route_cache=route_cache,
             )
             return rep
 
         rain = any(x in payload.feedback_reason.casefold() for x in ("mưa", "rain", "ngoài trời", "outdoor"))
+        preview_styles = list(trip_meta_preview.get("_travel_style") or ())
+        preview_prefs = list(trip_meta_preview.get("_preferences") or ())
+        preview_profile = (
+            {"travel_styles": preview_styles, "food_preferences": preview_prefs}
+            if (preview_styles or preview_prefs)
+            else None
+        )
         result = await propose_replacement(
             plan,
             day_number=payload.day_number,
@@ -2542,6 +2837,7 @@ async def replan_feedback(
             check_feasible=check,
             trigger="rain" if rain else "feedback",
             visit_date=trip_day_date(start_d, payload.day_number),
+            profile=preview_profile,
         )
         if result.plan is None:
             return {"status": "no_replacement", "message": "Không có phương án thay thế khả thi"}
@@ -2578,16 +2874,19 @@ async def replan_feedback(
     expected_fp = _itinerary_fingerprint(rows)
     destination_city = trip.destination_city or ""
     existing_logistics = read_logistics_meta(trip_meta) if LOGISTICS_META_KEY in trip_meta else None
+    existing_reserves = read_budget_reserves_meta(trip_meta)
+    expected_reserves_fp = budget_reserves_fingerprint(existing_reserves)
     stored_travel_styles = list(trip_meta.get("_travel_style") or ())
     stored_preferences = list(trip_meta.get("_preferences") or ())
     activity_budget_ctx = compute_activity_budget_context(
         total_budget=expected_budget,
         party_size=party,
         logistics=existing_logistics,
+        budget_reserves=existing_reserves,
     )
     rem_budget = (
         float(activity_budget_ctx["remaining_max_vnd"])
-        if (activity_budget_ctx["logistics_cost_status"] != "NONE" or expected_budget == 0)
+        if (activity_budget_ctx["logistics_cost_status"] != "NONE" or existing_reserves is not None or expected_budget == 0)
         else (float(expected_budget) if expected_budget > 0 else None)
     )
     logi_summary = build_logistics_summary_for_ai(existing_logistics)
@@ -2624,6 +2923,7 @@ async def replan_feedback(
         incident=True,
         schedule=schedule,
         logistics=existing_logistics,
+        budget_reserves=existing_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -2644,12 +2944,15 @@ async def replan_feedback(
         current_fp = _itinerary_fingerprint(q.list_itinerary_rows(db, trip.id))
         current_schedule = _trip_schedule(trip)
         current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        current_reserves_fp = budget_reserves_fingerprint(read_budget_reserves_meta(_meta(trip)))
         if (
             trip.status != expected_status
             or _revision(trip) != expected_revision
             or current_fp != expected_fp
             or current_schedule_fp != expected_schedule_fp
+            or current_reserves_fp != expected_reserves_fp
             or _party_size(db, trip) != party
+            or float(trip.total_budget or 0) != expected_budget
         ):
             _error(409, "Lịch trình đã thay đổi trong lúc tạo phương án mới. Vui lòng tải lại và thử lại.", code="CONCURRENT_MODIFICATION")
         verified_places = _get_verified_places(db, selected_ids, destination_city) if selected_ids else {}
@@ -2695,7 +2998,10 @@ async def apply_trip_plan(
     days_count = _days_count_from_dates(start_d, end_d)
     schedule = _trip_schedule(trip)
     expected_schedule_fp = schedule.fingerprint() if schedule is not None else ""
-    trip_logistics = read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None
+    apply_meta = _meta(trip)
+    trip_logistics = read_logistics_meta(apply_meta) if LOGISTICS_META_KEY in apply_meta else None
+    trip_reserves = read_budget_reserves_meta(apply_meta)
+    expected_reserves_fp = budget_reserves_fingerprint(trip_reserves)
     rows = q.list_itinerary_rows(db, trip.id)
     if payload is not None:
         plan = _submission_to_plan(payload, schedule)
@@ -2730,10 +3036,35 @@ async def apply_trip_plan(
         party_size=party,
         schedule=schedule,
         logistics=trip_logistics,
+        budget_reserves=trip_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
     _require_feasible(report)
+    # R1.3 / R2: Reject activating a trip whose nightly accommodation coverage is definitively below party_size
+    # (never sum capacity across unrelated nights; preserve explicit UNKNOWN when capacity data is missing).
+    accom_cap = evaluate_accommodation_nightly_capacity(
+        trip_logistics,
+        party_size=party,
+        start_date=start_d,
+        days_count=days_count,
+    )
+    if accom_cap["has_insufficient_coverage"]:
+        night_parts = []
+        for entry in accom_cap["insufficient_nights"]:
+            if entry.get("night"):
+                night_parts.append(f"đêm {entry['night']}: {entry['known_capacity']}/{party} khách")
+            else:
+                night_parts.append(f"{entry['known_capacity']}/{party} khách")
+        detail_str = f" ({', '.join(night_parts)})" if night_parts else ""
+        _error(
+            409,
+            f"Sức chứa lưu trú theo đêm hiện tại không đủ cho {party} khách{detail_str}. "
+            "Vui lòng bổ sung phòng trước khi áp dụng lịch trình.",
+            code="INSUFFICIENT_ACCOMMODATION_CAPACITY",
+            accommodation_capacity_status=accom_cap["status"],
+            insufficient_nights=accom_cap["insufficient_nights"],
+        )
     legs = await _compute_plan_legs(plan, place_snaps, route_cache=route_cache) if (payload is not None and place_ids) else None
 
     # Phase 3: short locked write transaction with strict snapshot verification (R02 & R04).
@@ -2745,12 +3076,14 @@ async def apply_trip_plan(
         current_rows = q.list_itinerary_rows(db, trip.id)
         current_schedule = _trip_schedule(trip)
         current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
+        current_reserves_fp = budget_reserves_fingerprint(read_budget_reserves_meta(_meta(trip)))
         requested_party = payload.party_size if payload else 1
         if (
             trip.status != expected_status
             or _revision(trip) != expected_revision
             or _itinerary_fingerprint(current_rows) != expected_fp
             or current_schedule_fp != expected_schedule_fp
+            or current_reserves_fp != expected_reserves_fp
             or _party_size(db, trip, requested_party) != party
             or (current_start, current_end) != (start_d, end_d)
             or float(trip.total_budget or 0) != expected_budget
@@ -2876,6 +3209,7 @@ async def check_in(
     expected_fp = _itinerary_fingerprint(rows)
     trip_budget = float(trip.total_budget or 0)
     party = _party_size(db, trip)
+    trip_logistics = read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None
     places_snap: dict[str, _PlaceSnapshot] = {}
     stops_to_check: list[dict[str, Any]] = []
     item_day_number = item.day_number
@@ -2913,11 +3247,14 @@ async def check_in(
         forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
         route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
         forecasts = await _get_forecasts(day, day, list(places_snap.values()), forecast_cache=forecast_cache)
-        single_day_constraints = (
-            {"activity_windows": schedule.single_day_activity_windows(item_day_number)}
-            if (schedule is not None and schedule.has_constraints)
-            else None
-        )
+        single_day_constraints: dict[str, Any] | None = None
+        if (schedule is not None and schedule.has_constraints) or trip_logistics is not None:
+            single_day_constraints = {}
+            if schedule is not None and schedule.has_constraints:
+                single_day_constraints["activity_windows"] = schedule.single_day_activity_windows(item_day_number)
+                single_day_constraints["fixed_events"] = schedule.serialized_fixed_events()
+            if trip_logistics is not None:
+                single_day_constraints["logistics"] = trip_logistics
         report = await check_plan_feasibility(
             [stops_to_check],
             places_snap,
@@ -3091,6 +3428,8 @@ async def _suggest_incident_snapshot(
     route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]],
     schedule: ResolvedSchedule | None = None,
     logistics: dict[str, Any] | None = None,
+    budget_reserves: dict[str, Any] | None = None,
+    profile: dict[str, Any] | None = None,
 ):
     same_day = [r for r in row_snaps if r.day_number == item.day_number]
     index = next(i for i, r in enumerate(same_day) if r.id == item.id)
@@ -3109,6 +3448,7 @@ async def _suggest_incident_snapshot(
             incident=True,
             schedule=schedule,
             logistics=logistics,
+            budget_reserves=budget_reserves,
             forecast_cache=forecast_cache,
             route_cache=route_cache,
         )
@@ -3131,6 +3471,7 @@ async def _suggest_incident_snapshot(
         radius_km=5,
         max_attempts=5,
         visit_date=trip_day_date(start_date, item.day_number),
+        profile=profile,
     )
 
 
@@ -3162,7 +3503,17 @@ async def refresh_smart_notices(trip_id: str, db: Session = Depends(get_db), use
     members = _member_ids(db, trip)
     party = _party_size(db, trip)
     total_budget = float(trip.total_budget or 0)
-    trip_logistics = read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None
+    notice_meta = _meta(trip)
+    trip_logistics = read_logistics_meta(notice_meta) if LOGISTICS_META_KEY in notice_meta else None
+    trip_reserves = read_budget_reserves_meta(notice_meta)
+    expected_reserves_fp = budget_reserves_fingerprint(trip_reserves)
+    notice_styles = list(notice_meta.get("_travel_style") or ())
+    notice_prefs = list(notice_meta.get("_preferences") or ())
+    notice_profile = (
+        {"travel_styles": notice_styles, "food_preferences": notice_prefs}
+        if (notice_styles or notice_prefs)
+        else None
+    )
     protected = {r[0] for r in db.query(ActivityCheckin.itinerary_id).filter(ActivityCheckin.itinerary_id.in_([r.id for r in rows])).distinct().all()} if rows else set()
     existing = db.query(Notification).filter(Notification.trip_id == trip.id, Notification.type.in_(["WEATHER", "TRAFFIC", "CLOSED"])).all()
     existing_snaps = [_NoticeSnapshot.from_orm(n) for n in existing]
@@ -3290,6 +3641,8 @@ async def refresh_smart_notices(trip_id: str, db: Session = Depends(get_db), use
                 route_cache=route_cache,
                 schedule=schedule,
                 logistics=trip_logistics,
+                budget_reserves=trip_reserves,
+                profile=notice_profile,
             )
             candidate = suggestion.candidate if suggestion else None
             is_verified = bool(candidate is not None and suggestion and suggestion.report and suggestion.report.verified)
@@ -3341,8 +3694,14 @@ async def refresh_smart_notices(trip_id: str, db: Session = Depends(get_db), use
         current_revision = _revision(trip)
         current_schedule = _trip_schedule(trip)
         current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
-        # R01: never persist suggestions calculated against an outdated itinerary/revision/schedule.
-        if current_revision == expected_revision and current_fp == expected_fp and current_schedule_fp == expected_schedule_fp:
+        current_reserves_fp = budget_reserves_fingerprint(read_budget_reserves_meta(_meta(trip)))
+        # R01: never persist suggestions calculated against an outdated itinerary/revision/schedule/reserves.
+        if (
+            current_revision == expected_revision
+            and current_fp == expected_fp
+            and current_schedule_fp == expected_schedule_fp
+            and current_reserves_fp == expected_reserves_fp
+        ):
             current_rows = {r.id: r for r in current_rows_list}
             current_members = _member_ids(db, trip)
             current_protected = (
@@ -3546,7 +3905,10 @@ async def resolve_conflict(
     expected_revision = _revision(trip)
     expected_fp = _itinerary_fingerprint(rows)
     expected_budget = float(trip.total_budget or 0)
-    trip_logistics = read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None
+    resolve_meta = _meta(trip)
+    trip_logistics = read_logistics_meta(resolve_meta) if LOGISTICS_META_KEY in resolve_meta else None
+    trip_reserves = read_budget_reserves_meta(resolve_meta)
+    expected_reserves_fp = budget_reserves_fingerprint(trip_reserves)
     destination_city = trip.destination_city or ""
     ids_map = {(r.day_number, r.order_index): r.id for r in rows}
     prev_place_id = same_day[index - 1].place_id if index > 0 else None
@@ -3570,6 +3932,7 @@ async def resolve_conflict(
         incident=True,
         schedule=schedule,
         logistics=trip_logistics,
+        budget_reserves=trip_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -3599,7 +3962,14 @@ async def resolve_conflict(
         current_rows = q.list_itinerary_rows(db, trip.id)
         current_schedule = _trip_schedule(trip)
         current_schedule_fp = current_schedule.fingerprint() if current_schedule is not None else ""
-        if _revision(trip) != expected_revision or _itinerary_fingerprint(current_rows) != expected_fp or current_schedule_fp != expected_schedule_fp:
+        current_reserves_fp = budget_reserves_fingerprint(read_budget_reserves_meta(_meta(trip)))
+        if (
+            _revision(trip) != expected_revision
+            or _itinerary_fingerprint(current_rows) != expected_fp
+            or current_schedule_fp != expected_schedule_fp
+            or current_reserves_fp != expected_reserves_fp
+            or float(trip.total_budget or 0) != expected_budget
+        ):
             _error(409, "Lịch trình đã thay đổi trong lúc xử lý; vui lòng làm mới thông báo.", code="CONCURRENT_MODIFICATION")
         if db.query(ActivityCheckin.id).filter(ActivityCheckin.itinerary_id == item_id).first():
             _error(409, "Điểm đã check-in hoặc kết thúc")

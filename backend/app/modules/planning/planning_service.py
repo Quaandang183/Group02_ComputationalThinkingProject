@@ -13,11 +13,12 @@ from email.utils import parsedate_to_datetime
 import httpx
 from fastapi import HTTPException
 
-from app.core.config import settings
+from app.core.config import DEFAULT_GEMINI_MODEL, settings
 from app.modules.planning.feasibility_checker import (
     _minutes, activity_windows, opening_hours_fit, window_contains,
 )
 from app.modules.planning.json_schemas import MAX_TRIP_DAYS
+from app.modules.planning.logistics_service import is_food_place
 from app.modules.planning.opening_hours_service import coerce_visit_date, trip_day_date
 from app.modules.planning.place_cost_service import estimate_place_cost, to_decimal_money
 from app.modules.planning.prompts import (
@@ -28,14 +29,53 @@ from app.modules.planning.prompts import (
 )
 from app.modules.recommendation.reranker import shortlist_plan_places
 
-GEMINI_MODEL = "gemini-3.5-flash"
+GEMINI_MODEL = DEFAULT_GEMINI_MODEL
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-_ATTEMPT_SECONDS = 28
-_GEMINI_BUDGET_SECONDS = 30
-_MAX_RETRY_WAIT = 2
-_MIN_RETRY_SECONDS = 8
+_CONNECT_TIMEOUT_SECONDS = 8.0
+_READ_TIMEOUT_SECONDS = 28.0
+_WRITE_TIMEOUT_SECONDS = 10.0
+_POOL_TIMEOUT_SECONDS = 5.0
+_ATTEMPT_SECONDS = 30.0
+_GEMINI_BUDGET_SECONDS = 45.0
+_MAX_ATTEMPTS = 2
+_MAX_RETRY_WAIT = 3.0
+_MIN_RETRY_SECONDS = 10.0
 _RETRYABLE = {408, 429, 500, 502, 503, 504}
 _LOGGER = logging.getLogger(__name__)
+
+
+def _resolve_gemini_model() -> str:
+    """Resolve effective Gemini model from settings with a consistent fallback."""
+    configured = str(getattr(settings, "GEMINI_MODEL", "") or "").strip()
+    return configured or GEMINI_MODEL
+
+
+def _build_attempt_timeout(remaining_seconds: float) -> httpx.Timeout:
+    """Distinguish connection/write/pool timeouts from response generation read timeout."""
+    bounded = max(0.1, min(_ATTEMPT_SECONDS, remaining_seconds))
+    return httpx.Timeout(
+        connect=min(_CONNECT_TIMEOUT_SECONDS, bounded),
+        read=min(_READ_TIMEOUT_SECONDS, bounded),
+        write=min(_WRITE_TIMEOUT_SECONDS, bounded),
+        pool=min(_POOL_TIMEOUT_SECONDS, bounded),
+    )
+
+
+def _classify_transport_error(exc: BaseException) -> str:
+    """Return a sanitized transport/timeout category without leaking headers or URLs."""
+    if isinstance(exc, httpx.ConnectTimeout):
+        return "connect_timeout"
+    if isinstance(exc, httpx.ReadTimeout):
+        return "read_timeout"
+    if isinstance(exc, httpx.WriteTimeout):
+        return "write_timeout"
+    if isinstance(exc, httpx.PoolTimeout):
+        return "pool_timeout"
+    if isinstance(exc, httpx.ConnectError):
+        return "connect_error"
+    if isinstance(exc, TimeoutError):
+        return "attempt_deadline_timeout"
+    return type(exc).__name__
 
 
 def _sanitize_activity_budget(raw: object) -> dict | None:
@@ -60,6 +100,15 @@ def _sanitize_activity_budget(raw: object) -> dict | None:
         "logistics_exceeds_budget",
         "shortfall_min_vnd",
         "within_budget_certain",
+        "budget_reserves",
+        "meals_reserve_vnd",
+        "local_transport_reserve_vnd",
+        "contingency_reserve_vnd",
+        "total_reserves_vnd",
+        "meals_includes_itinerary_food",
+        "meal_accounting_mode",
+        "committed_min_vnd",
+        "committed_max_vnd",
         "scope_note",
     )
     sanitized = {k: raw[k] for k in allowed_keys if k in raw}
@@ -121,36 +170,53 @@ def _retry_delay(response: httpx.Response | None) -> float:
     """Honor a provider retry hint within the foreground request budget."""
     raw = response.headers.get("Retry-After") if response is not None else None
     if raw:
-        if raw.isascii() and raw.isdecimal():
-            return float(int(raw)) if len(raw) < 10 else float("inf")
+        trimmed = raw.strip()
+        if trimmed.isascii() and trimmed.isdecimal():
+            return float(int(trimmed)) if len(trimmed) < 10 else float("inf")
         try:
-            when = parsedate_to_datetime(raw)
-            return max(0, (when - datetime.now(timezone.utc)).total_seconds())
+            when = parsedate_to_datetime(trimmed)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
         except (TypeError, ValueError, OverflowError):
             pass
     return 0.5
 
 
-async def _request_draft(body: dict) -> str:
-    """Allow one transient retry within the Gemini portion of the frontend deadline."""
+async def _request_draft(body: dict, *, model: str | None = None) -> str:
+    """Allow one bounded transient retry within the Gemini portion of the request budget."""
+    resolved_model = (model or "").strip() or _resolve_gemini_model()
+    api_key = str(getattr(settings, "GEMINI_API_KEY", "") or "").strip()
     clock = asyncio.get_running_loop().time
     deadline = clock() + _GEMINI_BUDGET_SECONDS
-    async with httpx.AsyncClient(timeout=_ATTEMPT_SECONDS) as client:
-        for attempt in range(2):
+    client_timeout = _build_attempt_timeout(_ATTEMPT_SECONDS)
+    async with httpx.AsyncClient(timeout=client_timeout) as client:
+        for attempt in range(_MAX_ATTEMPTS):
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise HTTPException(503, "Kết nối Gemini lỗi hoặc quá thời gian chờ.") from None
+            attempt_cap = min(_ATTEMPT_SECONDS, remaining)
+            attempt_timeout = _build_attempt_timeout(attempt_cap)
             response = None
             started = clock()
             try:
-                async with asyncio.timeout(min(_ATTEMPT_SECONDS, deadline - clock())):
+                async with asyncio.timeout(attempt_cap):
                     response = await client.post(
-                        GEMINI_URL.format(model=getattr(settings, "GEMINI_MODEL", "") or GEMINI_MODEL),
-                        headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+                        GEMINI_URL.format(model=resolved_model),
+                        headers={"x-goog-api-key": api_key},
                         json=body,
+                        timeout=attempt_timeout,
                     )
                 response.raise_for_status()
             except httpx.HTTPStatusError:
                 code = response.status_code
+                elapsed = clock() - started
+                _LOGGER.warning(
+                    "Gemini HTTP error: model=%s attempt=%d/%d status=%d retryable=%s elapsed=%.2fs",
+                    resolved_model, attempt + 1, _MAX_ATTEMPTS, code, code in _RETRYABLE, elapsed,
+                )
                 delay = _retry_delay(response)
-                if (not attempt and code in _RETRYABLE and delay <= _MAX_RETRY_WAIT
+                if (attempt + 1 < _MAX_ATTEMPTS and code in _RETRYABLE and delay <= _MAX_RETRY_WAIT
                         and clock() + delay + _MIN_RETRY_SECONDS <= deadline):
                     await asyncio.sleep(delay)
                     continue
@@ -159,21 +225,45 @@ async def _request_draft(body: dict) -> str:
                 raise HTTPException(503 if code in _RETRYABLE else 502,
                                     "Gemini chưa thể tạo lịch trình lúc này.") from None
             except (httpx.TransportError, TimeoutError) as exc:
+                elapsed = clock() - started
+                kind = _classify_transport_error(exc)
                 _LOGGER.warning(
-                    "Gemini attempt %s ended after %.1f seconds (%s)",
-                    attempt + 1, clock() - started, type(exc).__name__,
+                    "Gemini attempt %d/%d ended after %.2fs (model=%s, kind=%s, exc=%s)",
+                    attempt + 1, _MAX_ATTEMPTS, elapsed, resolved_model, kind, type(exc).__name__,
                 )
                 delay = _retry_delay(None)
-                if not attempt and clock() + delay + _MIN_RETRY_SECONDS <= deadline:
+                if attempt + 1 < _MAX_ATTEMPTS and clock() + delay + _MIN_RETRY_SECONDS <= deadline:
                     await asyncio.sleep(delay)
                     continue
                 raise HTTPException(503, "Kết nối Gemini lỗi hoặc quá thời gian chờ.") from None
             break
 
-    result = response.json()["candidates"][0]
-    if result.get("finishReason") not in (None, "STOP"):
+    data = response.json()
+    if not isinstance(data, Mapping):
+        _LOGGER.warning("Gemini returned non-object payload (model=%s)", resolved_model)
+        raise ValueError("Gemini returned an unexpected payload")
+    candidates = data.get("candidates")
+    if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], Mapping):
+        _LOGGER.warning("Gemini returned no candidates (model=%s)", resolved_model)
+        raise ValueError("Gemini returned no candidates")
+    result = candidates[0]
+    finish_reason = result.get("finishReason")
+    if finish_reason not in (None, "STOP"):
+        _LOGGER.warning("Gemini unfinished draft (model=%s, finish_reason=%s)", resolved_model, finish_reason)
         raise ValueError("Gemini did not finish the draft")
-    return "".join(part.get("text", "") for part in result["content"]["parts"] if not part.get("thought"))
+    content = result.get("content")
+    parts = content.get("parts") if isinstance(content, Mapping) else None
+    if not isinstance(parts, list):
+        raise ValueError("Gemini response missing content parts")
+    text = "".join(
+        part.get("text", "")
+        for part in parts
+        if isinstance(part, Mapping) and not part.get("thought") and isinstance(part.get("text"), str)
+    )
+    if not text.strip():
+        _LOGGER.warning("Gemini returned empty text output (model=%s)", resolved_model)
+        raise ValueError("Gemini returned empty draft content")
+    return text
 
 
 async def generate_plan(
@@ -241,7 +331,7 @@ async def generate_plan(
             "status": "no_plan", "plan": None,
             "failure": {"reason": "Chưa đủ điểm phù hợp hoặc khung giờ rảnh để xếp lịch cho từng ngày."},
         })
-    if not settings.GEMINI_API_KEY:
+    if not str(getattr(settings, "GEMINI_API_KEY", "") or "").strip():
         raise HTTPException(503, "GEMINI_API_KEY is not configured")
 
     payload = {key: context[key] for key in (
@@ -270,17 +360,22 @@ async def generate_plan(
         },
     }
     # Use the provider defaults for 2.5 rather than sending a level meant for Gemini 3.
-    model = getattr(settings, "GEMINI_MODEL", "") or GEMINI_MODEL
+    model = _resolve_gemini_model()
     if model.startswith("gemini-3"):
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "LOW"}
     raw_party = context.get("party_size", 1)
     party_size = raw_party if (isinstance(raw_party, int) and not isinstance(raw_party, bool) and raw_party >= 1) else 1
     activity_budget_cap: Decimal | None = None
     managed_accom_ids: set[str] = set()
+    meals_reserve_cap = Decimal("0.00")
+    meals_inc_itinerary_food = False
     if isinstance(context.get("activity_budget_vnd"), Mapping):
         ab = context["activity_budget_vnd"]
         managed_accom_ids = {str(x) for x in (ab.get("managed_accommodation_place_ids") or ()) if x}
         activity_budget_cap = to_decimal_money(ab.get("remaining_max_vnd"))
+        if isinstance(ab.get("budget_reserves"), Mapping):
+            meals_reserve_cap = to_decimal_money(ab.get("meals_reserve_vnd")) or Decimal("0.00")
+            meals_inc_itinerary_food = bool(ab.get("meals_includes_itinerary_food", True))
     elif context.get("remaining_budget_for_activities_vnd") is not None:
         activity_budget_cap = to_decimal_money(context.get("remaining_budget_for_activities_vnd"))
     elif context.get("total_budget_vnd") is not None:
@@ -291,7 +386,7 @@ async def generate_plan(
                 managed_accom_ids.add(str(stay["place_id"]))
 
     try:
-        raw_json = await _request_draft(body)
+        raw_json = await _request_draft(body, model=model)
         result = validate_planning_response(
             raw_json,
             allowed_place_ids=catalog.keys(),
@@ -301,8 +396,10 @@ async def generate_plan(
             transport_only_days=transport_set if transport_set else None,
         )
         seen: set[str] = set()
-        activities_min_cost = Decimal("0.00")
-        has_strict_lb = False
+        non_food_min_cost = Decimal("0.00")
+        food_min_cost = Decimal("0.00")
+        non_food_strict_lb = False
+        food_strict_lb = False
         if result.plan:
             for day in result.plan.days:
                 if day.day_number in transport_set:
@@ -328,14 +425,30 @@ async def generate_plan(
                         raise ValueError("The stop is outside known opening hours")
                     if stop.place_id not in managed_accom_ids:
                         cost_est = estimate_place_cost(full_place, party_size=party_size)
+                        stop_food = is_food_place(full_place)
                         if cost_est.known_exact is not None:
-                            activities_min_cost += cost_est.known_exact
+                            if stop_food:
+                                food_min_cost += cost_est.known_exact
+                            else:
+                                non_food_min_cost += cost_est.known_exact
                         elif (cost_est.is_range or cost_est.is_lower_bound) and cost_est.min_total is not None:
-                            activities_min_cost += cost_est.min_total
-                            if cost_est.is_lower_bound and cost_est.operator == ">":
-                                has_strict_lb = True
+                            if stop_food:
+                                food_min_cost += cost_est.min_total
+                                if cost_est.is_lower_bound and cost_est.operator == ">":
+                                    food_strict_lb = True
+                            else:
+                                non_food_min_cost += cost_est.min_total
+                                if cost_est.is_lower_bound and cost_est.operator == ">":
+                                    non_food_strict_lb = True
                     used_today.add(stop.place_id)
                     seen.add(stop.place_id)
+            if meals_inc_itinerary_food:
+                food_overshoot = max(Decimal("0.00"), food_min_cost - meals_reserve_cap)
+                activities_min_cost = non_food_min_cost + food_overshoot
+                has_strict_lb = non_food_strict_lb or (food_strict_lb and food_min_cost >= meals_reserve_cap)
+            else:
+                activities_min_cost = non_food_min_cost + food_min_cost
+                has_strict_lb = non_food_strict_lb or food_strict_lb
             if activity_budget_cap is not None and (
                 activities_min_cost > activity_budget_cap
                 or (has_strict_lb and activities_min_cost >= activity_budget_cap)
@@ -343,4 +456,5 @@ async def generate_plan(
                 raise ValueError("Planned activity costs exceed remaining activity budget")
         return result
     except (KeyError, IndexError, AttributeError, TypeError, ValueError) as exc:
-        raise HTTPException(502, "Gemini trả về lịch trình không hợp lệ.") from exc
+        _LOGGER.warning("Gemini plan validation failed (%s)", type(exc).__name__)
+        raise HTTPException(502, "Gemini trả về lịch trình không hợp lệ.") from None

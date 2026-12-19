@@ -6,7 +6,8 @@ weather, travel time and budget feasibility remain service/route responsibilitie
 from collections.abc import Collection, Mapping
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+import math
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -259,6 +260,40 @@ class RequestModel(APIModel):
     """Common request configuration, compatible with the Week 3/4 API."""
 
 
+class BudgetReservesInput(RequestModel):
+    """Optional full-trip budget reserves for meals, local transport, and contingency (BE06.3 D-R3)."""
+
+    meals_vnd: Share = Decimal("0.00")
+    local_transport_vnd: Share = Decimal("0.00")
+    contingency_vnd: Share = Decimal("0.00")
+    meals_includes_itinerary_food: bool = Field(default=True, strict=True)
+
+    @field_validator("meals_vnd", "local_transport_vnd", "contingency_vnd", mode="before")
+    @classmethod
+    def validate_reserve_amount(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("Giá trị dự trù ngân sách không được là boolean")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("Giá trị dự trù ngân sách phải là số hữu hạn")
+        if isinstance(value, Decimal) and not value.is_finite():
+            raise ValueError("Giá trị dự trù ngân sách phải là số hữu hạn")
+        return value
+
+
+class BudgetReservesUpdateRequest(RequestModel):
+    """Owner-only update for trip budget reserves and/or total budget with OCC guard (BE06.3 D-R3)."""
+
+    budget_reserves: BudgetReservesInput | None = None
+    total_budget: Amount | None = None
+    expected_revision: int | None = Field(default=None, ge=1, strict=True)
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> "BudgetReservesUpdateRequest":
+        if "budget_reserves" not in self.model_fields_set and "total_budget" not in self.model_fields_set:
+            raise ValueError("Cần cung cấp budget_reserves hoặc total_budget để cập nhật")
+        return self
+
+
 class FixedEventInput(RequestModel):
     """Fixed trip milestone (transport, meeting, check-in/out, personal block)."""
 
@@ -379,6 +414,7 @@ class TripLogisticsUpdateRequest(RequestModel):
     transportation: list[TransportLegInput] = Field(default_factory=list, max_length=20)
     accommodations: list[AccommodationInput] = Field(default_factory=list, max_length=20)
     accommodation_required: bool | None = None
+    budget_reserves: BudgetReservesInput | None = None
     expected_revision: int | None = Field(default=None, ge=1, strict=True)
     allow_schedule_conflicts: bool = False
 
@@ -432,6 +468,7 @@ class CreateTripRequest(RequestModel):
     accommodations: list[AccommodationInput] = Field(default_factory=list, max_length=20)
     accommodation_required: bool | None = None
     logistics_preferences: LogisticsPreferencesInput | None = None
+    budget_reserves: BudgetReservesInput | None = None
 
     @model_validator(mode="after")
     def dates(self) -> "CreateTripRequest":
@@ -494,6 +531,16 @@ class _OptionalRevisionRequest(RequestModel):
 class GenerateTripRequest(_OptionalRevisionRequest):
     notes: Note = ""
     party_size: PartySize = 1
+    budget_reserves: BudgetReservesInput | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize_generate_request(self, handler):
+        data = handler(self)
+        if "expected_revision" not in self.model_fields_set:
+            data.pop("expected_revision", None)
+        if "budget_reserves" not in self.model_fields_set:
+            data.pop("budget_reserves", None)
+        return data
 
 
 class SubmissionDay(RequestModel):
