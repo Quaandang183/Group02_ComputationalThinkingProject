@@ -1185,7 +1185,12 @@ export function evaluateBudgetDisplayModel(trip) {
     expectedDisplay = `Hơn ${fmt(expectedMin)}`;
   } else if (isUncertainUnbounded || (isDefiniteOver && allocatedMax === null)) {
     allocatedDisplay = hasUnknown && unknownCount > 0 ? `Từ ${fmt(allocatedMin)} (+${unknownCount} mục chưa rõ giá)` : `Từ ${fmt(allocatedMin)}`;
-    expectedDisplay = `Từ ${fmt(expectedMin)}`;
+    expectedDisplay =
+      expectedMax !== null && expectedMax > expectedMin
+        ? `${fmt(expectedMin)} – ${fmt(expectedMax)}`
+        : expectedMax === null
+          ? `Từ ${fmt(expectedMin)}`
+          : fmt(expectedMin);
   } else if (allocatedMax !== null && allocatedMax > allocatedMin) {
     allocatedDisplay = `${fmt(allocatedMin)} – ${fmt(allocatedMax)}`;
     expectedDisplay = expectedMax !== null && expectedMax > expectedMin ? `${fmt(expectedMin)} – ${fmt(expectedMax)}` : fmt(expectedMin);
@@ -1235,23 +1240,21 @@ export function evaluateBudgetDisplayModel(trip) {
   const expectedPerPersonMin = Math.round(expectedMin / numPeople);
   const expectedPerPersonMax = expectedMax !== null ? Math.round(expectedMax / numPeople) : null;
 
-  const perPersonAllocatedDisplay =
-    allocatedPerPersonMax !== null && allocatedPerPersonMax > allocatedPerPersonMin
+  const perPersonAllocatedDisplay = isStrictLowerBoundOver
+    ? `Hơn ${fmt(allocatedPerPersonMin)}/người`
+    : allocatedPerPersonMax !== null && allocatedPerPersonMax > allocatedPerPersonMin
       ? `${fmt(allocatedPerPersonMin)} – ${fmt(allocatedPerPersonMax)}/người`
-      : isUncertainUnbounded
+      : isUncertainUnbounded || (isDefiniteOver && allocatedPerPersonMax === null)
         ? `Từ ${fmt(allocatedPerPersonMin)}/người`
-        : isStrictLowerBoundOver
-          ? `Hơn ${fmt(allocatedPerPersonMin)}/người`
-          : `${fmt(allocatedPerPersonMin)}/người`;
+        : `${fmt(allocatedPerPersonMin)}/người`;
 
-  const perPersonExpectedDisplay =
-    expectedPerPersonMax !== null && expectedPerPersonMax > expectedPerPersonMin
+  const perPersonExpectedDisplay = isStrictLowerBoundOver
+    ? `Hơn ${fmt(expectedPerPersonMin)}/người`
+    : expectedPerPersonMax !== null && expectedPerPersonMax > expectedPerPersonMin
       ? `${fmt(expectedPerPersonMin)} – ${fmt(expectedPerPersonMax)}/người`
-      : isUncertainUnbounded
+      : isUncertainUnbounded || (isDefiniteOver && expectedPerPersonMax === null)
         ? `Từ ${fmt(expectedPerPersonMin)}/người`
-        : isStrictLowerBoundOver
-          ? `Hơn ${fmt(expectedPerPersonMin)}/người`
-          : `${fmt(expectedPerPersonMin)}/người`;
+        : `${fmt(expectedPerPersonMin)}/người`;
 
   let perPersonRemainingLabel = '';
   if (isDefiniteOver) {
