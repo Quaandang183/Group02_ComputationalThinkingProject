@@ -4,7 +4,9 @@
  * Render động toàn bộ dữ liệu DRAFT và kết nối POST /api/v1/trips/{trip_id}/replan-feedback & /apply.
  */
 
-import { tripsService } from '../../services/trips.service.js';
+import { requireAuth, escapeHtml, sanitizeImageUrl } from '../../core/auth-storage.js';
+import { tripsService, formatTripCost, renderTrustBadgeHtml } from '../../services/trips.service.js';
+import { renderTripLogisticsCard, buildDayLogisticsMilestones } from './logistics-renderer.js';
 import '../../core/config.js';
 import {
   renderLoadingState,
@@ -37,17 +39,8 @@ const ITEM_CATEGORY_LABELS = {
 
 const FALLBACK_IMAGE = '../../images/destinations/dest_dalat.png';
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function formatVnd(amount) {
-  const num = Math.round(Number(amount) || 0);
-  return `${num.toLocaleString('vi-VN')} đ`;
+  return formatTripCost(amount);
 }
 
 function formatShortDate(isoStr) {
@@ -70,6 +63,7 @@ function getShortDestination(dest) {
 
 function initProposalPage() {
   initGlobalNetworkAndKeyboardGuard();
+  if (!requireAuth()) return;
   const matchBadgeText = document.getElementById('proposalMatchText');
   const statusPillEl = document.getElementById('proposalStatusPill');
   const pageTitleEl = document.getElementById('proposalPageTitle');
@@ -79,8 +73,10 @@ function initProposalPage() {
   // Ticket summary card
   const summaryDestEl = document.getElementById('propSummaryDest');
   const summaryDurationEl = document.getElementById('propSummaryDuration');
+  const summaryStayEl = document.getElementById('propSummaryStay');
   const summaryPlacesEl = document.getElementById('propSummaryPlaces');
   const summaryPerPersonEl = document.getElementById('propSummaryPerPerson');
+  const logisticsSection = document.getElementById('proposalLogisticsSection');
 
   // Warnings, Day Tabs, Timeline, Budget, Checklist
   const warningsSection = document.getElementById('proposalWarningsSection');
@@ -160,7 +156,8 @@ function initProposalPage() {
       Math.round((trip.budget_summary?.total_estimated || 0) / Math.max(1, trip.num_people || 1));
 
     if (matchBadgeText) {
-      matchBadgeText.textContent = `${trip.match_score ?? 92}% Hợp gu bạn`;
+      const hasScore = trip.match_score !== null && trip.match_score !== undefined && Number.isFinite(Number(trip.match_score));
+      matchBadgeText.textContent = hasScore ? `${Number(trip.match_score)}% Hợp gu bạn` : 'Chưa có điểm khớp';
     }
 
     if (statusPillEl) {
@@ -176,7 +173,8 @@ function initProposalPage() {
       const dateStr = trip.start_date && trip.end_date
         ? `${formatFullDateVN(trip.start_date)} – ${formatFullDateVN(trip.end_date)}`
         : `${daysCount} ngày`;
-      metaSubtitleEl.textContent = `${trip.destination} • ${dateStr} • ${trip.num_people || 2} người`;
+      const routePrefix = trip.origin_city ? `${trip.origin_city} → ${trip.destination}` : trip.destination;
+      metaSubtitleEl.textContent = `${routePrefix} • ${dateStr} • ${trip.num_people || 1} người`;
     }
 
     if (summaryDestEl) {
@@ -185,11 +183,14 @@ function initProposalPage() {
     if (summaryDurationEl) {
       summaryDurationEl.textContent = `${daysCount}N${nights}Đ`;
     }
+    if (summaryStayEl) {
+      summaryStayEl.textContent = trip.stay ? `${trip.stay.rooms || 1} Phòng` : 'Tự túc lưu trú';
+    }
     if (summaryPlacesEl) {
       summaryPlacesEl.textContent = `${totalStops} Điểm đến`;
     }
     if (summaryPerPersonEl) {
-      summaryPerPersonEl.textContent = `~${Math.round(perPerson).toLocaleString('vi-VN')}đ`;
+      summaryPerPersonEl.textContent = perPerson > 0 ? `~${Math.round(perPerson).toLocaleString('vi-VN')}đ` : 'Chưa rõ giá';
     }
   }
 
@@ -255,7 +256,30 @@ function initProposalPage() {
   function renderDayTimeline(trip, dayNumber) {
     if (!timelineWrap) return;
     const dayObj = (trip.days || []).find((d) => d.day_number === dayNumber) || trip.days?.[0];
-    if (!dayObj || !Array.isArray(dayObj.items) || dayObj.items.length === 0) {
+    const items = Array.isArray(dayObj?.items) ? dayObj.items : [];
+    const milestones = buildDayLogisticsMilestones(trip, dayObj?.day_number || dayNumber);
+
+    if (weatherTextEl) {
+      const wf = dayObj?.weather_forecast;
+      if (wf && typeof wf === 'object' && wf.temp_max_c !== null && wf.temp_max_c !== undefined) {
+        weatherTextEl.textContent = `${wf.temp_max_c}°C`;
+        weatherTextEl.parentElement?.setAttribute(
+          'title',
+          `${wf.condition || 'Dự báo thời tiết'} (${wf.temp_min_c ?? '—'}°C – ${wf.temp_max_c}°C)`
+        );
+      } else if (typeof wf === 'string' && wf.trim()) {
+        weatherTextEl.textContent = wf.trim();
+      } else {
+        weatherTextEl.textContent = 'Chưa có dự báo';
+        weatherTextEl.parentElement?.setAttribute('title', 'Chưa có dữ liệu thời tiết cho ngày này');
+      }
+    }
+
+    if (dayThemeEl) {
+      dayThemeEl.textContent = dayObj?.theme || 'Lịch trình trong ngày';
+    }
+
+    if (!dayObj || (items.length === 0 && !milestones.hasAny)) {
       renderEmptyState(timelineWrap, {
         title: 'Chưa có hoạt động cho ngày này',
         description: 'Bạn có thể tạo lại phương án với AI hoặc quay lại điều chỉnh thông tin chuyến đi.',
@@ -267,33 +291,20 @@ function initProposalPage() {
       return;
     }
 
-    if (weatherTextEl) {
-      const wf = dayObj.weather_forecast;
-      if (wf && typeof wf === 'object') {
-        weatherTextEl.textContent = `${wf.temp_max_c ?? 24}°C`;
-        weatherTextEl.parentElement?.setAttribute('title', `${wf.condition || ''} (${wf.temp_min_c ?? 15}°C – ${wf.temp_max_c ?? 24}°C)`);
-      } else {
-        weatherTextEl.textContent = String(wf || '24°C');
-      }
-    }
-
-    if (dayThemeEl) {
-      dayThemeEl.textContent = dayObj.theme || 'Lịch trình trong ngày';
-    }
-
     const warningsByItem = new Map();
     (trip.feasibility_warnings || []).forEach((w) => {
       if (w.item_id) warningsByItem.set(w.item_id, w);
     });
 
-    const items = Array.isArray(dayObj.items) ? dayObj.items : [];
-    let html = '';
+    let html = milestones.beforeHtml;
 
     items.forEach((item, index) => {
-      const costText = item.estimated_cost > 0 ? `~${formatVnd(item.estimated_cost)}` : 'Miễn phí';
+      const costText = formatTripCost(item.estimated_cost);
+      const trustBadge = renderTrustBadgeHtml(item.data_status || (item.estimated_cost !== null && item.estimated_cost !== undefined ? 'verified' : 'unknown'));
       const catLabel = ITEM_CATEGORY_LABELS[item.category] || item.category || 'Tham quan';
       const itemWarning = warningsByItem.get(item.item_id);
-      const imgSrc = item.image_url || FALLBACK_IMAGE;
+      const imgSrc = sanitizeImageUrl(item.image_url, FALLBACK_IMAGE);
+      const durationStr = Number(item.duration_minutes) > 0 ? ` • ${item.duration_minutes} phút` : '';
 
       html += `
         <article class="prop-timeline-item" data-item-id="${escapeHtml(item.item_id)}">
@@ -301,12 +312,13 @@ function initProposalPage() {
           <div class="prop-timeline-card">
             <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.place_name)}" class="prop-card-thumb" onerror="this.src='${FALLBACK_IMAGE}'">
             <div class="prop-card-info">
-              <span class="prop-card-time">${escapeHtml(item.start_time)} - ${escapeHtml(item.end_time)} • ${item.duration_minutes || 90} phút</span>
+              <span class="prop-card-time">${escapeHtml(item.start_time)} - ${escapeHtml(item.end_time)}${escapeHtml(durationStr)}</span>
               <h3 class="prop-card-name">${escapeHtml(item.place_name)}</h3>
               ${item.address ? `<div class="prop-card-address">${escapeHtml(item.address)}</div>` : ''}
               <div class="prop-card-tags-row">
                 <span class="prop-card-tag">${escapeHtml(costText)}</span>
                 <span class="prop-card-tag">${escapeHtml(catLabel)}</span>
+                ${trustBadge}
                 ${itemWarning ? `
                   <span class="prop-card-tag warning" title="${escapeHtml(itemWarning.message)}">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -324,21 +336,25 @@ function initProposalPage() {
       `;
 
       if (index < items.length - 1) {
-        const nextTravel = items[index + 1]?.travel_time_minutes || item.travel_time_minutes || 15;
-        html += `
-          <div class="prop-transit-step">
-            <span class="prop-transit-pill">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polyline points="12 6 12 12 16 14"></polyline>
-              </svg>
-              <span>${nextTravel} phút di chuyển</span>
-            </span>
-          </div>
-        `;
+        const rawNextTravel = items[index + 1]?.travel_time_minutes ?? item.travel_time_minutes;
+        const hasTravelMins = rawNextTravel !== null && rawNextTravel !== undefined && Number(rawNextTravel) > 0;
+        if (hasTravelMins) {
+          html += `
+            <div class="prop-transit-step">
+              <span class="prop-transit-pill">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+                <span>${Number(rawNextTravel)} phút di chuyển</span>
+              </span>
+            </div>
+          `;
+        }
       }
     });
 
+    html += milestones.afterHtml;
     timelineWrap.innerHTML = html;
     clearLoadingState(timelineWrap);
   }
@@ -494,6 +510,7 @@ function initProposalPage() {
   function renderFullProposal(trip) {
     currentTrip = trip;
     renderOverview(trip);
+    renderTripLogisticsCard(logisticsSection, trip);
     renderWarnings(trip);
     renderDayTabs(trip);
     renderDayTimeline(trip, activeDayNumber);

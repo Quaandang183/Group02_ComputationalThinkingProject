@@ -56,10 +56,12 @@ module.exports = defineConfig({
       input: {
         root: resolve(__dirname, 'index.html'),
 
-        // Auth screens (5: intro, login, register, terms, privacy)
+        // Auth screens (7: intro, login, register, my_style, reset_password, terms, privacy)
         authIntro: resolve(__dirname, 'src/screens/auth/intro.html'),
         authLogin: resolve(__dirname, 'src/screens/auth/login.html'),
         authRegister: resolve(__dirname, 'src/screens/auth/register.html'),
+        authMyStyle: resolve(__dirname, 'src/screens/auth/my_style.html'),
+        authResetPassword: resolve(__dirname, 'src/screens/auth/reset_password.html'),
         terms: resolve(__dirname, 'src/screens/auth/terms.html'),
         privacy: resolve(__dirname, 'src/screens/auth/privacy.html'),
 
@@ -72,9 +74,8 @@ module.exports = defineConfig({
         tripSuggestion: resolve(__dirname, 'src/screens/trip/suggestion.html'),
         tripMap: resolve(__dirname, 'src/screens/trip/map.html'),
 
-        // Finance screens (2)
+        // Finance screens (1)
         financeBudget: resolve(__dirname, 'src/screens/finance/budget.html'),
-        financeSpending: resolve(__dirname, 'src/screens/finance/spending.html'),
 
         // Account screens (2)
         accountProfile: resolve(__dirname, 'src/screens/account/profile.html'),

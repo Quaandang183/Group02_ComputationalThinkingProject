@@ -2,7 +2,7 @@
 
 Giao diện di động (Mobile-first `393px`, tương thích `360px`–`430px`) cho ứng dụng lập kế hoạch du lịch thông minh **TripWise**, xây dựng bằng **HTML5 / CSS3 (kiến trúc 3 tầng) / JavaScript ES Modules**, đóng gói bằng **Vite Multi-Page App (MPA)** và **Capacitor Android**.
 
-> **Trạng thái hiện tại:** **Hoàn thiện 100% dự án (Tuần 1 → Tuần 4)** — đủ **16/16 màn hình** Responsive Mobile (`48/48` viewport checks PASS ở `360×800`, `393×852`, `412×915`), bao gồm 2 trang pháp lý `terms.html` & `privacy.html`, hệ thống trạng thái `Loading/Error/Empty/Retry/Offline/Keyboard Guard`, **Ngân sách 6 nhóm chi & biểu đồ Donut động**, **Chia tiền nhóm & Tối giản công nợ (xử lý chia tiền lẻ chuẩn VNĐ)**, **Hồ sơ/Lịch sử chuyến đi/Xóa tài khoản**, **Xuất PDF tiếng Việt (Dual-Mode Backend API + Client `pdfmake` A4)**, tương thích song song FastAPI `/api/v1` lẫn Mock Mode độc lập trên Web & Capacitor Android APK.
+> **Trạng thái hiện tại:** **Hoàn thiện & Nghiệm thu toàn hệ thống (`FE-01` → `FE-04`, Real API Mode & Mobile Optimization)** — đủ **16/16 màn hình** Responsive Mobile (`360×800`, `393×852`, `412×915`), bao gồm 2 trang pháp lý `terms.html` & `privacy.html`, cô lập cache theo từng tài khoản, hành trình toàn chuyến đi (`meeting_point`, chặng đi/về qua đêm, lưu trú, trạng thái đặt chỗ), **TripWise AI Assistant ngay trong Lịch trình**, đồng bộ Check-in / Checklist / Booking, phân quyền RBAC Smart Notice (`OWNER`/`MEMBER`), **Khám phá độc lập + phân trang (`limit`/`offset`/`has_more`) + debounce `380ms`**, **Ngân sách 6 nhóm chi & biểu đồ Donut động**, **Chia tiền nhóm & Tối giản công nợ + Quyết toán thật**, **Xuất PDF A4 tiếng Việt**, cùng tối ưu dung lượng ảnh (`26,43 MB → 3,53 MB`) cho Capacitor Android.
 
 ---
 
@@ -40,7 +40,7 @@ frontend/
 │   │   │   ├── finance/                 # budget.js (6 nhóm chi + SVG Donut động), expenses.js (chi tiêu nhóm + tối giản công nợ)
 │   │   │   ├── map/                     # map.js (Leaflet + OpenStreetMap + Marker đánh số + Polyline + Định vị GPS)
 │   │   │   ├── notifications/           # notice.js (Smart Notice badge, Đã đọc/Chưa đọc, Resolve Conflict)
-│   │   │   └── trips/                   # plan.js, proposal.js, itinerary.js, home.js, group-invite.js, checkin.js, edit-plan.js, suggestion.js, export.js (Dual-Mode PDF)
+│   │   │   └── trips/                   # plan.js, proposal.js, itinerary.js, home.js, group-invite.js, checkin.js, edit-plan.js, suggestion.js, assistant.js (AI chat panel), logistics-renderer.js, export.js (Dual-Mode PDF)
 │   │   ├── components/                  # Logic dùng lại: Header.js, BottomBar.js, LovedModal.js, ui-state.js (Loading/Empty/Error/Offline/Keyboard)
 │   │   └── native/                      # Tích hợp Capacitor & thiết bị: platform.js, geolocation.js, share.js (shareOrDownloadPdf), capacitor-bridge.js, safe-area.js
 │   ├── screens/                         # 16 màn hình HTML chia theo 4 cụm nghiệp vụ
@@ -209,7 +209,7 @@ node tests/week3/test_e2e_week3_full.mjs
 node tests/week4/test_e2e_week4_full.mjs
 ```
 
-Xem hướng dẫn chi tiết tại `tests/README.md`, báo cáo Smoke Test tại `tests/reports/smoke-test-week1..4.md` và báo cáo tổng duyệt 5 vòng Tuần 1–4 tại `tests/reports/full-system-audit-w1-w4.md`.
+Xem hướng dẫn chi tiết tại `tests/README.md`, báo cáo Smoke Test tại `tests/reports/smoke-test-week1..4.md`, tổng duyệt 5 vòng tại `tests/reports/full-system-audit-w1-w4.md` và báo cáo nghiệm thu bàn giao `FE-01` → `FE-04` tại `tests/reports/frontend-handover-report.md`.
 
 ---
 

@@ -13,31 +13,31 @@
 <body class="phone-screen-body">
   <div class="app-container auth-form-container legal-auth-container">
 
-    <!-- Background văn hóa làm mờ đồng bộ 100% với register.html -->
-    <div class="auth-bg-layer">
-      <img src="../../images/backgrounds/cultural_pattern.png" alt="Cultural Background" class="auth-bg-img">
-      <div class="auth-cream-overlay"></div>
-      <div class="auth-gradient-overlay"></div>
-    </div>
-
     <div class="legal-scroll-body" id="legalScrollBody">
 
-      <!-- Nút Quay lại (←) đồng bộ register.html -->
-      <div class="legal-topbar">
-        <a href="./register.html" class="btn-auth-back" id="btnLegalBack" title="Quay lại Đăng ký" aria-label="Quay lại trang Đăng ký">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1e3f20" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M19 12H5"></path>
-            <path d="M12 19l-7-7 7-7"></path>
-          </svg>
-        </a>
+      <!-- Midnight Navy Curved Header -->
+      <div class="legal-hero-header">
+        <div class="legal-topbar">
+          <a href="./register.html" class="btn-auth-back" id="btnLegalBack" title="Quay lại Đăng ký" aria-label="Quay lại trang Đăng ký">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5"></path>
+              <path d="M12 19l-7-7 7-7"></path>
+            </svg>
+          </a>
+          <div class="tripwise-white-pill" aria-label="TripWise">
+            <img src="../../images/avatars/render_1376_4347.png" alt="TripWise" onerror="this.src='../../images/avatars/logo-circle.png'">
+          </div>
+        </div>
+
+        <!-- Phần đầu trang -->
+        <header class="legal-page-header">
+          <h1 class="legal-page-title">Điều khoản sử dụng</h1>
+          <p class="legal-page-subtitle">TripWise – Trợ lý Du lịch Cá nhân hóa &amp; Khám phá Văn hóa</p>
+          <p class="legal-page-date">Ngày cập nhật hiệu lực: <strong>04/12/2026</strong> · Áp dụng cho Web &amp; Android</p>
+        </header>
       </div>
 
-      <!-- Phần đầu trang -->
-      <header class="legal-page-header">
-        <h1 class="legal-page-title">Điều khoản sử dụng</h1>
-        <p class="legal-page-subtitle">TripWise – Trợ lý Du lịch Cá nhân hóa &amp; Khám phá Văn hóa</p>
-        <p class="legal-page-date">Ngày cập nhật hiệu lực: <strong>04/12/2026</strong> · Áp dụng cho Web &amp; Android</p>
-      </header>
+      <div class="legal-content-pad">
 
       <!-- Card Mục lục ("Trong trang này") -->
       <nav class="legal-toc-card" aria-label="Trong trang này">
@@ -183,6 +183,8 @@
         <a href="./privacy.html" class="legal-footer-btn is-secondary">Xem Chính sách bảo mật →</a>
         <a href="./register.html" class="legal-footer-btn" id="btnLegalAcceptBack">Đã hiểu &amp; Quay lại Đăng ký</a>
       </footer>
+
+      </div><!-- /.legal-content-pad -->
 
     </div>
   </div>

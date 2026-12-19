@@ -20,22 +20,23 @@
 
       <div class="suggestion-content-wrap">
 
-        <!-- Destination Header (Figma Node 1376:2872) -->
+        <!-- Destination Header -->
         <header class="suggestion-header">
           <div class="suggestion-nav-row">
             <a href="itinerary.html" class="suggestion-btn-back" id="btnSuggestionBack" title="Quay lại" aria-label="Quay lại">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2.2"
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="15 18 9 12 15 6"></polyline>
               </svg>
             </a>
+            <span class="suggestion-eyebrow">TRIPWISE / KHÁM PHÁ</span>
           </div>
 
-          <h1 class="suggestion-main-title" id="suggestionPageTitle">Khám phá văn hóa</h1>
+          <h1 class="suggestion-main-title" id="suggestionPageTitle">Đề xuất</h1>
 
           <!-- Search Box & Category Filter Pills -->
           <div class="explore-search-box">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5b6f5c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64707D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
@@ -65,8 +66,20 @@
 
           <div class="explore-feedback-banner" id="exploreFeedbackBanner" role="alert" style="display: none;"></div>
 
+          <!-- Results Summary Bar (total / showing) -->
+          <div class="explore-results-meta" id="exploreResultsMeta" style="display: none;">
+            <span id="exploreResultsCount">0 địa điểm</span>
+          </div>
+
           <!-- Dynamic Places List -->
           <div class="explore-places-list" id="explorePlacesList" role="radiogroup" aria-label="Danh sách địa điểm"></div>
+
+          <!-- Pagination: Tải thêm (ẩn tự động khi has_more === false) -->
+          <div class="explore-load-more-wrap" id="exploreLoadMoreWrap" style="display: none;">
+            <button type="button" class="btn-explore-load-more" id="btnExploreLoadMore">
+              <span>Tải thêm địa điểm</span>
+            </button>
+          </div>
 
         </main>
 
@@ -88,30 +101,14 @@
 
       </div>
 
-      <!-- Floating Bottom Navigation Bar -->
-      <nav class="bottom-nav-static-container" aria-label="Điều hướng chính">
-        <a href="home.html" class="dock-btn-row">
-          <img src="../../images/icons/icon-home.svg" alt="Home">
-          <span>Trang chủ</span>
-        </a>
-        <a href="itinerary.html" class="dock-btn-row active" id="suggestionNavItineraryLink">
-          <img src="../../images/icons/icon-calendar.svg" alt="Itinerary">
-          <span>Lịch trình</span>
-        </a>
-        <a href="map.html" class="dock-btn-row">
-          <img src="../../images/icons/icon-map.svg" alt="Map">
-          <span>Bản đồ</span>
-        </a>
-        <a href="../account/profile.html" class="dock-btn-row">
-          <img src="../../images/icons/icon-user.svg" alt="Profile">
-          <span>Cá nhân</span>
-        </a>
-      </nav>
+      <!-- Shared TDTT Bottom Navigation Bar -->
+      <app-bottom-bar active="itinerary"></app-bottom-bar>
 
     </div>
 
   </div>
 
+  <script type="module" src="../../js/components/BottomBar.js"></script>
   <script type="module" src="../../js/features/trips/suggestion.js"></script>
 </body>
 
