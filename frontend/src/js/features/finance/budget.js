@@ -8,7 +8,11 @@
 
 import { isMockApiEnabled } from '../../core/config.js';
 import { requireAuth } from '../../core/auth-storage.js';
-import { tripsService } from '../../services/trips.service.js';
+import {
+  tripsService,
+  buildAuthoritativeBudgetCategories,
+  evaluateBudgetDisplayModel
+} from '../../services/trips.service.js';
 import { expensesService } from '../../services/expenses.service.js';
 import { createExpensesController } from './expenses.js';
 import {
@@ -191,35 +195,6 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
     0
   );
 
-  // Hỗ trợ cả dạng mảng categories[] (mock/contract) lẫn dạng dict map (FastAPI allocate_budget)
-  const rawCategoryMap = new Map();
-  if (Array.isArray(summary.categories)) {
-    summary.categories.forEach((cat) => {
-      if (!cat || typeof cat !== 'object') return;
-      const normKey = normalizeText(cat.key || cat.category || '');
-      const matchedMeta = BUDGET_CATEGORIES_META.find((m) => m.aliases.includes(normKey));
-      if (matchedMeta) {
-        const prev = rawCategoryMap.get(matchedMeta.key) || { allocated: 0, estimated: 0 };
-        rawCategoryMap.set(matchedMeta.key, {
-          allocated: prev.allocated + safeNonNegativeNumber(cat.allocated, 0),
-          estimated: prev.estimated + safeNonNegativeNumber(cat.estimated ?? cat.amount, 0)
-        });
-      }
-    });
-  } else {
-    const dictSource = summary.allocation || safeTrip.budget_allocation || safeTrip.budget_breakdown || null;
-    if (dictSource && typeof dictSource === 'object') {
-      Object.entries(dictSource).forEach(([k, val]) => {
-        const normKey = normalizeText(k);
-        const matchedMeta = BUDGET_CATEGORIES_META.find((m) => m.aliases.includes(normKey));
-        if (matchedMeta) {
-          const amount = safeNonNegativeNumber(val, 0);
-          rawCategoryMap.set(matchedMeta.key, { allocated: amount, estimated: amount });
-        }
-      });
-    }
-  }
-
   // Cộng dồn chi tiêu thực tế thành 1 Tổng chi thực tế chung (không phân chia theo 6 nhóm chi)
   let actualSpentTotal = 0;
   (Array.isArray(actualExpenses) ? actualExpenses : []).forEach((exp) => {
@@ -229,94 +204,132 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
     }
   });
 
-  // Luôn tạo đủ 6 nhóm chi, fallback an toàn về 0đ nếu thiếu
-  const rawCategories = BUDGET_CATEGORIES_META.map((meta) => {
-    const found = rawCategoryMap.get(meta.key);
-    const allocated = found ? found.allocated : 0;
-    const estimated = found ? found.estimated : 0;
-    return {
-      key: meta.key,
-      label: meta.label,
-      color: meta.color,
-      defaultRatio: meta.defaultRatio,
-      allocated,
-      estimated,
-      actual: 0,
-      percentage: 0,
-      usagePct: 0,
-      isOverAllocated: false
-    };
-  });
+  const display = evaluateBudgetDisplayModel(safeTrip);
+  const hasBackendAuthoritative = display.isAuthoritative;
 
-  const hasBackendAuthoritative =
-    'known_estimated_total' in summary ||
-    'allocated_budget_total' in summary ||
-    'within_budget_certain' in summary;
+  const metaByKey = new Map(BUDGET_CATEGORIES_META.map((m) => [m.key, m]));
+  let categories = [];
+  let hasPartialCategoryBreakdown = false;
 
-  const sumEstimated = rawCategories.reduce((acc, c) => acc + c.estimated, 0);
-  const sumAllocated = rawCategories.reduce((acc, c) => acc + c.allocated, 0);
-  const estimatedTotal = hasBackendAuthoritative && Number.isFinite(Number(summary.allocated_budget_total ?? summary.total_estimated))
-    ? safeNonNegativeNumber(summary.allocated_budget_total ?? summary.total_estimated, 0)
-    : sumEstimated > 0
-      ? sumEstimated
+  if (hasBackendAuthoritative) {
+    const authCats = buildAuthoritativeBudgetCategories(summary, safeTrip);
+    hasPartialCategoryBreakdown = authCats.hasPartialCategoryBreakdown;
+    const totalForBars = Math.max(authCats.componentSum, display.allocatedMin, 1);
+
+    categories = authCats.categories.map((cat) => {
+      const meta = metaByKey.get(cat.key) || {
+        key: cat.key,
+        label: cat.label || 'Chi phí khác',
+        color: '#64748B',
+        defaultRatio: 0
+      };
+      const sharePct = cat.percentage || 0;
+      const usagePct = cat.estimated > 0 ? Math.min(100, Math.round((cat.estimated / totalForBars) * 100)) : 0;
+      return {
+        key: cat.key,
+        label: cat.label || meta.label,
+        color: meta.color,
+        defaultRatio: meta.defaultRatio,
+        allocated: cat.allocated,
+        isGuidelineAllocation: Boolean(cat.isGuidelineAllocation),
+        isContingencyReserve: Boolean(cat.isContingencyReserve),
+        isPartialBucket: Boolean(cat.isPartialBucket),
+        estimated: cat.estimated,
+        actual: 0,
+        percentage: sharePct,
+        usagePct,
+        isOverAllocated: false
+      };
+    });
+  } else {
+    // Legacy / Mock mode fallback
+    const rawCategoryMap = new Map();
+    if (Array.isArray(summary.categories)) {
+      summary.categories.forEach((cat) => {
+        if (!cat || typeof cat !== 'object') return;
+        const normKey = normalizeText(cat.key || cat.category || '');
+        const matchedMeta = BUDGET_CATEGORIES_META.find((m) => m.aliases.includes(normKey));
+        if (matchedMeta) {
+          const prev = rawCategoryMap.get(matchedMeta.key) || { allocated: 0, estimated: 0 };
+          rawCategoryMap.set(matchedMeta.key, {
+            allocated: prev.allocated + safeNonNegativeNumber(cat.allocated, 0),
+            estimated: prev.estimated + safeNonNegativeNumber(cat.estimated ?? cat.amount, 0)
+          });
+        }
+      });
+    } else {
+      const dictSource = summary.allocation || safeTrip.budget_allocation || safeTrip.budget_breakdown || null;
+      if (dictSource && typeof dictSource === 'object') {
+        Object.entries(dictSource).forEach(([k, val]) => {
+          const normKey = normalizeText(k);
+          const matchedMeta = BUDGET_CATEGORIES_META.find((m) => m.aliases.includes(normKey));
+          if (matchedMeta) {
+            const amount = safeNonNegativeNumber(val, 0);
+            rawCategoryMap.set(matchedMeta.key, { allocated: amount, estimated: amount });
+          }
+        });
+      }
+    }
+
+    const rawCategories = BUDGET_CATEGORIES_META.map((meta) => {
+      const found = rawCategoryMap.get(meta.key);
+      return {
+        key: meta.key,
+        label: meta.label,
+        color: meta.color,
+        defaultRatio: meta.defaultRatio,
+        allocated: found ? found.allocated : 0,
+        estimated: found ? found.estimated : 0,
+        actual: 0,
+        percentage: 0,
+        usagePct: 0,
+        isOverAllocated: false
+      };
+    });
+
+    const sumEst = rawCategories.reduce((acc, c) => acc + c.estimated, 0);
+    const sumAlloc = rawCategories.reduce((acc, c) => acc + c.allocated, 0);
+    const basisValues = sumEst > 0
+      ? rawCategories.map((c) => c.estimated)
+      : sumAlloc > 0
+        ? rawCategories.map((c) => c.allocated)
+        : rawCategories.map(() => 0);
+    const percentages = computeLargestRemainderPercentages(basisValues);
+
+    categories = rawCategories.map((cat, idx) => {
+      const cap = cat.allocated > 0 ? cat.allocated : totalBudget > 0 ? Math.round(totalBudget * cat.defaultRatio) : 0;
+      const usagePct = cap > 0 ? Math.min(100, Math.round((cat.estimated / cap) * 100)) : cat.estimated > 0 ? 100 : 0;
+      return {
+        ...cat,
+        percentage: percentages[idx] || 0,
+        usagePct,
+        isOverAllocated: cap > 0 && cat.estimated > cap
+      };
+    });
+  }
+
+  const categoryEstimatedSum = categories.reduce((acc, c) => acc + c.estimated, 0);
+  const estimatedTotal = hasBackendAuthoritative
+    ? display.allocatedMin
+    : categoryEstimatedSum > 0
+      ? categoryEstimatedSum
       : safeNonNegativeNumber(summary.total_estimated, 0);
-
-  const expectedExpenditureTotal =
-    hasBackendAuthoritative && Number.isFinite(Number(summary.expected_expenditure_total))
-      ? safeNonNegativeNumber(summary.expected_expenditure_total, estimatedTotal)
-      : estimatedTotal;
-
-  // Tính % phân bổ biểu đồ theo estimated (nếu tất cả estimated = 0 nhưng allocated > 0 -> dùng allocated)
-  const basisValues = sumEstimated > 0
-    ? rawCategories.map((c) => c.estimated)
-    : sumAllocated > 0
-      ? rawCategories.map((c) => c.allocated)
-      : rawCategories.map(() => 0);
-
-  const percentages = computeLargestRemainderPercentages(basisValues);
-
-  const categories = rawCategories.map((cat, idx) => {
-    const pct = percentages[idx] || 0;
-    const cap = cat.allocated > 0 ? cat.allocated : totalBudget > 0 ? Math.round(totalBudget * cat.defaultRatio) : 0;
-    const activeSpend = cat.estimated;
-    const usagePct = cap > 0
-      ? Math.min(100, Math.round((activeSpend / cap) * 100))
-      : activeSpend > 0
-        ? 100
-        : 0;
-    const isOverAllocated = cap > 0 && activeSpend > cap;
-
-    return {
-      ...cat,
-      allocated: cat.allocated,
-      percentage: pct,
-      usagePct,
-      isOverAllocated
-    };
-  });
+  const expectedExpenditureTotal = hasBackendAuthoritative ? display.expectedMin : estimatedTotal;
 
   const perPersonBudget = numPeople > 0 ? Math.round(totalBudget / numPeople) : 0;
-  const perPersonEstimated =
-    hasBackendAuthoritative && Number.isFinite(Number(summary.allocated_per_person ?? summary.per_person_estimated))
-      ? Math.round(Number(summary.allocated_per_person ?? summary.per_person_estimated))
-      : numPeople > 0
-        ? Math.round(estimatedTotal / numPeople)
-        : 0;
-  const expectedPerPerson =
-    hasBackendAuthoritative && Number.isFinite(Number(summary.expected_per_person))
-      ? Math.round(Number(summary.expected_per_person))
-      : perPersonEstimated;
-  const remainingBudget =
-    hasBackendAuthoritative && Number.isFinite(Number(summary.remaining_budget))
-      ? Math.round(Number(summary.remaining_budget))
-      : totalBudget - estimatedTotal;
+  const perPersonEstimated = hasBackendAuthoritative
+    ? display.allocatedPerPersonMin
+    : numPeople > 0
+      ? Math.round(estimatedTotal / numPeople)
+      : 0;
+  const expectedPerPerson = hasBackendAuthoritative ? display.expectedPerPersonMin : perPersonEstimated;
+  const remainingBudget = hasBackendAuthoritative ? display.remainingMax : totalBudget - estimatedTotal;
   const remainingPerPerson = perPersonBudget - perPersonEstimated;
-  const isOverBudget =
-    hasBackendAuthoritative && typeof summary.within_budget_certain === 'boolean'
-      ? summary.within_budget_certain === false
-      : totalBudget > 0
-        ? estimatedTotal > totalBudget
-        : estimatedTotal > 0;
+  const isOverBudget = hasBackendAuthoritative
+    ? display.isDefiniteOver
+    : totalBudget > 0
+      ? estimatedTotal > totalBudget
+      : estimatedTotal > 0;
   const overallUsagePct = totalBudget > 0
     ? Math.min(100, Math.round((estimatedTotal / totalBudget) * 100))
     : estimatedTotal > 0
@@ -328,53 +341,47 @@ export function normalizeBudgetData(trip, actualExpenses = []) {
       ? 100
       : 0;
 
-  const reserves = summary.budget_reserves || safeTrip.budget_reserves || null;
-
   return {
     tripId: safeTrip.trip_id || '',
     currency: summary.currency || 'VND',
     numPeople,
     totalBudget,
     estimatedTotal,
+    categoryEstimatedSum,
     expectedExpenditureTotal,
     allocatedBudgetTotal: estimatedTotal,
-    estimatedMinTotal: Number.isFinite(Number(summary.estimated_min_total)) ? Number(summary.estimated_min_total) : estimatedTotal,
-    estimatedMaxTotal:
-      summary.estimated_max_total !== undefined && summary.estimated_max_total !== null && Number.isFinite(Number(summary.estimated_max_total))
-        ? Number(summary.estimated_max_total)
-        : null,
+    estimatedMinTotal: display.allocatedMin,
+    estimatedMaxTotal: display.allocatedMax,
+    expectedMinTotal: display.expectedMin,
+    expectedMaxTotal: display.expectedMax,
     actualSpentTotal,
     remainingBudget,
-    remainingBudgetMin:
-      summary.remaining_budget_min !== undefined && summary.remaining_budget_min !== null && Number.isFinite(Number(summary.remaining_budget_min))
-        ? Number(summary.remaining_budget_min)
-        : null,
-    remainingBudgetMax:
-      summary.remaining_budget_max !== undefined && summary.remaining_budget_max !== null && Number.isFinite(Number(summary.remaining_budget_max))
-        ? Number(summary.remaining_budget_max)
-        : remainingBudget,
+    remainingBudgetMin: display.remainingMin,
+    remainingBudgetMax: display.remainingMax,
     perPersonBudget,
     perPersonEstimated,
     expectedPerPerson,
     allocatedPerPerson: perPersonEstimated,
     remainingPerPerson,
     isOverBudget,
-    withinBudgetCertain: typeof summary.within_budget_certain === 'boolean' ? summary.within_budget_certain : null,
-    hasUnknownCosts: Boolean(summary.has_unknown_costs),
-    unknownCostItemsCount: Number(summary.unknown_cost_items_count) || 0,
-    hasPriceRangeCosts: Boolean(summary.has_price_range_costs),
-    hasLowerBoundCosts: Boolean(summary.has_lower_bound_costs),
-    budgetStatusMessage: String(summary.budget_status_message || ''),
-    budgetWarnings: Array.isArray(summary.budget_warnings) ? summary.budget_warnings : [],
-    reserves,
-    mealReserveVnd: safeNonNegativeNumber(summary.meal_reserve_vnd ?? reserves?.meals_vnd, 0),
-    localTransportReserveVnd: safeNonNegativeNumber(summary.local_transport_reserve_vnd ?? reserves?.local_transport_vnd, 0),
-    contingencyReserveVnd: safeNonNegativeNumber(summary.contingency_reserve_vnd ?? reserves?.contingency_vnd, 0),
-    mealAccountingMode: summary.meal_accounting_mode || reserves?.meal_accounting_mode || null,
+    withinBudgetCertain: display.withinBudgetCertain,
+    hasUnknownCosts: display.hasUnknown,
+    unknownCostItemsCount: display.unknownCount,
+    hasPriceRangeCosts: display.hasRange,
+    hasLowerBoundCosts: display.hasLowerBound,
+    hasPartialCategoryBreakdown,
+    budgetStatusMessage: display.budgetStatusMessage,
+    budgetWarnings: display.budgetWarnings,
+    reserves: display.reserves,
+    mealReserveVnd: display.mealReserveVnd,
+    localTransportReserveVnd: display.localTransportReserveVnd,
+    contingencyReserveVnd: display.contingencyReserveVnd,
+    mealAccountingMode: display.mealAccountingMode,
     hasBackendAuthoritative,
+    displayModel: display,
     overallUsagePct,
     actualUsagePct,
-    hasChartData: basisValues.some((v) => v > 0),
+    hasChartData: categories.some((c) => c.estimated > 0 || (!hasBackendAuthoritative && c.allocated > 0)),
     categories
   };
 }
@@ -546,11 +553,13 @@ function initBudgetPage() {
       if (!data.hasChartData) {
         elDonutSvg.innerHTML = baseTrack;
       } else {
+        const useEstimated = data.hasBackendAuthoritative || data.estimatedTotal > 0;
+        const arcVal = (c) => (useEstimated ? c.estimated : (c.allocated || 0));
+        const sumForArc = data.categories.reduce((acc, c) => acc + Math.max(0, arcVal(c)), 0);
         let cumulativeLen = 0;
-        const sumForArc = data.categories.reduce((acc, c) => acc + (c.estimated > 0 ? c.estimated : c.allocated), 0);
         const segments = data.categories
           .map((cat) => {
-            const val = data.estimatedTotal > 0 ? cat.estimated : cat.allocated;
+            const val = arcVal(cat);
             if (val <= 0 || sumForArc <= 0) return '';
             const segLen = (val / sumForArc) * DONUT_CIRCUMFERENCE;
             const dashArray = `${segLen.toFixed(2)} ${DONUT_CIRCUMFERENCE.toFixed(2)}`;
@@ -606,8 +615,14 @@ function initBudgetPage() {
         const barColor = cat.isOverAllocated ? '#C93B3B' : cat.color;
         const barWidth = Math.max(0, Math.min(100, cat.usagePct));
         const subMetaParts = [];
-        if (cat.allocated > 0) {
-          subMetaParts.push(`Định mức: ${formatVnd(cat.allocated)}`);
+        if (cat.isContingencyReserve) {
+          subMetaParts.push('Quỹ dự phòng (không tính vào dự chi thực tế)');
+        } else if (cat.isPartialBucket) {
+          subMetaParts.push('Phần phân bổ tối thiểu chưa tách nhóm cụ thể');
+        } else if (data.hasBackendAuthoritative) {
+          subMetaParts.push(cat.estimated > 0 ? `Chiếm ${cat.percentage}% tổng phân bổ` : 'Chưa có chi phí ghi nhận');
+        } else if (cat.allocated > 0) {
+          subMetaParts.push(`Định mức tham khảo: ${formatVnd(cat.allocated)}`);
         }
         if (subMetaParts.length === 0) {
           subMetaParts.push(cat.estimated > 0 ? `Chiếm ${cat.percentage}% tổng dự kiến` : 'Chưa có dự toán');
@@ -677,47 +692,53 @@ function initBudgetPage() {
     if (elHeroTotal) elHeroTotal.textContent = formatVnd(data.totalBudget);
     if (elPerPersonAmount) elPerPersonAmount.textContent = formatVnd(data.perPersonBudget);
 
+    const dm = data.displayModel;
+
     if (elOverBudgetPill) {
-      if (data.isOverBudget) {
+      if (dm.isDefiniteOver) {
         elOverBudgetPill.style.display = 'inline-flex';
-        elOverBudgetPill.textContent = `Vượt ${formatVnd(Math.abs(data.remainingBudget))}`;
+        elOverBudgetPill.textContent = dm.overrunLabel;
+      } else if (dm.isRangeCrossing) {
+        elOverBudgetPill.style.display = 'inline-flex';
+        elOverBudgetPill.textContent = 'Có thể vượt ngân sách';
       } else {
         elOverBudgetPill.style.display = 'none';
       }
     }
 
     if (elOverallPctLabel) {
-      elOverallPctLabel.textContent = data.totalBudget > 0
-        ? `Dự kiến ${data.overallUsagePct}% ngân sách`
-        : data.estimatedTotal > 0
-          ? 'Chưa thiết lập hạn mức ngân sách'
-          : 'Ngân sách 0 ₫';
+      if (data.totalBudget <= 0) {
+        elOverallPctLabel.textContent = data.estimatedTotal > 0 ? 'Chưa thiết lập hạn mức ngân sách' : 'Ngân sách 0 ₫';
+      } else if (dm.isUncertainUnbounded) {
+        elOverallPctLabel.textContent = `Tối thiểu ${data.overallUsagePct}% ngân sách (chưa đủ dữ liệu giá)`;
+      } else if (dm.isRangeCrossing) {
+        elOverallPctLabel.textContent = `Từ ${data.overallUsagePct}% ngân sách (khoảng giá có thể vượt hạn mức)`;
+      } else {
+        elOverallPctLabel.textContent = `Dự kiến ${data.overallUsagePct}% ngân sách`;
+      }
     }
 
     if (elOverallBarFill) {
       elOverallBarFill.style.width = `${data.overallUsagePct}%`;
-      elOverallBarFill.classList.toggle('is-over', data.isOverBudget);
+      elOverallBarFill.classList.toggle('is-over', dm.isDefiniteOver);
     }
 
     if (elActualSpentChip) {
       elActualSpentChip.textContent = formatVnd(data.actualSpentTotal);
     }
 
-    // Donut & 6-Category Legend
+    // Donut & Category Legend
     renderDonutChart(data);
 
-    // Breakdown Footer (Per Person Estimated + Remaining / Over Budget)
+    // Breakdown Footer (Per Person Expected/Allocated + Authoritative Remaining / Overrun)
     if (elEstPerPersonText) {
-      elEstPerPersonText.textContent = `${formatVnd(data.perPersonEstimated)}/người`;
+      elEstPerPersonText.textContent = dm.hasReserves
+        ? `Dự chi ${dm.perPersonExpectedDisplay} · Phân bổ ${dm.perPersonAllocatedDisplay}`
+        : dm.perPersonAllocatedDisplay;
     }
     if (elRemainWrap) {
-      if (data.remainingPerPerson >= 0) {
-        elRemainWrap.classList.remove('budget-remain-over');
-        elRemainWrap.innerHTML = `Còn lại: <strong id="budgetRemainPerPersonText">${escapeHtml(formatVnd(data.remainingPerPerson))}/người</strong>`;
-      } else {
-        elRemainWrap.classList.add('budget-remain-over');
-        elRemainWrap.innerHTML = `Vượt ngân sách: <strong id="budgetRemainPerPersonText">${escapeHtml(formatVnd(Math.abs(data.remainingPerPerson)))}/người</strong>`;
-      }
+      elRemainWrap.classList.toggle('budget-remain-over', dm.isDefiniteOver || dm.isRangeCrossing);
+      elRemainWrap.innerHTML = `<strong id="budgetRemainPerPersonText">${escapeHtml(dm.perPersonRemainingLabel)}</strong>`;
     }
 
     // Authoritative Reserves, Ranges, Unknowns & Over-Budget Panel (BE06.3 D-R3)
@@ -738,11 +759,11 @@ function initBudgetPage() {
           blocks.push(`
             <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
               <span>Dự chi thực tế (chưa tính dự phòng):</span>
-              <strong>${escapeHtml(formatVnd(data.expectedExpenditureTotal))} (${escapeHtml(formatVnd(data.expectedPerPerson))}/người)</strong>
+              <strong>${escapeHtml(dm.expectedDisplay)} (${escapeHtml(dm.perPersonExpectedDisplay)})</strong>
             </div>
             <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
               <span>Tổng đã phân bổ (gồm dự phòng):</span>
-              <strong>${escapeHtml(formatVnd(data.allocatedBudgetTotal))} (${escapeHtml(formatVnd(data.allocatedPerPerson))}/người)</strong>
+              <strong>${escapeHtml(dm.allocatedDisplay)} (${escapeHtml(dm.perPersonAllocatedDisplay)})</strong>
             </div>
             <div style="font-size:11px;color:#475569;margin-bottom:6px;">
               Quỹ ăn uống: <strong>${escapeHtml(formatVnd(data.mealReserveVnd))}</strong> (${escapeHtml(modeLabel)}) ·
@@ -752,14 +773,14 @@ function initBudgetPage() {
           `);
         }
         if (hasUncertainties) {
-          const rangeLine = data.estimatedMaxTotal !== null && data.estimatedMaxTotal > data.estimatedMinTotal
-            ? `Khoảng chi dự kiến: ${formatVnd(data.estimatedMinTotal)} – ${formatVnd(data.estimatedMaxTotal)}`
-            : `Chi tối thiểu đã biết: Từ ${formatVnd(data.estimatedMinTotal)} (còn ${data.unknownCostItemsCount} mục chưa rõ giá)`;
+          const rangeLine = dm.statusKind === 'RANGE_CROSSING' || dm.statusKind === 'RANGE_WITHIN'
+            ? `Khoảng phân bổ dự kiến: ${dm.allocatedDisplay}`
+            : `Phân bổ tối thiểu đã biết: ${dm.allocatedDisplay}`;
           blocks.push(`<div style="color:#92400E;margin-bottom:4px;"><strong>Lưu ý độ chắc chắn giá:</strong> ${escapeHtml(rangeLine)}</div>`);
         }
         if (data.budgetStatusMessage) {
-          const color = data.isOverBudget ? '#B91C1C' : '#334155';
-          blocks.push(`<div style="color:${color};font-weight:${data.isOverBudget ? '600' : '400'};">${escapeHtml(data.budgetStatusMessage)}</div>`);
+          const color = dm.isDefiniteOver ? '#B91C1C' : dm.isRangeCrossing ? '#92400E' : '#334155';
+          blocks.push(`<div style="color:${color};font-weight:${dm.isDefiniteOver ? '600' : '400'};">${escapeHtml(data.budgetStatusMessage)}</div>`);
         }
         elAuthoritativePanel.style.display = 'block';
         elAuthoritativePanel.innerHTML = blocks.join('');
@@ -768,13 +789,15 @@ function initBudgetPage() {
 
     // 6-Category Detailed List + Count Badge (không gắn con số vào tiêu đề)
     if (elCategoriesCountBadge) {
-      elCategoriesCountBadge.textContent = `${data.categories.length} hạng mục`;
+      elCategoriesCountBadge.textContent = data.hasPartialCategoryBreakdown
+        ? `${data.categories.length} hạng mục (tối thiểu)`
+        : `${data.categories.length} hạng mục`;
     }
     renderCategoriesBreakdown(data);
 
-    // Summary Card (Total Estimated + Actual Spent + Per-Person Actual Fallback + Remaining Badge)
+    // Summary Card (Authoritative Allocated + Actual Spent + Per-Person Actual Fallback + Honest Remaining/Overrun Badge)
     if (elSummaryTotalVal) {
-      elSummaryTotalVal.textContent = formatVnd(data.estimatedTotal);
+      elSummaryTotalVal.textContent = dm.allocatedDisplay;
     }
     if (elSummaryActualVal) {
       elSummaryActualVal.textContent = formatVnd(data.actualSpentTotal);
@@ -784,13 +807,8 @@ function initBudgetPage() {
       elActualPerPersonVal.textContent = formatVnd(perPersonActual);
     }
     if (elSummaryRemainPill) {
-      if (data.remainingBudget >= 0) {
-        elSummaryRemainPill.classList.remove('is-over');
-        elSummaryRemainPill.textContent = `Còn lại: ${formatVnd(data.remainingBudget)}`;
-      } else {
-        elSummaryRemainPill.classList.add('is-over');
-        elSummaryRemainPill.textContent = `Vượt: ${formatVnd(Math.abs(data.remainingBudget))}`;
-      }
+      elSummaryRemainPill.classList.toggle('is-over', dm.isDefiniteOver || dm.isRangeCrossing);
+      elSummaryRemainPill.textContent = dm.remainingLabel;
     }
 
     renderTripSwitcher(trip);
@@ -818,21 +836,46 @@ function initBudgetPage() {
     errorBox.classList.remove('active');
   }
 
+  const participantsReadonlyNote = document.getElementById('budgetParticipantsReadonlyNote');
+
   function syncStepperButtons(val) {
-    if (btnDec) btnDec.classList.toggle('disabled', val <= MIN_PARTICIPANTS);
-    if (btnInc) btnInc.classList.toggle('disabled', val >= MAX_PARTICIPANTS);
+    const isRealMode = !isMockApiEnabled();
+    if (btnDec) {
+      btnDec.disabled = isRealMode || val <= MIN_PARTICIPANTS;
+      btnDec.classList.toggle('disabled', btnDec.disabled);
+    }
+    if (btnInc) {
+      btnInc.disabled = isRealMode || val >= MAX_PARTICIPANTS;
+      btnInc.classList.toggle('disabled', btnInc.disabled);
+    }
+    if (inputParticipants) {
+      inputParticipants.readOnly = isRealMode;
+      inputParticipants.setAttribute('aria-readonly', isRealMode ? 'true' : 'false');
+    }
+    if (participantsReadonlyNote) {
+      participantsReadonlyNote.style.display = isRealMode ? 'block' : 'none';
+    }
   }
 
   function updateModalPreview() {
-    const p = parseInt(inputParticipants ? inputParticipants.value : currentNormalized?.numPeople || 2, 10);
+    const isRealMode = !isMockApiEnabled();
+    const serverParty = currentNormalized?.numPeople || 1;
+    const rawP = parseInt(inputParticipants ? inputParticipants.value : serverParty, 10);
+    const safeP = isRealMode
+      ? serverParty
+      : Number.isInteger(rawP) && rawP >= MIN_PARTICIPANTS
+        ? Math.min(rawP, MAX_PARTICIPANTS)
+        : 0;
     const b = parseDigits(inputPerPerson ? inputPerPerson.value : currentNormalized?.perPersonBudget || 0);
-    const safeP = Number.isInteger(p) && p >= MIN_PARTICIPANTS ? Math.min(p, MAX_PARTICIPANTS) : 0;
     const safeB = b >= 0 ? b : 0;
-    const estPerPerson = currentNormalized?.perPersonEstimated || 0;
 
     syncStepperButtons(safeP || MIN_PARTICIPANTS);
     if (previewTotalBudget) previewTotalBudget.textContent = formatVnd(safeP * safeB);
-    if (previewTotalEst) previewTotalEst.textContent = formatVnd(safeP * estPerPerson);
+    if (previewTotalEst) {
+      previewTotalEst.textContent = isRealMode && currentNormalized?.displayModel
+        ? currentNormalized.displayModel.allocatedDisplay
+        : formatVnd(safeP * (currentNormalized?.perPersonEstimated || 0));
+    }
   }
 
   function openEditModal() {
@@ -850,7 +893,11 @@ function initBudgetPage() {
     clearModalError();
     updateModalPreview();
     modalEditBudget.classList.add('active');
-    if (inputParticipants) inputParticipants.focus();
+    if (!isMockApiEnabled() && inputPerPerson) {
+      inputPerPerson.focus();
+    } else if (inputParticipants) {
+      inputParticipants.focus();
+    }
   }
 
   function closeEditModal() {
@@ -876,7 +923,7 @@ function initBudgetPage() {
   });
 
   btnDec?.addEventListener('click', () => {
-    if (!inputParticipants) return;
+    if (!inputParticipants || !isMockApiEnabled()) return;
     const cur = parseInt(inputParticipants.value, 10) || MIN_PARTICIPANTS;
     inputParticipants.value = String(Math.max(MIN_PARTICIPANTS, cur - 1));
     clearModalError();
@@ -884,7 +931,7 @@ function initBudgetPage() {
   });
 
   btnInc?.addEventListener('click', () => {
-    if (!inputParticipants) return;
+    if (!inputParticipants || !isMockApiEnabled()) return;
     const cur = parseInt(inputParticipants.value, 10) || MIN_PARTICIPANTS;
     inputParticipants.value = String(Math.min(MAX_PARTICIPANTS, cur + 1));
     clearModalError();
@@ -915,10 +962,13 @@ function initBudgetPage() {
     e.preventDefault();
     if (!currentTrip || !currentNormalized) return;
 
-    const parsedParticipants = parseInt(inputParticipants ? inputParticipants.value : '', 10);
+    const isRealMode = !isMockApiEnabled();
+    const effectiveParticipants = isRealMode
+      ? Math.max(1, currentNormalized.numPeople)
+      : parseInt(inputParticipants ? inputParticipants.value : '', 10);
     const parsedPerPerson = parseDigits(inputPerPerson ? inputPerPerson.value : '');
 
-    if (!Number.isInteger(parsedParticipants) || parsedParticipants < MIN_PARTICIPANTS || parsedParticipants > MAX_PARTICIPANTS) {
+    if (!Number.isInteger(effectiveParticipants) || effectiveParticipants < MIN_PARTICIPANTS || effectiveParticipants > MAX_PARTICIPANTS) {
       showModalError(`Số người tham gia phải là số nguyên từ ${MIN_PARTICIPANTS} đến ${MAX_PARTICIPANTS}.`);
       inputParticipants?.focus();
       return;
@@ -930,7 +980,8 @@ function initBudgetPage() {
       return;
     }
 
-    const newTotalBudget = parsedParticipants * parsedPerPerson;
+    const newTotalBudget = effectiveParticipants * parsedPerPerson;
+    const parsedParticipants = effectiveParticipants;
     const hasReserveValues = Boolean(
       (inputReserveMeals?.value || '').trim() ||
       (inputReserveLocalTransport?.value || '').trim() ||

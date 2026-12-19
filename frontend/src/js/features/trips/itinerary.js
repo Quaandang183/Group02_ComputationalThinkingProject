@@ -6,10 +6,14 @@
  */
 
 import { requireAuth, escapeHtml, sanitizeImageUrl } from '../../core/auth-storage.js';
-import { tripsService, formatTripCost } from '../../services/trips.service.js';
+import { tripsService, formatTripCost, evaluateBudgetDisplayModel } from '../../services/trips.service.js';
 import { MOCK_EXPLORE_PLACES } from '../../services/mock-data.js';
 import clockIconUrl from '../../../images/icons/icon-clock.svg';
-import { renderTripLogisticsCard, buildDayLogisticsMilestones } from './logistics-renderer.js';
+import {
+  renderTripLogisticsCard,
+  buildChronologicalDayEntries,
+  renderFixedEventMilestoneHtml
+} from './logistics-renderer.js';
 import '../auth/session-sync.js';
 import {
   renderLoadingState,
@@ -231,8 +235,13 @@ function initItineraryPage() {
         ? `${formatDateVN(trip.start_date)} – ${formatDateVN(trip.end_date)}`
         : `${trip.days?.length || 1} ngày`;
       const totalBudget = trip.budget_summary?.total_budget || trip.budget_summary?.total_estimated || 0;
+      const budgetModel = evaluateBudgetDisplayModel(trip);
       const peopleText = `${trip.num_people || 1} người`;
       const routeText = trip.origin_city ? `${trip.origin_city} → ${trip.destination}` : (trip.destination || '');
+      const budgetSnippet =
+        totalBudget > 0
+          ? `<span>Ngân sách: <strong>${escapeHtml(formatVnd(totalBudget))}</strong> · ${escapeHtml(budgetModel.remainingLabel)}</span>`
+          : '';
       tripMetaBarEl.innerHTML = `
         <div class="itin-meta-row">
           ${statusBadge}
@@ -242,7 +251,7 @@ function initItineraryPage() {
         </div>
         <div class="itin-meta-subrow">
           <span>${escapeHtml(dateSpan)}</span>
-          ${totalBudget > 0 ? `<span>Ngân sách: <strong>${escapeHtml(formatVnd(totalBudget))}</strong></span>` : ''}
+          ${budgetSnippet}
         </div>
       `;
     }
@@ -325,13 +334,13 @@ function initItineraryPage() {
     if (timelineContainer) {
       const items = Array.isArray(dayObj.items) ? dayObj.items : [];
       const tid = encodeURIComponent(trip.trip_id || '');
-      const milestones = buildDayLogisticsMilestones(trip, dayObj.day_number);
+      const entries = buildChronologicalDayEntries(trip, dayObj);
 
       const isTransportOnly =
         String(dayObj.day_type || '').toUpperCase() === 'TRANSPORT_ONLY' ||
         (Array.isArray(trip.transport_only_days) && trip.transport_only_days.includes(Number(dayObj.day_number)));
 
-      if (items.length === 0 && !milestones.hasAny && !isTransportOnly) {
+      if (entries.length === 0 && !isTransportOnly) {
         renderEmptyState(timelineContainer, {
           title: `Ngày ${dayObj.day_number} chưa có điểm dừng`,
           description: 'Bạn có thể thêm địa điểm văn hóa, ẩm thực từ mục Khám phá hoặc chỉnh sửa thủ công.',
@@ -350,7 +359,7 @@ function initItineraryPage() {
         return;
       }
 
-      let html = milestones.beforeHtml;
+      let html = '';
       if (isTransportOnly && items.length === 0) {
         html += `<div class="tw-day-milestone" data-milestone="transport_only"><div class="tw-day-milestone-head"><span class="tw-day-milestone-time">Ngày chỉ di chuyển (TRANSPORT_ONLY)</span></div><div class="tw-day-milestone-desc">Ngày này dành cho việc tập trung/di chuyển liên tỉnh, không xếp điểm tham quan.</div></div>`;
       }
@@ -358,8 +367,15 @@ function initItineraryPage() {
         html += '<div class="timeline-axis-line" aria-hidden="true"></div>';
       }
 
-      items.forEach((item, idx) => {
-        const isFirst = idx === 0;
+      let stopSeq = 0;
+      entries.forEach((entry) => {
+        if (entry.kind === 'fixed_event') {
+          html += renderFixedEventMilestoneHtml(entry.data);
+          return;
+        }
+        const item = entry.data;
+        const isFirst = stopSeq === 0;
+        stopSeq += 1;
         const costText = formatTripCost(item.estimated_cost);
         const openingHours = resolveItemOpeningHours(item);
         const imgSrc = sanitizeImageUrl(item.image_url, FALLBACK_IMAGE);
@@ -408,7 +424,6 @@ function initItineraryPage() {
         `;
       });
 
-      html += milestones.afterHtml;
       timelineContainer.innerHTML = html;
       clearLoadingState(timelineContainer);
       document.dispatchEvent(

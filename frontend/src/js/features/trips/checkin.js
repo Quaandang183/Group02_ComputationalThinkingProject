@@ -201,7 +201,10 @@ function initCheckinFeature() {
       const card = row.querySelector('.timeline-card-main');
       card?.querySelector('.itin-checkin-row')?.remove();
     });
-    return;
+    // Preserve clean DRAFT/COMPLETED cards; expose real GPS Check-in controls on ACTIVE trips
+    if (String(trip?.status || '').toUpperCase() !== 'ACTIVE') {
+      return;
+    }
 
     rows.forEach((row) => {
       const itemId = row.dataset.itemId;

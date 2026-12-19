@@ -137,9 +137,20 @@ export function setApiBaseUrl(url) {
 
 /**
  * Xác định có đang bật chế độ Mock API hay không.
- * Ưu tiên: localStorage('tripwise_use_mock_api') > VITE_USE_MOCK_API > VITE_ENABLE_MOCK > mặc định true
+ * - Khi build/chạy với VITE_USE_MOCK_API=false (hoặc '0'): ép chạy Real API Mode,
+ *   KHÔNG cho phép localStorage('tripwise_use_mock_api'='true') cũ ghi đè nhầm sang Mock.
+ * - Ngược lại: ưu tiên localStorage('tripwise_use_mock_api') > VITE_USE_MOCK_API > VITE_ENABLE_MOCK > mặc định true.
  */
 export function isMockApiEnabled() {
+  const envFlag = readEnv('VITE_USE_MOCK_API') ?? readEnv('VITE_ENABLE_MOCK');
+  const envExplicitFalse =
+    envFlag !== undefined &&
+    envFlag !== '' &&
+    (String(envFlag).toLowerCase() === 'false' || String(envFlag) === '0');
+  if (envExplicitFalse) {
+    return false;
+  }
+
   try {
     if (typeof localStorage !== 'undefined') {
       const override = localStorage.getItem(STORAGE_KEYS.USE_MOCK_API);
@@ -150,7 +161,6 @@ export function isMockApiEnabled() {
     // Ignore storage errors
   }
 
-  const envFlag = readEnv('VITE_USE_MOCK_API') ?? readEnv('VITE_ENABLE_MOCK');
   if (envFlag !== undefined && envFlag !== '') {
     return String(envFlag).toLowerCase() !== 'false' && String(envFlag) !== '0';
   }

@@ -280,7 +280,8 @@ export async function apiRequest(endpoint, options = {}) {
     headers = {},
     timeoutMs = isAiEndpoint(endpoint) ? AI_TIMEOUT_MS : DEFAULT_TIMEOUT_MS,
     auth = true,
-    dedupe = true
+    dedupe = true,
+    signal: externalSignal = undefined
   } = options;
 
   const upperMethod = method.toUpperCase();
@@ -315,7 +316,27 @@ export async function apiRequest(endpoint, options = {}) {
 
   const execute = (async () => {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let timedOut = false;
+    let cancelledByCaller = false;
+    const onExternalAbort = () => {
+      cancelledByCaller = true;
+      if (controller && !controller.signal.aborted) {
+        controller.abort();
+      }
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        onExternalAbort();
+      } else if (typeof externalSignal.addEventListener === 'function') {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const timer = controller
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
 
     try {
       const response = await fetch(url, {
@@ -326,6 +347,9 @@ export async function apiRequest(endpoint, options = {}) {
       });
 
       if (timer) clearTimeout(timer);
+      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
 
       const contentType = response.headers.get('content-type') || '';
       const payload = contentType.includes('application/json')
@@ -339,12 +363,22 @@ export async function apiRequest(endpoint, options = {}) {
       return payload;
     } catch (error) {
       if (timer) clearTimeout(timer);
+      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
 
       if (error instanceof ApiError) {
         throw error;
       }
 
       if (error && error.name === 'AbortError') {
+        if (cancelledByCaller && !timedOut) {
+          throw new ApiError({
+            status: 499,
+            code: 'REQUEST_CANCELLED',
+            message: 'Yêu cầu đã được hủy.'
+          });
+        }
         throw new ApiError({
           status: 408,
           code: 'TIMEOUT',

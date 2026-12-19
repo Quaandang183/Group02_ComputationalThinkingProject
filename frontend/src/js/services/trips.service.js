@@ -223,28 +223,40 @@ function buildBackendLogisticsAdapters(trip) {
     if (!leg || typeof leg !== 'object') return null;
     const dep = extractIsoDateAndTime(leg.departure_at);
     const arr = extractIsoDateAndTime(leg.arrival_at);
-    const depDay = dep.date ? dayIndexFromStartDate(startDate, dep.date, leg.direction === 'RETURN' ? totalDays : 1) : (leg.direction === 'RETURN' ? totalDays : 1);
-    const arrDay = arr.date ? dayIndexFromStartDate(startDate, arr.date, depDay) : depDay;
-    const isOvernight = Boolean(arrDay > depDay || (dep.time && arr.time && arr.time <= dep.time && depDay === arrDay));
+    const hasDep = Boolean(dep.date || dep.time);
+    const hasArr = Boolean(arr.date || arr.time);
+    const depDay = dep.date ? dayIndexFromStartDate(startDate, dep.date, null) : null;
+    const arrDay = arr.date ? dayIndexFromStartDate(startDate, arr.date, null) : null;
+    const isOvernight = Boolean(
+      (depDay !== null && arrDay !== null && arrDay > depDay) ||
+      (dep.time && arr.time && arr.time <= dep.time && depDay !== null && arrDay === depDay)
+    );
     const mode = String(leg.transport_mode || 'UNDECIDED').toUpperCase();
     const estCost = leg.total_cost !== null && leg.total_cost !== undefined ? Number(leg.total_cost) : null;
+    const dir = String(leg.direction || '').toUpperCase();
     return {
       booking_id: leg.transport_id || null,
       transport_id: leg.transport_id || null,
-      direction: leg.direction,
+      direction: dir || 'OUTBOUND',
       mode: mode.toLowerCase(),
       transport_mode: mode,
       mode_label: TRANSPORT_MODE_LABELS_VN[mode] || mode,
       provider_name: leg.provider_name || '',
       service_name: leg.service_name || '',
-      from_station: leg.departure_location || (leg.direction === 'RETURN' ? trip.destination : trip.origin_city) || '',
-      to_station: leg.arrival_location || (leg.direction === 'RETURN' ? trip.origin_city : trip.destination) || '',
+      from_station: leg.departure_location || (dir === 'RETURN' ? trip.destination : trip.origin_city) || '',
+      to_station: leg.arrival_location || (dir === 'RETURN' ? trip.origin_city : trip.destination) || '',
       departure_day: depDay,
       departure_date: dep.date || '',
       departure_time: dep.time || '',
+      has_departure_time: hasDep,
       arrival_day: arrDay,
       arrival_date: arr.date || '',
       arrival_time: arr.time || '',
+      has_arrival_time: hasArr,
+      departure_at: leg.departure_at || null,
+      arrival_at: leg.arrival_at || null,
+      meeting_at: leg.meeting_at || null,
+      meeting_location: leg.meeting_location || '',
       is_overnight: isOvernight,
       estimated_cost: estCost,
       total_cost_min: leg.total_cost_min ?? null,
@@ -252,16 +264,33 @@ function buildBackendLogisticsAdapters(trip) {
       cost_status: leg.cost_status || (estCost !== null ? 'EXACT' : 'UNKNOWN'),
       booking_status: leg.booking_status || 'UNKNOWN',
       verification_status: leg.verification_status || 'UNVERIFIED',
-      data_status: normalizeTrustStatus(leg.verification_status || leg.data_source, estCost !== null || leg.total_cost_min != null),
+      data_status: normalizeTrustStatus(
+        leg.verification_status || leg.data_source,
+        estCost !== null || leg.total_cost_min != null
+      ),
       lookup_url: leg.lookup_url || null,
       notes: leg.notes || ''
     };
   };
 
+  // Preserve ALL transport legs (multiple outbound/return, including CANCELLED and NOT_REQUIRED)
+  const adaptedTransportLegs = transportLegs.map(adaptLeg).filter(Boolean);
+  if (adaptedTransportLegs.length > 0) {
+    trip.transport_legs = adaptedTransportLegs;
+  } else if (!Array.isArray(trip.transport_legs)) {
+    const legacyLegs = [];
+    if (trip.outbound_leg) legacyLegs.push({ direction: 'OUTBOUND', ...trip.outbound_leg });
+    if (trip.return_leg) legacyLegs.push({ direction: 'RETURN', ...trip.return_leg });
+    trip.transport_legs = legacyLegs;
+  }
+
+  // Backward-compatible single aliases (first non-cancelled outbound/return)
   if (!trip.outbound_leg) {
-    const out = activeLegs.find((l) => String(l?.direction || '').toUpperCase() === 'OUTBOUND');
+    const out =
+      adaptedTransportLegs.find((l) => l.direction === 'OUTBOUND' && String(l.booking_status).toUpperCase() !== 'CANCELLED') ||
+      adaptedTransportLegs.find((l) => l.direction === 'OUTBOUND');
     if (out) {
-      trip.outbound_leg = adaptLeg(out);
+      trip.outbound_leg = out;
       if (!trip.transport_mode && out.transport_mode) {
         trip.transport_mode = String(out.transport_mode).toLowerCase();
       }
@@ -269,93 +298,164 @@ function buildBackendLogisticsAdapters(trip) {
   }
 
   if (!trip.return_leg) {
-    const ret = activeLegs.find((l) => String(l?.direction || '').toUpperCase() === 'RETURN');
+    const ret =
+      adaptedTransportLegs.find((l) => l.direction === 'RETURN' && String(l.booking_status).toUpperCase() !== 'CANCELLED') ||
+      adaptedTransportLegs.find((l) => l.direction === 'RETURN');
     if (ret) {
-      trip.return_leg = adaptLeg(ret);
+      trip.return_leg = ret;
     }
   }
 
-  if (!trip.meeting_point) {
-    const out = activeLegs.find((l) => String(l?.direction || '').toUpperCase() === 'OUTBOUND');
-    const meetingEvent = fixedEvents.find((ev) => String(ev?.event_type || '').toUpperCase() === 'MEETING');
-    if (out?.meeting_at || out?.meeting_location) {
-      const mt = extractIsoDateAndTime(out.meeting_at);
-      trip.meeting_point = {
-        location: out.meeting_location || out.departure_location || trip.origin_city || '',
+  // Preserve ALL meeting points (from fixed_events MEETING and transport legs meeting_at), deduplicated cleanly
+  const meetingPoints = [];
+  const seenMeetings = new Set();
+  const pushMeeting = (mp) => {
+    if (!mp) return;
+    const key = `${mp.event_id || ''}::${mp.date || ''}::${mp.time || ''}::${String(mp.location || '').trim().toLowerCase()}`;
+    const timeLocKey = `${mp.date || ''}::${mp.time || ''}::${String(mp.location || '').trim().toLowerCase()}`;
+    if (seenMeetings.has(key) || (mp.time && seenMeetings.has(timeLocKey))) return;
+    seenMeetings.add(key);
+    if (mp.time) seenMeetings.add(timeLocKey);
+    meetingPoints.push(mp);
+  };
+
+  fixedEvents
+    .filter((ev) => String(ev?.event_type || '').toUpperCase() === 'MEETING')
+    .forEach((ev) => {
+      const mt = extractIsoDateAndTime(ev.start_at);
+      pushMeeting({
+        event_id: ev.event_id || null,
+        title: ev.title || 'Điểm tập trung',
+        location: ev.location_name || ev.title || trip.origin_city || '',
         time: mt.time || '',
-        day_number: mt.date ? dayIndexFromStartDate(startDate, mt.date, 1) : 1,
-        date: mt.date || startDate,
-        note: out.notes || '',
-        data_status: normalizeTrustStatus(out.verification_status, Boolean(mt.time))
-      };
-    } else if (meetingEvent) {
-      const mt = extractIsoDateAndTime(meetingEvent.start_at);
-      trip.meeting_point = {
-        location: meetingEvent.location_name || meetingEvent.title || trip.origin_city || '',
-        time: mt.time || '',
-        day_number: mt.date ? dayIndexFromStartDate(startDate, mt.date, 1) : 1,
-        date: mt.date || startDate,
-        note: meetingEvent.notes || '',
+        day_number: mt.date ? dayIndexFromStartDate(startDate, mt.date, null) : null,
+        date: mt.date || '',
+        start_at: ev.start_at || null,
+        end_at: ev.end_at || null,
+        note: ev.notes || '',
         data_status: 'estimated'
-      };
+      });
+    });
+
+  activeLegs.forEach((leg) => {
+    if (leg.meeting_at || leg.meeting_location) {
+      const mt = extractIsoDateAndTime(leg.meeting_at);
+      pushMeeting({
+        event_id: leg.transport_id ? `meeting:${leg.transport_id}` : null,
+        title: leg.direction === 'RETURN' ? 'Tập trung chiều về' : 'Tập trung xuất phát',
+        location: leg.meeting_location || leg.departure_location || '',
+        time: mt.time || '',
+        day_number: mt.date ? dayIndexFromStartDate(startDate, mt.date, null) : null,
+        date: mt.date || '',
+        start_at: leg.meeting_at || null,
+        note: leg.notes || '',
+        data_status: normalizeTrustStatus(leg.verification_status, Boolean(mt.time))
+      });
     }
+  });
+
+  if (meetingPoints.length > 0) {
+    trip.meeting_points = meetingPoints;
+    if (!trip.meeting_point) {
+      trip.meeting_point = meetingPoints[0];
+    }
+  } else if (trip.meeting_point) {
+    trip.meeting_points = [trip.meeting_point];
+  } else {
+    trip.meeting_points = [];
   }
 
+  // Preserve ALL accommodations (multiple stays, CANCELLED/NOT_REQUIRED, NEVER synthesize 14:00/12:00 when absent!)
   const accommodations = Array.isArray(logi?.accommodations) ? logi.accommodations : [];
-  const activeStay = accommodations.find((a) => String(a?.booking_status || '').toUpperCase() !== 'CANCELLED');
-  if (!trip.stay && activeStay) {
-    const ci = extractIsoDateAndTime(activeStay.checkin_at);
-    const co = extractIsoDateAndTime(activeStay.checkout_at);
-    const ciDay = ci.date ? dayIndexFromStartDate(startDate, ci.date, trip.outbound_leg?.arrival_day || 1) : 1;
-    const coDay = co.date ? dayIndexFromStartDate(startDate, co.date, totalDays) : totalDays;
-    const estCost = activeStay.total_cost !== null && activeStay.total_cost !== undefined ? Number(activeStay.total_cost) : null;
-    trip.stay = {
-      booking_id: activeStay.accommodation_id || null,
-      accommodation_id: activeStay.accommodation_id || null,
-      place_id: activeStay.place_id || null,
-      name: activeStay.name || activeStay.accommodation_type || 'Lưu trú',
-      type: activeStay.accommodation_type || 'HOTEL',
-      address: activeStay.address || '',
-      rooms: activeStay.room_count || activeStay.unit_count || 1,
-      room_capacity: activeStay.room_capacity ?? null,
-      nights: activeStay.nights || Math.max(1, coDay - ciDay),
+  const adaptStay = (stay) => {
+    if (!stay || typeof stay !== 'object') return null;
+    const ci = extractIsoDateAndTime(stay.checkin_at);
+    const co = extractIsoDateAndTime(stay.checkout_at);
+    const ciDay = ci.date ? dayIndexFromStartDate(startDate, ci.date, null) : null;
+    const coDay = co.date ? dayIndexFromStartDate(startDate, co.date, null) : null;
+    const estCost = stay.total_cost !== null && stay.total_cost !== undefined ? Number(stay.total_cost) : null;
+    return {
+      booking_id: stay.accommodation_id || null,
+      accommodation_id: stay.accommodation_id || null,
+      place_id: stay.place_id || null,
+      name: stay.name || stay.accommodation_type || 'Lưu trú',
+      type: stay.accommodation_type || 'HOTEL',
+      address: stay.address || '',
+      rooms: stay.room_count ?? stay.unit_count ?? null,
+      room_capacity: stay.room_capacity ?? null,
+      guest_count: stay.guest_count ?? null,
+      nights: stay.nights ?? (ciDay !== null && coDay !== null && coDay > ciDay ? coDay - ciDay : null),
       check_in_day: ciDay,
       check_in_date: ci.date || '',
-      check_in_time: ci.time || '14:00',
+      check_in_time: ci.time || '',
+      checkin_at: stay.checkin_at || null,
       check_out_day: coDay,
       check_out_date: co.date || '',
-      check_out_time: co.time || '12:00',
-      price_per_night: activeStay.price_per_room_per_night ?? activeStay.price_per_unit_per_night ?? null,
+      check_out_time: co.time || '',
+      checkout_at: stay.checkout_at || null,
+      price_per_night: stay.price_per_room_per_night ?? stay.price_per_unit_per_night ?? null,
       estimated_cost: estCost,
-      total_cost_min: activeStay.total_cost_min ?? null,
-      total_cost_max: activeStay.total_cost_max ?? null,
-      cost_status: activeStay.cost_status || (estCost !== null ? 'EXACT' : 'UNKNOWN'),
-      booking_status: activeStay.booking_status || 'UNKNOWN',
-      verification_status: activeStay.verification_status || 'UNVERIFIED',
-      data_status: normalizeTrustStatus(activeStay.verification_status || activeStay.data_source, estCost !== null || activeStay.total_cost_min != null),
-      notes: activeStay.notes || ''
+      total_cost_min: stay.total_cost_min ?? null,
+      total_cost_max: stay.total_cost_max ?? null,
+      cost_status: stay.cost_status || (estCost !== null ? 'EXACT' : 'UNKNOWN'),
+      booking_status: stay.booking_status || 'UNKNOWN',
+      verification_status: stay.verification_status || 'UNVERIFIED',
+      data_status: normalizeTrustStatus(
+        stay.verification_status || stay.data_source,
+        estCost !== null || stay.total_cost_min != null
+      ),
+      notes: stay.notes || ''
     };
+  };
+
+  const adaptedStays = accommodations.map(adaptStay).filter(Boolean);
+  if (adaptedStays.length > 0) {
+    trip.accommodation_stays = adaptedStays;
+    if (!trip.stay) {
+      trip.stay =
+        adaptedStays.find((a) => String(a.booking_status).toUpperCase() !== 'CANCELLED') ||
+        adaptedStays[0];
+    }
+  } else if (trip.stay) {
+    trip.accommodation_stays = [trip.stay];
+  } else {
+    trip.accommodation_stays = [];
   }
 
   // Build authoritative cost_breakdown from Backend budget_summary when not supplied explicitly.
   const bs = trip?.budget_summary;
   if (!Array.isArray(trip.cost_breakdown) && bs && typeof bs === 'object' && ('known_estimated_total' in bs || 'allocated_budget_total' in bs)) {
     const rows = [];
+    const activeStayExists = adaptedStays.some((a) => String(a.booking_status).toUpperCase() !== 'CANCELLED');
     if (bs.transport_min_total > 0 || bs.known_transport_total > 0 || activeLegs.length > 0) {
       rows.push({
         key: 'round_trip_transport',
         label: 'Di chuyển liên tỉnh',
-        amount: bs.transport_max_total !== null && bs.transport_max_total === bs.transport_min_total ? bs.transport_min_total : (bs.known_transport_total || null),
+        amount:
+          bs.transport_max_total !== null && bs.transport_max_total !== undefined && bs.transport_max_total === bs.transport_min_total
+            ? bs.transport_min_total
+            : bs.transport_max_total === null && bs.transport_min_total > 0
+              ? null
+              : bs.known_transport_total > 0 && (bs.transport_max_total === undefined || bs.transport_max_total === bs.known_transport_total)
+                ? bs.known_transport_total
+                : null,
         min_amount: bs.transport_min_total ?? null,
         max_amount: bs.transport_max_total ?? null,
         data_status: bs.transport_max_total === null ? 'unknown' : 'estimated'
       });
     }
-    if (bs.accommodation_min_total > 0 || bs.known_accommodation_total > 0 || activeStay) {
+    if (bs.accommodation_min_total > 0 || bs.known_accommodation_total > 0 || activeStayExists) {
       rows.push({
         key: 'accommodation',
         label: 'Lưu trú',
-        amount: bs.accommodation_max_total !== null && bs.accommodation_max_total === bs.accommodation_min_total ? bs.accommodation_min_total : (bs.known_accommodation_total || null),
+        amount:
+          bs.accommodation_max_total !== null && bs.accommodation_max_total !== undefined && bs.accommodation_max_total === bs.accommodation_min_total
+            ? bs.accommodation_min_total
+            : bs.accommodation_max_total === null && bs.accommodation_min_total > 0
+              ? null
+              : bs.known_accommodation_total > 0 && (bs.accommodation_max_total === undefined || bs.accommodation_max_total === bs.known_accommodation_total)
+                ? bs.known_accommodation_total
+                : null,
         min_amount: bs.accommodation_min_total ?? null,
         max_amount: bs.accommodation_max_total ?? null,
         data_status: bs.accommodation_max_total === null ? 'unknown' : 'estimated'
@@ -372,7 +472,12 @@ function buildBackendLogisticsAdapters(trip) {
     if (bs.effective_food_total > 0 || bs.meal_reserve_vnd > 0 || bs.known_food_activity_total > 0) {
       rows.push({
         key: 'food',
-        label: bs.meal_reserve_vnd > 0 ? (bs.meal_accounting_mode === 'ENVELOPE_MAX' ? 'Ăn uống (định mức gộp)' : 'Ăn uống (dự trù + lịch trình)') : 'Ăn uống theo lịch trình',
+        label:
+          bs.meal_reserve_vnd > 0
+            ? bs.meal_accounting_mode === 'ENVELOPE_MAX'
+              ? 'Ăn uống (định mức gộp)'
+              : 'Ăn uống (dự trù + lịch trình)'
+            : 'Ăn uống theo lịch trình',
         amount: bs.effective_food_total ?? bs.known_food_activity_total ?? 0,
         data_status: 'estimated'
       });
@@ -834,7 +939,390 @@ function sumItemCostsByBudgetKey(days = []) {
   return totals;
 }
 
-function normalizeTripData(rawTrip) {
+function computeLargestRemainderPct(values) {
+  const safe = values.map((v) => Math.max(0, Number(v) || 0));
+  const total = safe.reduce((a, b) => a + b, 0);
+  if (total <= 0) return safe.map(() => 0);
+  const exact = safe.map((v) => (v / total) * 100);
+  const floored = exact.map((v) => Math.floor(v));
+  const rem = 100 - floored.reduce((a, b) => a + b, 0);
+  const ranked = exact
+    .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < rem && i < ranked.length; i++) {
+    floored[ranked[i].idx] += 1;
+  }
+  return floored;
+}
+
+function finiteOrNull(val) {
+  if (val === undefined || val === null || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : null;
+}
+
+/**
+ * Xây dựng danh mục chi phí chính xác theo dữ liệu Backend (F-R1.1):
+ * - Dùng trực tiếp tổng hợp thành phần từ Backend (lưu trú, di chuyển liên tỉnh + nội thành,
+ *   ăn uống hiệu dụng không tính trùng, vé/hoạt động phi ẩm thực, dự phòng).
+ * - KHÔNG bịa tỷ lệ định mức mặc định (0.35 / 0.12 / ...) làm dữ liệu chính thức của Backend.
+ * - Khi thông tin phân nhóm chưa đủ so với tổng phân bổ Backend -> gắn mục "Khác / chưa phân nhóm" trung thực.
+ */
+export function buildAuthoritativeBudgetCategories(rawBudgetSummary, trip) {
+  const bs = rawBudgetSummary && typeof rawBudgetSummary === 'object' ? rawBudgetSummary : {};
+  const existingCats = Array.isArray(bs.categories) ? bs.categories : [];
+  const existingByKey = new Map();
+  existingCats.forEach((c) => {
+    if (!c || !c.key) return;
+    const normKey = c.key === 'activities' ? 'shopping_cafe' : c.key;
+    existingByKey.set(normKey, c);
+  });
+
+  const numOrZero = (v) => {
+    const n = finiteOrNull(v);
+    return n !== null && n > 0 ? Math.round(n) : 0;
+  };
+
+  // Authoritative component amounts (supporting exact + range minimums without double-counting)
+  const catEst = (k) => numOrZero(existingByKey.get(k)?.estimated);
+  const hasExplicitAccom = bs.accommodation_min_total !== undefined || bs.known_accommodation_total !== undefined;
+  const accomAmount = hasExplicitAccom
+    ? Math.max(numOrZero(bs.accommodation_min_total), numOrZero(bs.known_accommodation_total), catEst('accommodation'))
+    : catEst('accommodation');
+
+  const localTransportReserve = numOrZero(bs.local_transport_reserve_vnd ?? bs.budget_reserves?.local_transport_vnd);
+  const hasExplicitTransport =
+    bs.transport_min_total !== undefined || bs.known_transport_total !== undefined || localTransportReserve > 0;
+  const intercityTransport = Math.max(numOrZero(bs.transport_min_total), numOrZero(bs.known_transport_total));
+  const transportAmount = hasExplicitTransport
+    ? Math.max(intercityTransport + localTransportReserve, catEst('transport'))
+    : catEst('transport');
+
+  // Effective food total (already applies max(meals_vnd, scheduled_food) in ENVELOPE_MAX or additive in ADDITIVE)
+  const hasExplicitFood =
+    bs.effective_food_total !== undefined ||
+    bs.meal_reserve_vnd !== undefined ||
+    bs.known_food_activity_total !== undefined;
+  let foodAmount = catEst('food');
+  if (bs.effective_food_total !== undefined && bs.effective_food_total !== null) {
+    foodAmount = numOrZero(bs.effective_food_total);
+  } else if (hasExplicitFood) {
+    const mealRes = numOrZero(bs.meal_reserve_vnd ?? bs.budget_reserves?.meals_vnd);
+    const schedFood = numOrZero(bs.known_food_activity_total);
+    const isAdditive = bs.meal_accounting_mode === 'ADDITIVE' || bs.budget_reserves?.meals_includes_itinerary_food === false;
+    foodAmount = mealRes > 0 ? (isAdditive ? mealRes + schedFood : Math.max(mealRes, schedFood)) : Math.max(schedFood, foodAmount);
+  }
+
+  // Non-food activities split into tickets & shopping_cafe without losing known_non_food_activity_total
+  const knownNonFood = finiteOrNull(bs.known_non_food_activity_total);
+  let ticketsAmount = catEst('tickets');
+  let shoppingCafeAmount = catEst('shopping_cafe');
+  if (knownNonFood !== null && Math.round(knownNonFood) > ticketsAmount + shoppingCafeAmount) {
+    ticketsAmount += Math.round(knownNonFood) - (ticketsAmount + shoppingCafeAmount);
+  } else if (knownNonFood === null && bs.known_ticket_total !== undefined && ticketsAmount + shoppingCafeAmount === 0) {
+    const nonFoodFallback = Math.max(0, numOrZero(bs.known_ticket_total) - numOrZero(bs.known_food_activity_total));
+    ticketsAmount = nonFoodFallback;
+  }
+
+  const contingencyReserve = numOrZero(bs.contingency_reserve_vnd ?? bs.budget_reserves?.contingency_vnd);
+  const contingencyAmount = Math.max(contingencyReserve, catEst('contingency'));
+
+  const categories = DEFAULT_BUDGET_CATEGORIES.map((def) => {
+    const found = existingByKey.get(def.key);
+    const amountByKey = {
+      accommodation: accomAmount,
+      transport: transportAmount,
+      food: foodAmount,
+      tickets: ticketsAmount,
+      shopping_cafe: shoppingCafeAmount,
+      contingency: contingencyAmount
+    };
+    const hasBackendGuideline =
+      found?.allocated !== undefined && found?.allocated !== null && Number.isFinite(Number(found.allocated));
+    return {
+      key: def.key,
+      label: found?.label || def.label,
+      allocated: hasBackendGuideline ? Math.max(0, Math.round(Number(found.allocated))) : null,
+      isGuidelineAllocation: hasBackendGuideline,
+      estimated: amountByKey[def.key] || 0,
+      percentage: 0,
+      isContingencyReserve: def.key === 'contingency' && contingencyReserve > 0
+    };
+  });
+
+  // Reconcile against authoritative allocated minimum total so no Backend allocation silently disappears
+  const authoritativeTarget = finiteOrNull(
+    bs.allocated_budget_min_total ?? bs.estimated_min_total ?? bs.allocated_budget_total ?? bs.total_estimated
+  );
+  const componentSum = categories.reduce((acc, c) => acc + c.estimated, 0);
+  let hasPartialCategoryBreakdown = false;
+  if (authoritativeTarget !== null && Math.round(authoritativeTarget) > componentSum + 1) {
+    hasPartialCategoryBreakdown = true;
+    const residual = Math.round(authoritativeTarget) - componentSum;
+    categories.push({
+      key: 'unallocated_other',
+      label: 'Chi phí khác / chưa phân nhóm',
+      allocated: null,
+      isGuidelineAllocation: false,
+      estimated: residual,
+      percentage: 0,
+      isPartialBucket: true
+    });
+  }
+
+  const pcts = computeLargestRemainderPct(categories.map((c) => c.estimated));
+  categories.forEach((c, idx) => {
+    c.percentage = pcts[idx] || 0;
+  });
+
+  return {
+    categories,
+    componentSum: categories.reduce((acc, c) => acc + c.estimated, 0),
+    hasPartialCategoryBreakdown:
+      hasPartialCategoryBreakdown || Boolean(bs.has_unknown_costs || bs.has_lower_bound_costs || bs.has_price_range_costs)
+  };
+}
+
+/**
+ * Mô hình hiển thị ngân sách thống nhất & trung thực (F-R1.2) dùng chung cho budget.js, proposal.js, itinerary.js.
+ * Phân biệt rõ:
+ * - EXACT / RANGE / RANGE_CROSSING / UNKNOWN / STRICT_LOWER_BOUND_OVER / DEFINITE_OVER
+ * - Không bao giờ gán remaining_budget_max là số dư chắc chắn khi còn giá chưa rõ hoặc khoảng giá.
+ * - Không bao giờ dùng abs(remaining_budget) làm mức vượt chắc chắn khi estimated_min_total khác known_estimated_total.
+ * - Tách bạch Expected Expenditure vs Allocated Budget (cả toàn chuyến và bình quân/người).
+ */
+export function evaluateBudgetDisplayModel(trip) {
+  const safeTrip = trip && typeof trip === 'object' ? trip : {};
+  const bs = safeTrip.budget_summary && typeof safeTrip.budget_summary === 'object' ? safeTrip.budget_summary : {};
+  const numPeople = Math.max(1, parseInt(safeTrip.num_people, 10) || 1);
+  const totalBudget = Math.max(0, Math.round(finiteOrNull(bs.total_budget ?? safeTrip.total_budget ?? safeTrip.budget) ?? 0));
+
+  const isAuthoritative =
+    'known_estimated_total' in bs ||
+    'allocated_budget_total' in bs ||
+    'expected_expenditure_total' in bs ||
+    'within_budget_certain' in bs;
+
+  const reserves = bs.budget_reserves || safeTrip.budget_reserves || null;
+  const mealReserveVnd = Math.max(0, Math.round(finiteOrNull(bs.meal_reserve_vnd ?? reserves?.meals_vnd) ?? 0));
+  const localTransportReserveVnd = Math.max(
+    0,
+    Math.round(finiteOrNull(bs.local_transport_reserve_vnd ?? reserves?.local_transport_vnd) ?? 0)
+  );
+  const contingencyReserveVnd = Math.max(
+    0,
+    Math.round(finiteOrNull(bs.contingency_reserve_vnd ?? reserves?.contingency_vnd) ?? 0)
+  );
+  const hasReserves = Boolean(reserves || mealReserveVnd > 0 || localTransportReserveVnd > 0 || contingencyReserveVnd > 0);
+  const mealAccountingMode = bs.meal_accounting_mode || reserves?.meal_accounting_mode || null;
+
+  const allocatedKnown = Math.max(0, Math.round(finiteOrNull(bs.allocated_budget_total ?? bs.total_estimated) ?? 0));
+  const allocatedMin = Math.max(0, Math.round(finiteOrNull(bs.allocated_budget_min_total ?? bs.estimated_min_total) ?? allocatedKnown));
+  const rawAllocMax = finiteOrNull(bs.allocated_budget_max_total !== undefined ? bs.allocated_budget_max_total : bs.estimated_max_total);
+  const hasUnknown = Boolean(bs.has_unknown_costs);
+  const hasLowerBound = Boolean(bs.has_lower_bound_costs);
+  const hasRange = Boolean(bs.has_price_range_costs || (rawAllocMax !== null && Math.round(rawAllocMax) > allocatedMin));
+  const allocatedMax = hasUnknown || hasLowerBound ? null : rawAllocMax !== null ? Math.round(rawAllocMax) : allocatedMin;
+
+  const expectedKnown = Math.max(0, Math.round(finiteOrNull(bs.expected_expenditure_total) ?? Math.max(0, allocatedKnown - contingencyReserveVnd)));
+  const expectedMin = Math.max(0, Math.round(finiteOrNull(bs.expected_expenditure_min_total) ?? Math.max(0, allocatedMin - contingencyReserveVnd)));
+  const rawExpMax = finiteOrNull(bs.expected_expenditure_max_total);
+  const expectedMax =
+    hasUnknown || hasLowerBound
+      ? null
+      : rawExpMax !== null
+        ? Math.round(rawExpMax)
+        : allocatedMax !== null
+          ? Math.max(0, allocatedMax - contingencyReserveVnd)
+          : null;
+
+  const remainingMin =
+    finiteOrNull(bs.remaining_budget_min) !== null
+      ? Math.round(Number(bs.remaining_budget_min))
+      : allocatedMax !== null
+        ? totalBudget - allocatedMax
+        : null;
+  const remainingMax =
+    finiteOrNull(bs.remaining_budget_max) !== null
+      ? Math.round(Number(bs.remaining_budget_max))
+      : totalBudget - allocatedMin;
+  const remainingKnown =
+    finiteOrNull(bs.remaining_budget) !== null
+      ? Math.round(Number(bs.remaining_budget))
+      : totalBudget - allocatedKnown;
+
+  const withinBudgetCertain = typeof bs.within_budget_certain === 'boolean' ? bs.within_budget_certain : null;
+  const unknownCount = Math.max(0, Number(bs.unknown_cost_items_count) || 0);
+
+  const fmt = (n) => `${Math.round(Math.abs(Number(n) || 0)).toLocaleString('vi-VN')} ₫`;
+  const fmtSigned = (n) => `${Number(n) < 0 ? '-' : ''}${fmt(n)}`;
+
+  // Authoritative status classification
+  const isStrictLowerBoundOver =
+    withinBudgetCertain === false && totalBudget > 0 && allocatedMin <= totalBudget;
+  const isDefiniteOver =
+    withinBudgetCertain === false || (totalBudget > 0 && allocatedMin > totalBudget);
+  const isRangeCrossing =
+    !isDefiniteOver &&
+    totalBudget > 0 &&
+    allocatedMax !== null &&
+    allocatedMin <= totalBudget &&
+    allocatedMax > totalBudget;
+  const isUncertainUnbounded = !isDefiniteOver && (hasUnknown || hasLowerBound || allocatedMax === null);
+  const isBoundedWithin =
+    !isDefiniteOver && !isUncertainUnbounded && allocatedMax !== null && allocatedMax > allocatedMin;
+
+  let statusKind = 'EXACT_WITHIN';
+  let allocatedDisplay = fmt(allocatedMin);
+  let expectedDisplay = fmt(expectedMin);
+  let remainingLabel = `Còn lại: ${fmtSigned(remainingMax)}`;
+  let overrunLabel = '';
+  let definiteOverrunMin = 0;
+  let definiteOverrunMax = null;
+
+  if (isStrictLowerBoundOver) {
+    allocatedDisplay = `Hơn ${fmt(allocatedMin)}`;
+    expectedDisplay = `Hơn ${fmt(expectedMin)}`;
+  } else if (isUncertainUnbounded || (isDefiniteOver && allocatedMax === null)) {
+    allocatedDisplay = hasUnknown && unknownCount > 0 ? `Từ ${fmt(allocatedMin)} (+${unknownCount} mục chưa rõ giá)` : `Từ ${fmt(allocatedMin)}`;
+    expectedDisplay = `Từ ${fmt(expectedMin)}`;
+  } else if (allocatedMax !== null && allocatedMax > allocatedMin) {
+    allocatedDisplay = `${fmt(allocatedMin)} – ${fmt(allocatedMax)}`;
+    expectedDisplay = expectedMax !== null && expectedMax > expectedMin ? `${fmt(expectedMin)} – ${fmt(expectedMax)}` : fmt(expectedMin);
+  }
+
+  if (isDefiniteOver) {
+    if (isStrictLowerBoundOver) {
+      statusKind = 'STRICT_LOWER_BOUND_OVER';
+      definiteOverrunMin = 0;
+      definiteOverrunMax = null;
+      overrunLabel = `Chắc chắn vượt ngân sách (> ${fmt(totalBudget)})`;
+      remainingLabel = overrunLabel;
+    } else {
+      statusKind = 'DEFINITE_OVER';
+      definiteOverrunMin = Math.max(0, allocatedMin - totalBudget);
+      definiteOverrunMax = allocatedMax !== null ? Math.max(definiteOverrunMin, allocatedMax - totalBudget) : null;
+      if (definiteOverrunMax !== null && definiteOverrunMax > definiteOverrunMin) {
+        overrunLabel = `Vượt ${fmt(definiteOverrunMin)} – ${fmt(definiteOverrunMax)}`;
+      } else if (definiteOverrunMax === null) {
+        overrunLabel = `Vượt ít nhất ${fmt(definiteOverrunMin)}`;
+      } else {
+        overrunLabel = `Vượt ${fmt(definiteOverrunMin)}`;
+      }
+      remainingLabel = overrunLabel;
+    }
+  } else if (isRangeCrossing) {
+    statusKind = 'RANGE_CROSSING';
+    const maxPotentialOver = Math.max(0, allocatedMax - totalBudget);
+    remainingLabel = `Có thể vượt tới ${fmt(maxPotentialOver)} (tối đa còn ${fmt(Math.max(0, remainingMax))})`;
+  } else if (isUncertainUnbounded) {
+    statusKind = 'UNKNOWN_UNCERTAIN';
+    remainingLabel =
+      remainingMax >= 0
+        ? `Còn tối đa ${fmt(remainingMax)} (chưa xác định do thiếu giá)`
+        : `Vượt ít nhất ${fmt(Math.abs(remainingMax))}`;
+  } else if (isBoundedWithin) {
+    statusKind = 'RANGE_WITHIN';
+    remainingLabel = `Còn lại: ${fmt(remainingMin ?? remainingMax)} – ${fmt(remainingMax)}`;
+  } else {
+    statusKind = 'EXACT_WITHIN';
+    remainingLabel = `Còn lại: ${fmt(Math.max(0, remainingMin ?? remainingMax))}`;
+  }
+
+  const perPersonBudget = numPeople > 0 ? Math.round(totalBudget / numPeople) : 0;
+  const allocatedPerPersonMin = Math.round(allocatedMin / numPeople);
+  const allocatedPerPersonMax = allocatedMax !== null ? Math.round(allocatedMax / numPeople) : null;
+  const expectedPerPersonMin = Math.round(expectedMin / numPeople);
+  const expectedPerPersonMax = expectedMax !== null ? Math.round(expectedMax / numPeople) : null;
+
+  const perPersonAllocatedDisplay =
+    allocatedPerPersonMax !== null && allocatedPerPersonMax > allocatedPerPersonMin
+      ? `${fmt(allocatedPerPersonMin)} – ${fmt(allocatedPerPersonMax)}/người`
+      : isUncertainUnbounded
+        ? `Từ ${fmt(allocatedPerPersonMin)}/người`
+        : isStrictLowerBoundOver
+          ? `Hơn ${fmt(allocatedPerPersonMin)}/người`
+          : `${fmt(allocatedPerPersonMin)}/người`;
+
+  const perPersonExpectedDisplay =
+    expectedPerPersonMax !== null && expectedPerPersonMax > expectedPerPersonMin
+      ? `${fmt(expectedPerPersonMin)} – ${fmt(expectedPerPersonMax)}/người`
+      : isUncertainUnbounded
+        ? `Từ ${fmt(expectedPerPersonMin)}/người`
+        : isStrictLowerBoundOver
+          ? `Hơn ${fmt(expectedPerPersonMin)}/người`
+          : `${fmt(expectedPerPersonMin)}/người`;
+
+  let perPersonRemainingLabel = '';
+  if (isDefiniteOver) {
+    if (isStrictLowerBoundOver) {
+      perPersonRemainingLabel = `Chắc chắn vượt (> ${fmt(perPersonBudget)}/người)`;
+    } else if (definiteOverrunMax !== null && definiteOverrunMax > definiteOverrunMin) {
+      perPersonRemainingLabel = `Vượt ${fmt(Math.round(definiteOverrunMin / numPeople))} – ${fmt(Math.round(definiteOverrunMax / numPeople))}/người`;
+    } else if (definiteOverrunMax === null) {
+      perPersonRemainingLabel = `Vượt ít nhất ${fmt(Math.round(definiteOverrunMin / numPeople))}/người`;
+    } else {
+      perPersonRemainingLabel = `Vượt ${fmt(Math.round(definiteOverrunMin / numPeople))}/người`;
+    }
+  } else if (isRangeCrossing) {
+    perPersonRemainingLabel = `Có thể vượt tới ${fmt(Math.round((allocatedMax - totalBudget) / numPeople))}/người (tối đa còn ${fmt(Math.round(Math.max(0, remainingMax) / numPeople))}/người)`;
+  } else if (isUncertainUnbounded) {
+    perPersonRemainingLabel = `Còn tối đa ${fmt(Math.round(Math.max(0, remainingMax) / numPeople))}/người (chưa xác định)`;
+  } else if (isBoundedWithin) {
+    perPersonRemainingLabel = `Còn lại: ${fmt(Math.round((remainingMin ?? remainingMax) / numPeople))} – ${fmt(Math.round(remainingMax / numPeople))}/người`;
+  } else {
+    perPersonRemainingLabel = `Còn lại: ${fmt(Math.round(Math.max(0, remainingMin ?? remainingMax) / numPeople))}/người`;
+  }
+
+  return {
+    isAuthoritative,
+    statusKind,
+    numPeople,
+    totalBudget,
+    hasReserves,
+    mealReserveVnd,
+    localTransportReserveVnd,
+    contingencyReserveVnd,
+    mealAccountingMode,
+    reserves,
+    expectedKnown,
+    expectedMin,
+    expectedMax,
+    allocatedKnown,
+    allocatedMin,
+    allocatedMax,
+    remainingKnown,
+    remainingMin,
+    remainingMax,
+    withinBudgetCertain,
+    hasUnknown,
+    unknownCount,
+    hasLowerBound,
+    hasRange,
+    isDefiniteOver,
+    isStrictLowerBoundOver,
+    isRangeCrossing,
+    isUncertainUnbounded,
+    definiteOverrunMin,
+    definiteOverrunMax,
+    allocatedDisplay,
+    expectedDisplay,
+    remainingLabel,
+    overrunLabel,
+    perPersonBudget,
+    allocatedPerPersonMin,
+    allocatedPerPersonMax,
+    expectedPerPersonMin,
+    expectedPerPersonMax,
+    perPersonAllocatedDisplay,
+    perPersonExpectedDisplay,
+    perPersonRemainingLabel,
+    budgetStatusMessage: String(bs.budget_status_message || ''),
+    budgetWarnings: Array.isArray(bs.budget_warnings) ? bs.budget_warnings : []
+  };
+}
+
+export function normalizeTripData(rawTrip) {
   if (!rawTrip || typeof rawTrip !== 'object') return rawTrip;
   const trip = deepClone(rawTrip);
   const mockEnabled = isMockApiEnabled();
@@ -907,6 +1395,7 @@ function normalizeTripData(rawTrip) {
   const isAuthoritativeBackendBudget =
     'known_estimated_total' in rawBudgetSummary ||
     'allocated_budget_total' in rawBudgetSummary ||
+    'expected_expenditure_total' in rawBudgetSummary ||
     'within_budget_certain' in rawBudgetSummary;
 
   const rawTotalBudgetCandidate = rawBudgetSummary.total_budget ?? trip.total_budget ?? trip.budget;
@@ -919,59 +1408,66 @@ function normalizeTripData(rawTrip) {
     ? Math.max(0, Math.round(Number(rawTotalBudgetCandidate)))
     : (isAuthoritativeBackendBudget ? 0 : 6000000);
 
-  const existingCats = Array.isArray(rawBudgetSummary.categories) ? rawBudgetSummary.categories : [];
-  const existingByKey = new Map();
-  existingCats.forEach((c) => {
-    if (!c || !c.key) return;
-    const normKey = c.key === 'activities' ? 'shopping_cafe' : c.key;
-    existingByKey.set(normKey, c);
-  });
-  const itemCosts = sumItemCostsByBudgetKey(trip.days);
+  let categories;
+  let totalEstimated;
+  let hasPartialCategoryBreakdown = false;
 
-  const categories = DEFAULT_BUDGET_CATEGORIES.map((def) => {
-    const found = existingByKey.get(def.key);
-    const hasFoundAlloc =
-      found?.allocated !== undefined && found?.allocated !== null && Number.isFinite(Number(found.allocated));
-    const hasFoundEst =
-      found?.estimated !== undefined && found?.estimated !== null && Number.isFinite(Number(found.estimated));
-    const allocated = hasFoundAlloc
-      ? Math.max(0, Math.round(Number(found.allocated)))
-      : fallbackTotalBudget > 0
-        ? Math.round((fallbackTotalBudget * def.ratio) / 10000) * 10000
-        : 0;
-    const estimated = hasFoundEst
-      ? Math.max(0, Math.round(Number(found.estimated)))
-      : Math.max(0, Math.round(itemCosts[def.key] || 0));
-    return {
-      key: def.key,
-      label: found?.label || def.label,
-      allocated,
-      estimated,
-      percentage: Number.isFinite(Number(found?.percentage)) ? Math.max(0, Number(found.percentage)) : 0
-    };
-  });
-
-  const sumEstimatedCats = categories.reduce((acc, c) => acc + c.estimated, 0);
-  const rawTotalEst = rawBudgetSummary.total_estimated;
-  const totalEstimated =
-    rawTotalEst !== undefined && rawTotalEst !== null && Number.isFinite(Number(rawTotalEst))
-      ? Math.max(0, Math.round(Number(rawTotalEst)))
-      : sumEstimatedCats;
-
-  // Chuẩn hóa tỷ lệ % an toàn (không bao giờ NaN khi totalEstimated = 0)
-  if (sumEstimatedCats > 0) {
-    let pctAcc = 0;
-    categories.forEach((cat, idx) => {
-      if (idx === categories.length - 1) {
-        cat.percentage = Math.max(0, 100 - pctAcc);
-      } else {
-        cat.percentage = Math.round((cat.estimated / sumEstimatedCats) * 100);
-        pctAcc += cat.percentage;
-      }
-    });
+  if (isAuthoritativeBackendBudget) {
+    const authCats = buildAuthoritativeBudgetCategories(rawBudgetSummary, trip);
+    categories = authCats.categories;
+    hasPartialCategoryBreakdown = authCats.hasPartialCategoryBreakdown;
+    const rawTotalEst =
+      rawBudgetSummary.allocated_budget_min_total ??
+      rawBudgetSummary.estimated_min_total ??
+      rawBudgetSummary.allocated_budget_total ??
+      rawBudgetSummary.total_estimated;
+    totalEstimated =
+      rawTotalEst !== undefined && rawTotalEst !== null && Number.isFinite(Number(rawTotalEst))
+        ? Math.max(0, Math.round(Number(rawTotalEst)))
+        : authCats.componentSum;
   } else {
-    categories.forEach((cat) => {
-      cat.percentage = 0;
+    const existingCats = Array.isArray(rawBudgetSummary.categories) ? rawBudgetSummary.categories : [];
+    const existingByKey = new Map();
+    existingCats.forEach((c) => {
+      if (!c || !c.key) return;
+      const normKey = c.key === 'activities' ? 'shopping_cafe' : c.key;
+      existingByKey.set(normKey, c);
+    });
+    const itemCosts = sumItemCostsByBudgetKey(trip.days);
+
+    categories = DEFAULT_BUDGET_CATEGORIES.map((def) => {
+      const found = existingByKey.get(def.key);
+      const hasFoundAlloc =
+        found?.allocated !== undefined && found?.allocated !== null && Number.isFinite(Number(found.allocated));
+      const hasFoundEst =
+        found?.estimated !== undefined && found?.estimated !== null && Number.isFinite(Number(found.estimated));
+      const allocated = hasFoundAlloc
+        ? Math.max(0, Math.round(Number(found.allocated)))
+        : fallbackTotalBudget > 0
+          ? Math.round((fallbackTotalBudget * def.ratio) / 10000) * 10000
+          : 0;
+      const estimated = hasFoundEst
+        ? Math.max(0, Math.round(Number(found.estimated)))
+        : Math.max(0, Math.round(itemCosts[def.key] || 0));
+      return {
+        key: def.key,
+        label: found?.label || def.label,
+        allocated,
+        estimated,
+        percentage: Number.isFinite(Number(found?.percentage)) ? Math.max(0, Number(found.percentage)) : 0
+      };
+    });
+
+    const sumEstimatedCats = categories.reduce((acc, c) => acc + c.estimated, 0);
+    const rawTotalEst = rawBudgetSummary.total_estimated;
+    totalEstimated =
+      rawTotalEst !== undefined && rawTotalEst !== null && Number.isFinite(Number(rawTotalEst))
+        ? Math.max(0, Math.round(Number(rawTotalEst)))
+        : sumEstimatedCats;
+
+    const pcts = computeLargestRemainderPct(categories.map((c) => c.estimated));
+    categories.forEach((cat, idx) => {
+      cat.percentage = pcts[idx] || 0;
     });
   }
 
@@ -998,6 +1494,7 @@ function normalizeTripData(rawTrip) {
     total_estimated: totalEstimated,
     remaining_budget: authoritativeRemaining,
     per_person_estimated: authoritativePerPerson,
+    has_partial_category_breakdown: hasPartialCategoryBreakdown,
     categories
   };
 
@@ -2458,10 +2955,25 @@ export const tripsService = {
           nextTrip.logistics.transportation = nextTrip.logistics.transportation.map((l) =>
             l.transport_id === bookingId ? { ...l, booking_status: backendStatus } : l
           );
+          delete nextTrip.transport_legs;
+          delete nextTrip.outbound_leg;
+          delete nextTrip.return_leg;
         }
         if (Array.isArray(nextTrip.logistics?.accommodations)) {
           nextTrip.logistics.accommodations = nextTrip.logistics.accommodations.map((a) =>
             a.accommodation_id === bookingId ? { ...a, booking_status: backendStatus } : a
+          );
+          delete nextTrip.accommodation_stays;
+          delete nextTrip.stay;
+        }
+        if (Array.isArray(nextTrip.transport_legs)) {
+          nextTrip.transport_legs = nextTrip.transport_legs.map((l) =>
+            l.booking_id === bookingId || l.transport_id === bookingId ? { ...l, booking_status: backendStatus } : l
+          );
+        }
+        if (Array.isArray(nextTrip.accommodation_stays)) {
+          nextTrip.accommodation_stays = nextTrip.accommodation_stays.map((a) =>
+            a.booking_id === bookingId || a.accommodation_id === bookingId ? { ...a, booking_status: backendStatus } : a
           );
         }
         updatedTrip = nextTrip.status === 'DRAFT' ? this.saveDraftTrip(nextTrip) : this.saveActiveTrip(nextTrip);

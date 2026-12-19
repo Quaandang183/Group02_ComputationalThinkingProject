@@ -5,8 +5,17 @@
  */
 
 import { requireAuth, escapeHtml, sanitizeImageUrl } from '../../core/auth-storage.js';
-import { tripsService, formatTripCost, renderTrustBadgeHtml } from '../../services/trips.service.js';
-import { renderTripLogisticsCard, buildDayLogisticsMilestones } from './logistics-renderer.js';
+import {
+  tripsService,
+  formatTripCost,
+  renderTrustBadgeHtml,
+  evaluateBudgetDisplayModel
+} from '../../services/trips.service.js';
+import {
+  renderTripLogisticsCard,
+  buildChronologicalDayEntries,
+  renderFixedEventMilestoneHtml
+} from './logistics-renderer.js';
 import '../../core/config.js';
 import {
   renderLoadingState,
@@ -24,7 +33,8 @@ const CATEGORY_META = {
   tickets: { label: 'Vé tham quan', colorClass: 'prop-seg-tour' },
   transport: { label: 'Di chuyển', colorClass: 'prop-seg-trans' },
   shopping_cafe: { label: 'Mua sắm/Cà phê', colorClass: 'prop-seg-cafe' },
-  contingency: { label: 'Dự phòng', colorClass: 'prop-seg-other' }
+  contingency: { label: 'Dự phòng', colorClass: 'prop-seg-other' },
+  unallocated_other: { label: 'Chi phí khác / chưa phân nhóm', colorClass: 'prop-seg-other' }
 };
 
 const ITEM_CATEGORY_LABELS = {
@@ -152,8 +162,10 @@ function initProposalPage() {
     const daysCount = Array.isArray(trip.days) && trip.days.length > 0 ? trip.days.length : 1;
     const nights = Math.max(0, daysCount - 1);
     const totalStops = (trip.days || []).reduce((acc, d) => acc + (d.items?.length || 0), 0);
-    const perPerson = trip.budget_summary?.per_person_estimated ||
-      Math.round((trip.budget_summary?.total_estimated || 0) / Math.max(1, trip.num_people || 1));
+    const dm = evaluateBudgetDisplayModel(trip);
+    const activeStays = (Array.isArray(trip.accommodation_stays) ? trip.accommodation_stays : trip.stay ? [trip.stay] : []).filter(
+      (s) => String(s?.booking_status || '').toUpperCase() !== 'CANCELLED'
+    );
 
     if (matchBadgeText) {
       const hasScore = trip.match_score !== null && trip.match_score !== undefined && Number.isFinite(Number(trip.match_score));
@@ -184,13 +196,22 @@ function initProposalPage() {
       summaryDurationEl.textContent = `${daysCount}N${nights}Đ`;
     }
     if (summaryStayEl) {
-      summaryStayEl.textContent = trip.stay ? `${trip.stay.rooms || 1} Phòng` : 'Tự túc lưu trú';
+      if (activeStays.length > 1) {
+        summaryStayEl.textContent = `${activeStays.length} Chỗ nghỉ`;
+      } else if (activeStays.length === 1) {
+        summaryStayEl.textContent = activeStays[0].rooms != null ? `${activeStays[0].rooms} Phòng` : 'Có lưu trú';
+      } else {
+        summaryStayEl.textContent = 'Tự túc lưu trú';
+      }
     }
     if (summaryPlacesEl) {
       summaryPlacesEl.textContent = `${totalStops} Điểm đến`;
     }
     if (summaryPerPersonEl) {
-      summaryPerPersonEl.textContent = perPerson > 0 ? `~${Math.round(perPerson).toLocaleString('vi-VN')}đ` : 'Chưa rõ giá';
+      summaryPerPersonEl.textContent =
+        dm.allocatedMin > 0 || dm.hasUnknown
+          ? dm.perPersonAllocatedDisplay
+          : 'Chưa rõ giá';
     }
   }
 
@@ -257,7 +278,7 @@ function initProposalPage() {
     if (!timelineWrap) return;
     const dayObj = (trip.days || []).find((d) => d.day_number === dayNumber) || trip.days?.[0];
     const items = Array.isArray(dayObj?.items) ? dayObj.items : [];
-    const milestones = buildDayLogisticsMilestones(trip, dayObj?.day_number || dayNumber);
+    const entries = dayObj ? buildChronologicalDayEntries(trip, dayObj) : [];
 
     if (weatherTextEl) {
       const wf = dayObj?.weather_forecast;
@@ -283,7 +304,7 @@ function initProposalPage() {
       String(dayObj?.day_type || '').toUpperCase() === 'TRANSPORT_ONLY' ||
       (Array.isArray(trip.transport_only_days) && trip.transport_only_days.includes(Number(dayObj?.day_number || dayNumber)));
 
-    if (!dayObj || (items.length === 0 && !milestones.hasAny && !isTransportOnly)) {
+    if (!dayObj || (entries.length === 0 && !isTransportOnly)) {
       renderEmptyState(timelineWrap, {
         title: 'Chưa có hoạt động cho ngày này',
         description: 'Bạn có thể tạo lại phương án với AI hoặc quay lại điều chỉnh thông tin chuyến đi.',
@@ -300,12 +321,17 @@ function initProposalPage() {
       if (w.item_id) warningsByItem.set(w.item_id, w);
     });
 
-    let html = milestones.beforeHtml;
+    let html = '';
     if (isTransportOnly && items.length === 0) {
       html += `<div class="tw-day-milestone" data-milestone="transport_only"><div class="tw-day-milestone-head"><span class="tw-day-milestone-time">Ngày chỉ di chuyển (TRANSPORT_ONLY)</span></div><div class="tw-day-milestone-desc">Ngày này dành cho việc di chuyển liên tỉnh, không xếp điểm tham quan.</div></div>`;
     }
 
-    items.forEach((item, index) => {
+    entries.forEach((entry, entryIdx) => {
+      if (entry.kind === 'fixed_event') {
+        html += renderFixedEventMilestoneHtml(entry.data);
+        return;
+      }
+      const item = entry.data;
       const costText = formatTripCost(item.estimated_cost);
       const trustBadge = renderTrustBadgeHtml(item.data_status || (item.estimated_cost !== null && item.estimated_cost !== undefined ? 'verified' : 'unknown'));
       const catLabel = ITEM_CATEGORY_LABELS[item.category] || item.category || 'Tham quan';
@@ -342,8 +368,9 @@ function initProposalPage() {
         </article>
       `;
 
-      if (index < items.length - 1) {
-        const rawNextTravel = items[index + 1]?.travel_time_minutes ?? item.travel_time_minutes;
+      const nextEntry = entries[entryIdx + 1];
+      if (nextEntry && nextEntry.kind === 'stop') {
+        const rawNextTravel = nextEntry.data?.travel_time_minutes ?? item.travel_time_minutes;
         const hasTravelMins = rawNextTravel !== null && rawNextTravel !== undefined && Number(rawNextTravel) > 0;
         if (hasTravelMins) {
           html += `
@@ -361,59 +388,33 @@ function initProposalPage() {
       }
     });
 
-    html += milestones.afterHtml;
     timelineWrap.innerHTML = html;
     clearLoadingState(timelineWrap);
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Render 6-Category Budget Breakdown
+  // 4. Render 6-Category Budget Breakdown (Authoritative F-R1.1 / F-R1.2)
   // ---------------------------------------------------------------------------
   function renderBudget(trip) {
     const b = trip.budget_summary;
     if (!b) return;
-
-    const hasReserves = Boolean(b.budget_reserves || trip.budget_reserves || Number(b.total_reserves_vnd) > 0);
-    const allocatedTotal = Number.isFinite(Number(b.allocated_budget_total))
-      ? Number(b.allocated_budget_total)
-      : Number(b.total_estimated) || 0;
-    const expectedTotal = Number.isFinite(Number(b.expected_expenditure_total))
-      ? Number(b.expected_expenditure_total)
-      : allocatedTotal;
-    const hasUnknown = Boolean(b.has_unknown_costs || b.has_lower_bound_costs);
+    const dm = evaluateBudgetDisplayModel(trip);
 
     if (budgetValEl) {
-      if (b.estimated_min_total !== undefined && b.estimated_max_total !== undefined && b.estimated_max_total !== null && Number(b.estimated_max_total) > Number(b.estimated_min_total)) {
-        budgetValEl.textContent = `${formatVnd(b.estimated_min_total)} – ${formatVnd(b.estimated_max_total)}`;
-      } else if (hasUnknown && Number.isFinite(Number(b.estimated_min_total))) {
-        budgetValEl.textContent = `Từ ${formatVnd(b.estimated_min_total)}`;
-      } else {
-        budgetValEl.textContent = formatVnd(allocatedTotal);
-      }
+      budgetValEl.textContent = dm.allocatedDisplay;
     }
-    if (budgetTargetEl) budgetTargetEl.textContent = formatVnd(b.total_budget);
+    if (budgetTargetEl) budgetTargetEl.textContent = formatVnd(dm.totalBudget);
     if (budgetSubEl) {
-      if (hasReserves && Number.isFinite(Number(b.expected_per_person)) && Number.isFinite(Number(b.allocated_per_person))) {
-        budgetSubEl.textContent = `${trip.num_people || 2} người • Dự chi: ${formatVnd(expectedTotal)} (${formatVnd(b.expected_per_person)}/người) • Đã phân bổ (gồm dự phòng): ${formatVnd(allocatedTotal)} (${formatVnd(b.allocated_per_person)}/người)`;
+      if (dm.hasReserves) {
+        budgetSubEl.textContent = `${dm.numPeople} người • Dự chi: ${dm.expectedDisplay} (${dm.perPersonExpectedDisplay}) • Đã phân bổ (gồm dự phòng): ${dm.allocatedDisplay} (${dm.perPersonAllocatedDisplay})`;
       } else {
-        budgetSubEl.textContent = `${trip.num_people || 2} người • Dự kiến/người: ${formatVnd(b.per_person_estimated)}`;
+        budgetSubEl.textContent = `${dm.numPeople} người • Dự kiến/người: ${dm.perPersonAllocatedDisplay}`;
       }
     }
 
     if (budgetRemainEl) {
-      const remain = Number.isFinite(Number(b.remaining_budget))
-        ? Number(b.remaining_budget)
-        : (b.total_budget || 0) - allocatedTotal;
-      if (b.within_budget_certain === false || remain < 0) {
-        budgetRemainEl.textContent = `Vượt ngân sách: ${formatVnd(Math.abs(remain))}`;
-        budgetRemainEl.classList.add('over-budget');
-      } else if (hasUnknown) {
-        budgetRemainEl.textContent = `Còn tối đa: ${formatVnd(b.remaining_budget_max ?? remain)} (chưa đủ dữ liệu giá)`;
-        budgetRemainEl.classList.remove('over-budget');
-      } else {
-        budgetRemainEl.textContent = `Còn lại: ${formatVnd(remain)}`;
-        budgetRemainEl.classList.remove('over-budget');
-      }
+      budgetRemainEl.textContent = dm.remainingLabel;
+      budgetRemainEl.classList.toggle('over-budget', dm.isDefiniteOver || dm.isRangeCrossing);
     }
 
     const categories = Array.isArray(b.categories) ? b.categories : [];
@@ -437,6 +438,9 @@ function initProposalPage() {
           </div>
         `;
       }).join('');
+      if (b.has_partial_category_breakdown) {
+        legendHtml += `<div class="prop-legend-item" style="grid-column:1/-1;font-size:12px;color:#92400E;"><span>Lưu ý: Tỷ trọng biểu đồ chỉ tính trên các khoản đã có dữ liệu/mức tối thiểu từ máy chủ.</span></div>`;
+      }
       if (b.budget_status_message) {
         legendHtml += `<div class="prop-legend-item" style="grid-column:1/-1;font-size:12px;color:#64748B;"><span>${escapeHtml(b.budget_status_message)}</span></div>`;
       }
