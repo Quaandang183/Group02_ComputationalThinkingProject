@@ -730,7 +730,7 @@ function initBudgetPage() {
     // Donut & Category Legend
     renderDonutChart(data);
 
-    // Breakdown Footer (Per Person Expected/Allocated + Authoritative Remaining / Overrun)
+    // Breakdown Footer (Concise Per-Person Summary aligned with Figma Chi phí.png — zero duplication with total-group card below)
     if (elEstPerPersonText) {
       elEstPerPersonText.textContent = dm.hasReserves
         ? `Dự chi ${dm.perPersonExpectedDisplay} · Phân bổ ${dm.perPersonAllocatedDisplay}`
@@ -741,48 +741,51 @@ function initBudgetPage() {
       elRemainWrap.innerHTML = `<strong id="budgetRemainPerPersonText">${escapeHtml(dm.perPersonRemainingLabel)}</strong>`;
     }
 
-    // Authoritative Reserves, Ranges, Unknowns & Over-Budget Panel (BE06.3 D-R3)
+    // R1.5 / BUG-06: Show ONLY material non-duplicated reserve allocations, budget overruns,
+    // and missing-price indicators here (total-group figures live ONCE in #budgetSummaryCard below).
     if (elAuthoritativePanel) {
       const hasReserves = Boolean(data.reserves || data.mealReserveVnd > 0 || data.localTransportReserveVnd > 0 || data.contingencyReserveVnd > 0);
       const hasUncertainties = Boolean(data.hasUnknownCosts || data.hasPriceRangeCosts || data.hasLowerBoundCosts);
-      const hasWarnings = data.budgetWarnings.length > 0 || Boolean(data.budgetStatusMessage) || data.isOverBudget;
+      const unknownItemsCount = Number(
+        trip.budget_summary?.unknown_cost_items_count ??
+        trip.budget_summary?.unknown_cost_count ??
+        0
+      );
 
-      if (!hasReserves && !hasUncertainties && !hasWarnings) {
+      if (!hasReserves && !hasUncertainties && !dm.isDefiniteOver && !dm.isRangeCrossing) {
         elAuthoritativePanel.style.display = 'none';
         elAuthoritativePanel.innerHTML = '';
       } else {
         const blocks = [];
+        if (dm.isDefiniteOver) {
+          blocks.push(
+            `<div class="tw-budget-compact-flag" style="color:#B3261E;">${escapeHtml(dm.overrunLabel || 'Chi tiêu dự kiến đang vượt ngân sách đã đặt.')}</div>`
+          );
+        } else if (dm.isRangeCrossing) {
+          blocks.push(
+            `<div class="tw-budget-compact-flag" style="color:#B3261E;">Khoảng giá tham khảo có thể vượt hạn mức ngân sách.</div>`
+          );
+        }
         if (hasReserves) {
-          const modeLabel = data.mealAccountingMode === 'ADDITIVE'
-            ? 'Cộng thêm ngoài quán trong lịch (ADDITIVE)'
-            : 'Bao gồm quán ăn trong lịch (ENVELOPE_MAX)';
-          blocks.push(`
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-              <span>Dự chi thực tế (chưa tính dự phòng):</span>
-              <strong>${escapeHtml(dm.expectedDisplay)} (${escapeHtml(dm.perPersonExpectedDisplay)})</strong>
-            </div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-              <span>Tổng đã phân bổ (gồm dự phòng):</span>
-              <strong>${escapeHtml(dm.allocatedDisplay)} (${escapeHtml(dm.perPersonAllocatedDisplay)})</strong>
-            </div>
-            <div style="font-size:11px;color:#475569;margin-bottom:6px;">
-              Quỹ ăn uống: <strong>${escapeHtml(formatVnd(data.mealReserveVnd))}</strong> (${escapeHtml(modeLabel)}) ·
-              Di chuyển nội thành: <strong>${escapeHtml(formatVnd(data.localTransportReserveVnd))}</strong> ·
-              Dự phòng: <strong>${escapeHtml(formatVnd(data.contingencyReserveVnd))}</strong>
-            </div>
-          `);
+          const reserveParts = [
+            data.mealReserveVnd > 0 ? `Ăn uống ${formatVnd(data.mealReserveVnd)}` : '',
+            data.localTransportReserveVnd > 0 ? `Nội thành ${formatVnd(data.localTransportReserveVnd)}` : '',
+            data.contingencyReserveVnd > 0 ? `Dự phòng ${formatVnd(data.contingencyReserveVnd)}` : ''
+          ].filter(Boolean);
+          if (reserveParts.length > 0) {
+            blocks.push(
+              `<div class="tw-budget-compact-sub">Khoản dự trù: ${escapeHtml(reserveParts.join(' · '))}</div>`
+            );
+          }
         }
         if (hasUncertainties) {
-          const rangeLine = dm.statusKind === 'RANGE_CROSSING' || dm.statusKind === 'RANGE_WITHIN'
-            ? `Khoảng phân bổ dự kiến: ${dm.allocatedDisplay}`
-            : `Phân bổ tối thiểu đã biết: ${dm.allocatedDisplay}`;
-          blocks.push(`<div style="color:#92400E;margin-bottom:4px;"><strong>Lưu ý độ chắc chắn giá:</strong> ${escapeHtml(rangeLine)}</div>`);
+          const missingLabel =
+            unknownItemsCount > 0
+              ? `Còn ${unknownItemsCount} khoản chưa rõ giá — ngân sách còn lại là ước tính tối đa.`
+              : 'Một số khoản chưa rõ giá cố định — ngân sách còn lại là ước tính tối đa.';
+          blocks.push(`<div class="tw-budget-compact-flag">${escapeHtml(missingLabel)}</div>`);
         }
-        if (data.budgetStatusMessage) {
-          const color = dm.isDefiniteOver ? '#B91C1C' : dm.isRangeCrossing ? '#92400E' : '#334155';
-          blocks.push(`<div style="color:${color};font-weight:${dm.isDefiniteOver ? '600' : '400'};">${escapeHtml(data.budgetStatusMessage)}</div>`);
-        }
-        elAuthoritativePanel.style.display = 'block';
+        elAuthoritativePanel.style.display = blocks.length > 0 ? 'block' : 'none';
         elAuthoritativePanel.innerHTML = blocks.join('');
       }
     }
@@ -795,9 +798,10 @@ function initBudgetPage() {
     }
     renderCategoriesBreakdown(data);
 
-    // Summary Card (Authoritative Allocated + Actual Spent + Per-Person Actual Fallback + Honest Remaining/Overrun Badge)
+    // Summary Card (Single Authoritative Total-Group Summary matching Figma Chi phí.png)
     if (elSummaryTotalVal) {
-      elSummaryTotalVal.textContent = dm.allocatedDisplay;
+      const cleanGroupVal = String(dm.allocatedDisplay || '').replace(/\s*\(\+\d+\s+mục chưa rõ giá\)/i, '').trim() || dm.allocatedDisplay;
+      elSummaryTotalVal.textContent = cleanGroupVal;
     }
     if (elSummaryActualVal) {
       elSummaryActualVal.textContent = formatVnd(data.actualSpentTotal);

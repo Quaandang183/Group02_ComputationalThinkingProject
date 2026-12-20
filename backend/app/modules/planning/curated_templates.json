@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "description": "Curated adaptable destination itinerary skeletons (Stage D fallback). Every slot is dynamically resolved against the live verified database catalog, actual trip windows, opening hours, logistics, and remaining budget — never copied statically.",
+  "templates": [
+    {
+      "template_id": "dalat_2n1d_nature_culture",
+      "destination_keys": ["đà lạt", "da lat", "lâm đồng", "lam dong"],
+      "target_active_days": 2,
+      "themes": ["nature", "culture", "thiên nhiên", "văn hóa", "khám phá"],
+      "budget_tier": "standard",
+      "days": [
+        {
+          "day_theme": "Thiên nhiên & Khám phá trung tâm Đà Lạt",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["thiên nhiên", "nature", "vườn", "farm", "hoa", "thác", "hồ"], "target_start": "08:30", "duration_mins": 105},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "nhà hàng", "quán ăn", "food", "lẩu", "đặc sản"], "target_start": "11:30", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["văn hóa", "culture", "di tích", "bảo tàng", "kiến trúc", "chùa", "dinh"], "target_start": "15:15", "duration_mins": 90},
+            {"role": "evening_dining", "preferred_tags": ["ẩm thực", "quán nướng", "lẩu", "nhà hàng", "food"], "target_start": "18:00", "duration_mins": 75},
+            {"role": "evening_cafe", "preferred_tags": ["cà phê", "cafe", "chợ", "ngắm cảnh", "check-in"], "target_start": "19:45", "duration_mins": 75}
+          ]
+        },
+        {
+          "day_theme": "Săn mây / Kiến trúc di sản & Quà Đà Lạt",
+          "slots": [
+            {"role": "sunrise_optional", "preferred_tags": ["săn mây", "đồi", "thiên nhiên", "nature", "cầu đất"], "target_start": "05:00", "duration_mins": 90},
+            {"role": "morning_attraction", "preferred_tags": ["văn hóa", "culture", "kiến trúc", "ga", "chùa", "thiên nhiên"], "target_start": "08:30", "duration_mins": 90},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "cà phê", "quán ăn", "food"], "target_start": "10:30", "duration_mins": 60}
+          ]
+        }
+      ]
+    },
+    {
+      "template_id": "dalat_3n2d_nature_culture",
+      "destination_keys": ["đà lạt", "da lat", "lâm đồng", "lam dong"],
+      "target_active_days": 3,
+      "themes": ["nature", "culture", "thiên nhiên", "văn hóa", "check-in"],
+      "budget_tier": "standard",
+      "days": [
+        {
+          "day_theme": "Khám phá thiên nhiên & Ẩm thực bản địa",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["thiên nhiên", "nature", "farm", "hoa", "thác"], "target_start": "08:30", "duration_mins": 105},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "quán ăn", "nhà hàng", "food"], "target_start": "11:30", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["văn hóa", "culture", "bảo tàng", "dinh", "chùa"], "target_start": "15:15", "duration_mins": 90},
+            {"role": "evening_dining", "preferred_tags": ["ẩm thực", "quán nướng", "lẩu", "nhà hàng", "food"], "target_start": "18:00", "duration_mins": 75},
+            {"role": "evening_cafe", "preferred_tags": ["cà phê", "cafe", "chợ", "ngắm cảnh"], "target_start": "19:45", "duration_mins": 75}
+          ]
+        },
+        {
+          "day_theme": "Đồi thông, Di sản kiến trúc & Hoàng hôn",
+          "slots": [
+            {"role": "sunrise_optional", "preferred_tags": ["săn mây", "đồi", "thiên nhiên", "cầu đất"], "target_start": "05:00", "duration_mins": 90},
+            {"role": "morning_attraction", "preferred_tags": ["thiên nhiên", "nature", "đồi", "hồ", "rừng"], "target_start": "08:30", "duration_mins": 105},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "nhà hàng", "quán ăn", "food"], "target_start": "11:45", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["cà phê", "cafe", "check-in", "văn hóa", "nghệ thuật"], "target_start": "14:30", "duration_mins": 90},
+            {"role": "evening_dining", "preferred_tags": ["ẩm thực", "lẩu", "quán nướng", "nhà hàng", "food"], "target_start": "18:15", "duration_mins": 75}
+          ]
+        },
+        {
+          "day_theme": "Dạo nhẹ buổi sáng & Chuẩn bị trở về",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["văn hóa", "cà phê", "chợ", "mua sắm", "ngắm cảnh"], "target_start": "08:30", "duration_mins": 90},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "quán ăn", "cà phê", "food"], "target_start": "10:30", "duration_mins": 60}
+          ]
+        }
+      ]
+    },
+    {
+      "template_id": "dalat_4n3d_balanced",
+      "destination_keys": ["đà lạt", "da lat", "lâm đồng", "lam dong"],
+      "target_active_days": 4,
+      "themes": ["nature", "culture", "family", "gia đình", "thiên nhiên", "văn hóa", "vui chơi"],
+      "budget_tier": "standard",
+      "days": [
+        {
+          "day_theme": "Làm quen phố núi & Ẩm thực",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["thiên nhiên", "hoa", "hồ", "vườn"], "target_start": "08:30", "duration_mins": 90},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "quán ăn", "nhà hàng", "food"], "target_start": "11:30", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["văn hóa", "dinh", "bảo tàng", "kiến trúc"], "target_start": "15:15", "duration_mins": 90},
+            {"role": "evening_dining", "preferred_tags": ["ẩm thực", "lẩu", "nướng", "nhà hàng", "food"], "target_start": "18:00", "duration_mins": 75}
+          ]
+        },
+        {
+          "day_theme": "Nông trại & Trải nghiệm gia đình",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["farm", "thiên nhiên", "vui chơi", "gia đình"], "target_start": "08:30", "duration_mins": 105},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "nhà hàng", "quán ăn", "food"], "target_start": "11:45", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["cà phê", "cafe", "check-in", "ngắm cảnh"], "target_start": "14:30", "duration_mins": 90},
+            {"role": "evening_dining", "preferred_tags": ["ẩm thực", "nhà hàng", "quán ăn", "food"], "target_start": "18:15", "duration_mins": 75}
+          ]
+        },
+        {
+          "day_theme": "Thác nước, Chùa cổ & Thư giãn",
+          "slots": [
+            {"role": "sunrise_optional", "preferred_tags": ["săn mây", "đồi", "thiên nhiên"], "target_start": "05:00", "duration_mins": 90},
+            {"role": "morning_attraction", "preferred_tags": ["thác", "chùa", "văn hóa", "thiên nhiên"], "target_start": "08:30", "duration_mins": 105},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "quán ăn", "nhà hàng", "food"], "target_start": "11:45", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["nghỉ dưỡng", "cà phê", "cafe", "vườn"], "target_start": "14:30", "duration_mins": 90},
+            {"role": "evening_cafe", "preferred_tags": ["chợ", "cà phê", "ẩm thực", "ngắm cảnh"], "target_start": "18:30", "duration_mins": 75}
+          ]
+        },
+        {
+          "day_theme": "Mua đặc sản & Kết thúc hành trình",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["chợ", "mua sắm", "văn hóa", "cà phê"], "target_start": "08:30", "duration_mins": 90}
+          ]
+        }
+      ]
+    },
+    {
+      "template_id": "dalat_food_cafe_relax",
+      "destination_keys": ["đà lạt", "da lat", "lâm đồng", "lam dong"],
+      "target_active_days": 3,
+      "themes": ["food", "cafe", "cà phê", "ẩm thực", "nghỉ dưỡng", "thư giãn", "chill", "relaxation"],
+      "budget_tier": "standard",
+      "days": [
+        {
+          "day_theme": "Cà phê view thung lũng & Ẩm thực đặc sản",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["cà phê", "cafe", "bakery", "ngắm cảnh"], "target_start": "09:00", "duration_mins": 90},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "quán ăn", "đặc sản", "food"], "target_start": "11:45", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["cà phê", "cafe", "nghỉ dưỡng", "vườn", "check-in"], "target_start": "15:15", "duration_mins": 90},
+            {"role": "evening_dining", "preferred_tags": ["ẩm thực", "quán nướng", "lẩu", "nhà hàng", "food"], "target_start": "18:15", "duration_mins": 90}
+          ]
+        },
+        {
+          "day_theme": "Thư giãn nhẹ nhàng & Hương vị phố sương",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["hồ", "vườn", "thiên nhiên", "cà phê"], "target_start": "09:00", "duration_mins": 90},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "nhà hàng", "quán ăn", "food"], "target_start": "12:00", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["cà phê", "cafe", "văn hóa", "nghệ thuật"], "target_start": "14:45", "duration_mins": 90},
+            {"role": "evening_dining", "preferred_tags": ["ẩm thực", "nhà hàng", "chợ", "food"], "target_start": "18:30", "duration_mins": 75}
+          ]
+        },
+        {
+          "day_theme": "Cà phê sáng & Quà mang về",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["cà phê", "cafe", "chợ", "mua sắm"], "target_start": "08:45", "duration_mins": 90}
+          ]
+        }
+      ]
+    },
+    {
+      "template_id": "generic_budget_conscious",
+      "destination_keys": ["*"],
+      "target_active_days": 2,
+      "themes": ["budget", "tiết kiệm", "economy", "nature", "culture", "family", "relaxation", "food"],
+      "budget_tier": "budget",
+      "days": [
+        {
+          "day_theme": "Tham quan nổi bật & Tiết kiệm chi phí",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["thiên nhiên", "văn hóa", "hồ", "chùa", "công viên"], "target_start": "08:30", "duration_mins": 90},
+            {"role": "lunch", "preferred_tags": ["ẩm thực", "quán ăn", "food"], "target_start": "11:30", "duration_mins": 60},
+            {"role": "afternoon_attraction", "preferred_tags": ["văn hóa", "ngắm cảnh", "cà phê", "thiên nhiên"], "target_start": "15:15", "duration_mins": 90},
+            {"role": "evening_dining", "preferred_tags": ["ẩm thực", "chợ", "quán ăn", "food"], "target_start": "18:15", "duration_mins": 75}
+          ]
+        },
+        {
+          "day_theme": "Khám phá nhẹ nhàng & Kết thúc chuyến đi",
+          "slots": [
+            {"role": "morning_attraction", "preferred_tags": ["văn hóa", "thiên nhiên", "cà phê", "chợ"], "target_start": "08:30", "duration_mins": 90}
+          ]
+        }
+      ]
+    }
+  ]
+}

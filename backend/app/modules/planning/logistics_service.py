@@ -326,6 +326,15 @@ def normalize_transport_legs(
         if meeting_time_source is None and meet_at is not None:
             meeting_time_source = "SYSTEM_SUGGESTED" if selection_state == "SUGGESTED" else "USER_PROVIDED"
 
+        req_dep_time = _clean_str(item.get("requested_departure_time"), 5)
+        cat_dep_time = _clean_str(item.get("catalog_departure_time"), 5)
+        if cat_dep_time is None and dep_at is not None and data_source == "CATALOG":
+            cat_dep_time = dep_at.strftime("%H:%M")
+        time_mismatch = bool(
+            item.get("schedule_time_mismatch")
+            or (req_dep_time is not None and cat_dep_time is not None and req_dep_time != cat_dep_time)
+        )
+
         normalized.append({
             "transport_id": tid,
             "direction": direction,
@@ -340,6 +349,9 @@ def normalize_transport_legs(
             "arrival_longitude": arr_lng,
             "departure_at": dep_at.isoformat() if dep_at else None,
             "arrival_at": arr_at.isoformat() if arr_at else None,
+            "requested_departure_time": req_dep_time,
+            "catalog_departure_time": cat_dep_time,
+            "schedule_time_mismatch": time_mismatch,
             "meeting_location": _clean_str(item.get("meeting_location"), 255),
             "meeting_at": meet_at.isoformat() if meet_at else None,
             "meeting_duration_mins": meet_dur,
@@ -781,13 +793,22 @@ def build_logistics_fixed_events(
         meet_at = _parse_optional_dt(leg.get("meeting_at"), "meeting_at")
         mode_label = _MODE_LABELS_VI.get(leg.get("transport_mode", "UNDECIDED"), "di chuyển")
 
+        dep_lat = leg.get("departure_latitude")
+        dep_lng = leg.get("departure_longitude")
+        arr_lat = leg.get("arrival_latitude")
+        arr_lng = leg.get("arrival_longitude")
+        has_dep_coords = dep_lat is not None and dep_lng is not None
+        has_arr_coords = arr_lat is not None and arr_lng is not None
+
         if meet_at is not None:
             meet_dur = int(leg.get("meeting_duration_mins", 30))
             meet_end = min(trip_end, meet_at + timedelta(minutes=meet_dur))
             if dep_at is not None:
                 meet_end = min(meet_end, dep_at)
             if meet_end > meet_at:
-                events.append({
+                m_loc_norm = " ".join(str(leg.get("meeting_location") or "").strip().casefold().split())
+                d_loc_norm = " ".join(str(leg.get("departure_location") or "").strip().casefold().split())
+                meet_ev: dict[str, Any] = {
                     "event_id": f"{LOGISTICS_EVENT_PREFIX}meeting:{tid}",
                     "event_type": "MEETING",
                     "title": f"Tập trung khởi hành ({leg.get('meeting_location') or 'điểm đón'})",
@@ -797,13 +818,18 @@ def build_logistics_fixed_events(
                     "notes": "",
                     "buffer_before_mins": 0,
                     "buffer_after_mins": 0,
-                })
+                }
+                # Only propagate departure coordinates onto MEETING when confirmed at the same hub.
+                if has_dep_coords and (not m_loc_norm or (d_loc_norm and m_loc_norm == d_loc_norm)):
+                    meet_ev["latitude"] = dep_lat
+                    meet_ev["longitude"] = dep_lng
+                events.append(meet_ev)
 
         if dep_at is not None and arr_at is not None:
             ev_type = "OUTBOUND_TRANSPORT" if leg["direction"] == "OUTBOUND" else "RETURN_TRANSPORT"
             dir_label = "Chiều đi" if leg["direction"] == "OUTBOUND" else "Chiều về"
             provider = f" - {leg['provider_name']}" if leg.get("provider_name") else ""
-            events.append({
+            tr_ev: dict[str, Any] = {
                 "event_id": f"{LOGISTICS_EVENT_PREFIX}transport:{tid}",
                 "event_type": ev_type,
                 "title": f"{dir_label} ({mode_label}{provider})",
@@ -813,13 +839,23 @@ def build_logistics_fixed_events(
                 "notes": "",
                 "buffer_before_mins": int(leg.get("buffer_before_mins", 0)),
                 "buffer_after_mins": int(leg.get("buffer_after_mins", 0)),
-            })
+            }
+            if has_dep_coords:
+                tr_ev["start_latitude"] = dep_lat
+                tr_ev["start_longitude"] = dep_lng
+            if has_arr_coords:
+                tr_ev["end_latitude"] = arr_lat
+                tr_ev["end_longitude"] = arr_lng
+            events.append(tr_ev)
 
     for stay in accommodations:
         if stay.get("booking_status") == "CANCELLED":
             continue
         aid = stay["accommodation_id"]
         name = stay["name"]
+        stay_lat = stay.get("latitude")
+        stay_lng = stay.get("longitude")
+        has_stay_coords = stay_lat is not None and stay_lng is not None
         checkin_at = _parse_optional_dt(stay.get("checkin_at"), "checkin_at")
         checkout_at = _parse_optional_dt(stay.get("checkout_at"), "checkout_at")
         luggage_at = _parse_optional_dt(stay.get("luggage_drop_at"), "luggage_drop_at")
@@ -831,7 +867,7 @@ def build_logistics_fixed_events(
             if checkin_at is not None:
                 lug_end = min(lug_end, checkin_at)
             if lug_end > luggage_at:
-                events.append({
+                lug_ev: dict[str, Any] = {
                     "event_id": f"{LOGISTICS_EVENT_PREFIX}luggage:{aid}",
                     "event_type": "LUGGAGE_DROP",
                     "title": f"Gửi hành lý tại {name}",
@@ -841,7 +877,11 @@ def build_logistics_fixed_events(
                     "notes": "",
                     "buffer_before_mins": 0,
                     "buffer_after_mins": 0,
-                })
+                }
+                if has_stay_coords:
+                    lug_ev["latitude"] = stay_lat
+                    lug_ev["longitude"] = stay_lng
+                events.append(lug_ev)
 
         ci_end: datetime | None = None
         if checkin_at is not None:
@@ -849,7 +889,7 @@ def build_logistics_fixed_events(
             if checkout_at is not None:
                 ci_end = min(ci_end, checkout_at)
             if ci_end > checkin_at:
-                events.append({
+                ci_ev: dict[str, Any] = {
                     "event_id": f"{LOGISTICS_EVENT_PREFIX}checkin:{aid}",
                     "event_type": "HOTEL_CHECKIN",
                     "title": f"Nhận phòng tại {name}",
@@ -859,14 +899,18 @@ def build_logistics_fixed_events(
                     "notes": "",
                     "buffer_before_mins": 0,
                     "buffer_after_mins": 0,
-                })
+                }
+                if has_stay_coords:
+                    ci_ev["latitude"] = stay_lat
+                    ci_ev["longitude"] = stay_lng
+                events.append(ci_ev)
 
         if checkout_at is not None:
             co_start = max(trip_start, checkout_at - timedelta(minutes=co_dur))
             if ci_end is not None:
                 co_start = max(co_start, ci_end)
             if checkout_at > co_start:
-                events.append({
+                co_ev: dict[str, Any] = {
                     "event_id": f"{LOGISTICS_EVENT_PREFIX}checkout:{aid}",
                     "event_type": "HOTEL_CHECKOUT",
                     "title": f"Trả phòng tại {name}",
@@ -876,7 +920,11 @@ def build_logistics_fixed_events(
                     "notes": "",
                     "buffer_before_mins": 0,
                     "buffer_after_mins": 0,
-                })
+                }
+                if has_stay_coords:
+                    co_ev["latitude"] = stay_lat
+                    co_ev["longitude"] = stay_lng
+                events.append(co_ev)
 
     return events
 

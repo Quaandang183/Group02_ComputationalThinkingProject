@@ -461,14 +461,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-family: var(--font-main);
-  font-size: 11px;
-  font-weight: 600;
-  color: #64707D;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #D85A2B;
+}
+
+.timeline-card-time-row > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #FEF0E8;
+  color: #D85A2B;
+  font-weight: 700;
+  line-height: 1.3;
 }
 
 .timeline-card-time-row.time-active {
-  color: #162844;
+  color: #D85A2B;
 }
 
 .timeline-card-dest-row {
@@ -2334,8 +2346,44 @@
   border-radius: 16px;
   padding: 10px 12px;
   font-size: 12.5px;
-  line-height: 1.48;
+  line-height: 1.5;
   word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.tw-assistant-heading {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #162844;
+  margin: 8px 0 3px 0;
+}
+
+.tw-assistant-heading:first-child {
+  margin-top: 0;
+}
+
+.tw-assistant-para {
+  margin: 0 0 6px 0;
+}
+
+.tw-assistant-para:last-child {
+  margin-bottom: 0;
+}
+
+.tw-assistant-list {
+  margin: 2px 0 6px 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tw-assistant-list:last-child {
+  margin-bottom: 0;
+}
+
+.tw-assistant-list li {
+  line-height: 1.45;
 }
 
 .tw-assistant-msg.is-user .tw-assistant-bubble {

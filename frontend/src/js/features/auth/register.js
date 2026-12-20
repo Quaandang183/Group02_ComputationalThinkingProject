@@ -258,11 +258,53 @@ function initRegisterPage() {
     submitBtn.addEventListener('click', handleRegisterSubmit);
   }
 
-  ['btnRegisterGoogle', 'btnRegisterApple'].forEach((btnId) => {
-    const socialBtn = document.getElementById(btnId);
-    socialBtn?.addEventListener('click', () => {
-      showToast('Đăng ký nhanh bằng Google/Apple đang được hoàn thiện. Vui lòng điền Email bên trên.', 'info', 3000);
-    });
+  const btnRegGoogle = document.getElementById('btnRegisterGoogle');
+  const btnRegApple = document.getElementById('btnRegisterApple');
+
+  // Xử lý callback OAuth Google khi người dùng khởi tạo Google Sign-In từ trang Đăng ký
+  try {
+    const callbackParams = new URLSearchParams(window.location.search);
+    if (callbackParams.has('code') || callbackParams.has('error') || callbackParams.has('error_code')) {
+      const cleanUrl = `${window.location.pathname}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+      if (btnRegGoogle) setButtonLoading(btnRegGoogle, true, 'Đang xác thực Google...');
+      authService
+        .completeGoogleCallback(callbackParams)
+        .then((session) => {
+          if (session) {
+            clearRegisterDraft();
+            showBanner(banner, 'Đăng nhập Google thành công! Đang chuyển tới Trang chủ...', true);
+            window.location.href = '../trip/home.html';
+          }
+        })
+        .catch((err) => {
+          showBanner(banner, err?.message || 'Đăng nhập bằng Google thất bại. Vui lòng thử lại.', false);
+        })
+        .finally(() => {
+          if (btnRegGoogle) setButtonLoading(btnRegGoogle, false, 'Google');
+        });
+    }
+  } catch {
+    // Ignore malformed callback query string
+  }
+
+  btnRegGoogle?.addEventListener('click', async () => {
+    if (isSubmitting) return;
+    hideBanner(banner);
+    isSubmitting = true;
+    setButtonLoading(btnRegGoogle, true, 'Đang kết nối Google...');
+    try {
+      await authService.startGoogleSignIn({ redirectPath: window.location.pathname });
+    } catch (error) {
+      const msg = error?.message || 'Không thể khởi tạo đăng nhập Google lúc này.';
+      showBanner(banner, msg, false);
+      showToast(msg, 'info', 3500);
+      isSubmitting = false;
+      setButtonLoading(btnRegGoogle, false, 'Google');
+    }
+  });
+  btnRegApple?.addEventListener('click', () => {
+    showToast('Đăng nhập bằng Apple hiện chưa được hỗ trợ. Vui lòng dùng Google hoặc Email & Mật khẩu.', 'info', 3000);
   });
 }
 

@@ -360,9 +360,6 @@ function initItineraryPage() {
       }
 
       let html = '';
-      if (isTransportOnly && items.length === 0) {
-        html += `<div class="tw-day-milestone" data-milestone="transport_only"><div class="tw-day-milestone-head"><span class="tw-day-milestone-time">Ngày chỉ di chuyển (TRANSPORT_ONLY)</span></div><div class="tw-day-milestone-desc">Ngày này dành cho việc tập trung/di chuyển liên tỉnh, không xếp điểm tham quan.</div></div>`;
-      }
       if (items.length > 0) {
         html += '<div class="timeline-axis-line" aria-hidden="true"></div>';
       }

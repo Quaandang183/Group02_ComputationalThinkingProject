@@ -173,11 +173,61 @@ function initLoginPage() {
     submitBtn.addEventListener('click', handleLoginSubmit);
   }
 
-  ['btnLoginGoogle', 'btnLoginApple'].forEach((btnId) => {
-    const socialBtn = document.getElementById(btnId);
-    socialBtn?.addEventListener('click', () => {
-      showToast('Đăng nhập nhanh bằng Google/Apple đang được hoàn thiện. Vui lòng dùng Email & Mật khẩu.', 'info', 3000);
-    });
+  const btnGoogle = document.getElementById('btnLoginGoogle');
+  const btnApple = document.getElementById('btnLoginApple');
+
+  async function triggerGoogleSignIn() {
+    if (isSubmitting) return;
+    hideBanner(banner);
+    isSubmitting = true;
+    if (btnGoogle) setButtonLoading(btnGoogle, true, 'Đang kết nối Google...');
+    try {
+      await authService.startGoogleSignIn({ redirectPath: window.location.pathname });
+    } catch (error) {
+      const msg = error?.message || 'Không thể khởi tạo đăng nhập Google lúc này.';
+      showBanner(banner, msg, false);
+      showToast(msg, 'info', 3500);
+      isSubmitting = false;
+      if (btnGoogle) setButtonLoading(btnGoogle, false, 'Google');
+    }
+  }
+
+  // Xử lý callback OAuth Google (?code=... hoặc ?error=...) hoặc khởi chạy từ màn hình Intro (?google=1)
+  try {
+    const callbackParams = new URLSearchParams(window.location.search);
+    if (callbackParams.has('code') || callbackParams.has('error') || callbackParams.has('error_code')) {
+      const cleanUrl = `${window.location.pathname}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+      if (btnGoogle) setButtonLoading(btnGoogle, true, 'Đang xác thực Google...');
+      authService
+        .completeGoogleCallback(callbackParams)
+        .then((session) => {
+          if (session) {
+            showBanner(banner, 'Đăng nhập Google thành công! Đang chuyển tới Trang chủ...', true);
+            window.location.href = '../trip/home.html';
+          }
+        })
+        .catch((err) => {
+          showBanner(banner, err?.message || 'Đăng nhập bằng Google thất bại. Vui lòng thử lại.', false);
+        })
+        .finally(() => {
+          if (btnGoogle) setButtonLoading(btnGoogle, false, 'Google');
+        });
+    } else if (callbackParams.get('google') === '1') {
+      const cleanUrl = `${window.location.pathname}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+      void triggerGoogleSignIn();
+    }
+  } catch {
+    // Ignore malformed callback query string
+  }
+
+  btnGoogle?.addEventListener('click', () => {
+    void triggerGoogleSignIn();
+  });
+
+  btnApple?.addEventListener('click', () => {
+    showToast('Đăng nhập bằng Apple hiện chưa được hỗ trợ. Vui lòng dùng Google hoặc Email & Mật khẩu.', 'info', 3000);
   });
 }
 

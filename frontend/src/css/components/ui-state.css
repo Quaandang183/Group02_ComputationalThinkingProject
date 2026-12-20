@@ -613,21 +613,154 @@ body.tw-keyboard-open .modal-dialog-box {
   border: 1px solid #e6e0d6;
 }
 
-/* Full-trip Logistics Card (meeting_point, outbound_leg, stay, return_leg, cost_breakdown) */
+/* Collapsible "Gợi ý đặt chỗ" Card (BUG-04, TDTT Navy/Cream palette) */
 .tw-logistics-card {
   background: #ffffff;
   border: 1px solid #ece7df;
   border-radius: 18px;
-  padding: 14px;
+  padding: 0;
   margin: 0 0 14px 0;
   box-shadow: 0 4px 16px rgba(15, 28, 48, 0.05);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  overflow: hidden;
 }
 
 .subpage-scroll-content > .tw-logistics-card {
   margin: 0 16px 14px 16px;
+}
+
+.tw-logistics-toggle {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 13px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-main);
+  transition: background-color 0.16s ease;
+}
+
+.tw-logistics-toggle:hover {
+  background: #faf8f4;
+}
+
+.tw-logistics-toggle:focus-visible {
+  outline: 2px solid #d85a2b;
+  outline-offset: -2px;
+}
+
+.tw-logistics-toggle-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tw-logistics-toggle-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: #5b6472;
+}
+
+.tw-logistics-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64707d;
+}
+
+.tw-logistics-chevron {
+  transition: transform 0.22s ease;
+  color: #162844;
+}
+
+.tw-logistics-card.is-expanded .tw-logistics-chevron {
+  transform: rotate(180deg);
+}
+
+.tw-logistics-body {
+  padding: 0 14px 14px 14px;
+  border-top: 1px solid #f5f2ec;
+  animation: twLogisticsFadeIn 0.18s ease;
+}
+
+.tw-logistics-body[hidden] {
+  display: none;
+}
+
+@keyframes twLogisticsFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tw-booking-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tw-booking-group-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #162844;
+  letter-spacing: 0.01em;
+}
+
+.tw-booking-meta-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5b6472;
+  background: #f5f2ec;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.tw-logistics-time-note {
+  color: #9a5b13;
+  font-weight: 600;
+}
+
+.tw-budget-compact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #162844;
+  margin-bottom: 4px;
+}
+
+.tw-budget-compact-row strong.is-over {
+  color: #c93b3b;
+}
+
+.tw-budget-compact-sub {
+  font-size: 11.5px;
+  color: #5b6472;
+  margin-top: 2px;
+}
+
+.tw-budget-compact-flag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #92400e;
+  margin-top: 4px;
 }
 
 .tw-logistics-head {

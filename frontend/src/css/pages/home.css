@@ -846,10 +846,10 @@
 }
 
 .home-scroll-overlap .hero-feature-title {
-  font-family: var(--font-main);
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.22;
+  font-family: var(--font-serif);
+  font-size: 31px;
+  font-weight: 600;
+  line-height: 1.24;
 }
 
 /* ==========================================================================

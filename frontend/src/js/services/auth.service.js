@@ -816,10 +816,187 @@ export const authService = {
   },
 
   /**
+   * Lấy cấu hình công khai Google Sign-In từ Backend (không chứa secret).
+   */
+  async getGoogleAuthConfig() {
+    if (isMockApiEnabled()) {
+      return {
+        enabled: false,
+        provider: 'disabled',
+        authorize_url: null,
+        apple_enabled: false,
+        requires_setup: true
+      };
+    }
+    return apiRequest('/api/v1/auth/google/config', {
+      method: 'GET',
+      auth: false,
+      dedupe: true
+    });
+  },
+
+  /**
+   * Khởi tạo luồng đăng nhập Google qua Supabase PKCE (S256 + oauth_state CSRF trong redirect_to).
+   * Tham số `oauth_state` được gắn vào `redirect_to` theo chuẩn Supabase Auth PKCE để bảo toàn
+   * qua redirect vòng về cùng `?code=...`, kết hợp với `code_verifier` dùng một lần có TTL.
+   */
+  async startGoogleSignIn({ redirectPath } = {}) {
+    const cfg = await this.getGoogleAuthConfig();
+    if (!cfg?.enabled || !cfg?.authorize_url) {
+      throw new ApiError({
+        status: 503,
+        code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+        message: 'Đăng nhập bằng Google chưa được kích hoạt trên máy chủ (cần cấu hình Google OAuth trên Supabase/Backend).'
+      });
+    }
+
+    const toBase64Url = (bytes) => {
+      let binary = '';
+      bytes.forEach((b) => {
+        binary += String.fromCharCode(b);
+      });
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    };
+
+    const verifierBytes = new Uint8Array(48);
+    const stateBytes = new Uint8Array(24);
+    window.crypto.getRandomValues(verifierBytes);
+    window.crypto.getRandomValues(stateBytes);
+
+    const codeVerifier = toBase64Url(verifierBytes);
+    const state = toBase64Url(stateBytes);
+    const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
+    const codeChallenge = toBase64Url(new Uint8Array(digest));
+
+    try {
+      sessionStorage.setItem('tripwise_google_pkce_verifier', codeVerifier);
+      sessionStorage.setItem('tripwise_google_oauth_state', state);
+      sessionStorage.setItem('tripwise_google_pkce_created_at', String(Date.now()));
+    } catch {
+      throw new ApiError({
+        status: 400,
+        code: 'STORAGE_UNAVAILABLE',
+        message: 'Trình duyệt không cho phép lưu phiên bảo mật tạm (sessionStorage) để đăng nhập Google.'
+      });
+    }
+
+    const targetPath = redirectPath || window.location.pathname;
+    const callbackUrl = new URL(targetPath, window.location.origin);
+    callbackUrl.searchParams.set('oauth_state', state);
+
+    const url = new URL(cfg.authorize_url);
+    url.searchParams.set('provider', 'google');
+    url.searchParams.set('redirect_to', callbackUrl.toString());
+    url.searchParams.set('code_challenge', codeChallenge);
+    url.searchParams.set('code_challenge_method', 's256');
+    url.searchParams.set('prompt', 'select_account');
+
+    window.location.assign(url.toString());
+    return { redirected: true };
+  },
+
+  /**
+   * Hoàn tất callback Supabase PKCE từ Google (tiêu thụ state & verifier một lần chống replay,
+   * kiểm tra TTL, đổi mã PKCE trên Backend, lưu phiên TripWise).
+   */
+  async completeGoogleCallback(searchParams) {
+    const params = searchParams instanceof URLSearchParams ? searchParams : new URLSearchParams(searchParams || '');
+    const oauthError = params.get('error') || params.get('error_code');
+    const oauthErrorDesc = params.get('error_description') || '';
+    const code = (params.get('code') || '').trim();
+    const returnedState = (params.get('oauth_state') || params.get('state') || '').trim();
+
+    if (!oauthError && !code) {
+      return null;
+    }
+
+    let expectedState = '';
+    let codeVerifier = '';
+    let rawCreatedAt = '';
+    try {
+      expectedState = sessionStorage.getItem('tripwise_google_oauth_state') || '';
+      codeVerifier = sessionStorage.getItem('tripwise_google_pkce_verifier') || '';
+      rawCreatedAt = sessionStorage.getItem('tripwise_google_pkce_created_at') || '';
+      sessionStorage.removeItem('tripwise_google_oauth_state');
+      sessionStorage.removeItem('tripwise_google_pkce_verifier');
+      sessionStorage.removeItem('tripwise_google_pkce_created_at');
+    } catch {
+      // Ignore storage cleanup errors
+    }
+
+    if (oauthError) {
+      const isCancelled = /access_denied|cancel/i.test(oauthError) || /cancel/i.test(oauthErrorDesc);
+      throw new ApiError({
+        status: 400,
+        code: isCancelled ? 'OAUTH_CANCELLED' : 'OAUTH_PROVIDER_ERROR',
+        message: isCancelled
+          ? 'Bạn đã hủy đăng nhập bằng Google.'
+          : 'Đăng nhập bằng Google không thành công. Vui lòng thử lại hoặc dùng Email & Mật khẩu.'
+      });
+    }
+
+    if (!expectedState || !returnedState || expectedState !== returnedState) {
+      throw new ApiError({
+        status: 400,
+        code: 'OAUTH_STATE_MISMATCH',
+        message: 'Phiên xác thực Google không hợp lệ hoặc đã được sử dụng (mã bảo vệ state không khớp). Vui lòng thử lại.'
+      });
+    }
+
+    // R2.3 fail-closed callback timestamp guard: reject missing, invalid, non-integer, future, or expired timestamps.
+    const PKCE_MAX_AGE_MS = 10 * 60 * 1000;
+    const nowMs = Date.now();
+    const trimmedCreatedAt = String(rawCreatedAt || '').trim();
+    const createdAt = /^\d+$/.test(trimmedCreatedAt) ? Number(trimmedCreatedAt) : NaN;
+    if (
+      !Number.isSafeInteger(createdAt) ||
+      createdAt <= 0 ||
+      createdAt > nowMs ||
+      nowMs - createdAt > PKCE_MAX_AGE_MS
+    ) {
+      throw new ApiError({
+        status: 400,
+        code: 'OAUTH_STATE_EXPIRED',
+        message: 'Phiên đăng nhập Google không hợp lệ hoặc đã quá hạn. Vui lòng bắt đầu lại.'
+      });
+    }
+
+    if (!codeVerifier) {
+      throw new ApiError({
+        status: 400,
+        code: 'PKCE_VERIFIER_MISSING',
+        message: 'Thiếu mã xác thực PKCE. Vui lòng bắt đầu đăng nhập lại bằng Google.'
+      });
+    }
+
+    const response = await apiRequest('/api/v1/auth/google', {
+      method: 'POST',
+      body: { code, code_verifier: codeVerifier },
+      auth: false,
+      dedupe: false
+    });
+
+    if (response?.user) {
+      response.user = normalizeUserProfile(response.user, { useMockDefaults: false });
+    }
+    setAuthSession({ ...response, forceResetCache: true });
+    return response;
+  },
+
+  /**
    * Đăng xuất & xóa sạch toàn bộ phiên + cache dữ liệu tài khoản cũ (giữ nguyên cấu hình kết nối)
    */
   logout() {
     clearAuthSession();
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem('tripwise_google_oauth_state');
+        sessionStorage.removeItem('tripwise_google_pkce_verifier');
+        sessionStorage.removeItem('tripwise_google_pkce_created_at');
+      }
+    } catch {
+      // Ignore storage errors
+    }
     return Promise.resolve({ success: true });
   }
 };

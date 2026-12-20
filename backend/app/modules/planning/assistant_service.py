@@ -93,6 +93,54 @@ def _normalize(question: str) -> str:
     return " ".join(out)
 
 
+_CHECKLIST_GROUP_ORDER = (
+    "Đặt chỗ & Di chuyển",
+    "Giấy tờ & Thanh toán",
+    "Trang phục & Thời tiết",
+    "Vật dụng & Sức khỏe",
+    "Chuẩn bị khác",
+)
+
+
+def _classify_checklist_group(label: str, raw_category: str | None) -> str:
+    combined = _normalize(f"{raw_category or ''} {label}")
+    if any(tok in combined for tok in ("dat ve", "dat phong", "ve xe", "ve may bay", "ve tau", "luu tru", "homestay", "khach san", "di chuyen", "xac nhan phong", "xac nhan ve")):
+        return "Đặt chỗ & Di chuyển"
+    if any(tok in combined for tok in ("cccd", "cmnd", "giay to", "ho chieu", "bang lai", "gplx", "tien mat", "the ngan hang", "thanh toan", "tai chinh")):
+        return "Giấy tờ & Thanh toán"
+    if any(tok in combined for tok in ("ao am", "ao khoac", "ao lanh", "ao mua", "o du", "du che", "giay", "trang phuc", "thoi tiet", "quan ao", "mu non")):
+        return "Trang phục & Thời tiết"
+    if any(tok in combined for tok in ("sac", "pin", "thuoc", "y te", "kem chong nang", "may anh", "vat dung", "ca nhan", "nuoc")):
+        return "Vật dụng & Sức khỏe"
+    return "Chuẩn bị khác"
+
+
+def _format_checklist_answer(pending_rows: list[Snapshot]) -> str:
+    """Format pending checklist items concisely under meaningful Vietnamese headings."""
+    total = len(pending_rows)
+    if total == 1:
+        item_label = _label(pending_rows[0], "label")
+        return f"Còn 1 việc chưa xong:\n- {item_label}"
+
+    grouped: dict[str, list[str]] = {}
+    for row in pending_rows:
+        lbl = _label(row, "label")
+        cat = str(row.get("category") or "")
+        grp = _classify_checklist_group(lbl, cat)
+        grouped.setdefault(grp, []).append(lbl)
+
+    lines: list[str] = [f"Hiện còn {total} việc chưa xong trong checklist:"]
+    for grp in _CHECKLIST_GROUP_ORDER:
+        items = grouped.get(grp)
+        if not items:
+            continue
+        lines.append("")
+        lines.append(f"**{grp} ({len(items)})**")
+        for item in items:
+            lines.append(f"- {item}")
+    return "\n".join(lines)
+
+
 def _label(row: Snapshot, *keys: str) -> str:
     """Read a display label without fabricating a missing value."""
     return next((str(row[key]) for key in keys if row.get(key)), "Chưa có tên")
@@ -1734,16 +1782,14 @@ async def answer_trip_question(
             if missing:
                 answer += f" Còn {len(missing)} người chưa check-in: {', '.join(missing)}."
     elif intent == "checklist":
-        pending = [
-            _label(row, "label")
-            for row in _rows(snapshot, "checklist", trip_id)
-            if row.get("checked") is False
-        ]
+        checklist_rows = _rows(snapshot, "checklist", trip_id)
+        pending_rows = [row for row in checklist_rows if row.get("checked") is False]
+        pending = [_label(row, "label") for row in pending_rows]
         if pending:
-            answer = f"Còn {len(pending)} việc chưa xong: {', '.join(pending)}."
+            answer = _format_checklist_answer(pending_rows)
             reminders = pending
         elif not isinstance(snapshot.get("checklist"), (list, tuple)) or any(
-            not isinstance(row.get("checked"), bool) for row in _rows(snapshot, "checklist", trip_id)
+            not isinstance(row.get("checked"), bool) for row in checklist_rows
         ):
             answer = "Chưa đủ thông tin về checklist của chuyến đi."
         else:

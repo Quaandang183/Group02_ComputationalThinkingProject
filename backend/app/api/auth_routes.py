@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import or_
@@ -14,6 +15,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.database.connection import get_db
 from app.database.models import (
@@ -241,6 +243,283 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserPublic
+
+
+_PKCE_VERIFIER_RE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
+_GOOGLE_OAUTH_SENTINEL_PREFIX = "!oauth:google:"
+_OAUTH_HTTP_TIMEOUT = httpx.Timeout(connect=6.0, read=10.0, write=6.0, pool=4.0)
+
+
+class GoogleAuthRequest(BaseModel):
+    """Server-side verified Google Sign-In payload (single documented Supabase PKCE flow)."""
+
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(..., min_length=4, max_length=2048)
+    code_verifier: str = Field(..., min_length=43, max_length=128)
+
+    @field_validator("code")
+    @classmethod
+    def check_code(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 4:
+            raise ValueError("Mã xác thực PKCE (code) không hợp lệ.")
+        return cleaned
+
+    @field_validator("code_verifier")
+    @classmethod
+    def check_code_verifier(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not _PKCE_VERIFIER_RE.match(cleaned):
+            raise ValueError("Mã PKCE code_verifier không đúng chuẩn RFC 7636 (43–128 ký tự hợp lệ).")
+        return cleaned
+
+
+def _is_google_oauth_enabled() -> bool:
+    return bool(getattr(settings, "GOOGLE_OAUTH_ENABLED", False))
+
+
+def get_google_auth_config_impl() -> dict[str, Any]:
+    """Return strictly non-sensitive public Google Sign-In configuration (never exposes secrets/keys)."""
+    supabase_url = str(getattr(settings, "SUPABASE_URL", "") or "").strip().rstrip("/")
+    anon_key = str(getattr(settings, "SUPABASE_ANON_KEY", "") or "").strip()
+    enabled = bool(_is_google_oauth_enabled() and supabase_url and anon_key)
+    provider = "supabase_pkce" if enabled else "disabled"
+    scheme = str(getattr(settings, "MOBILE_DEEP_LINK_SCHEME", "tripwise://") or "tripwise://").strip()
+    if not scheme.endswith("://"):
+        scheme = scheme.rstrip("/") + "://"
+    return {
+        "enabled": enabled,
+        "provider": provider,
+        "authorize_url": f"{supabase_url}/auth/v1/authorize" if enabled else None,
+        "redirect_uri_android": f"{scheme}auth/callback",
+        "apple_enabled": False,
+        "requires_setup": not enabled,
+    }
+
+
+def _extract_verified_google_user_from_supabase(user_obj: Any) -> dict[str, Any]:
+    """Extract trusted Google identity strictly from server-authoritative Supabase fields.
+
+    NEVER relies on user-editable `user_metadata.email_verified`.
+    Requires:
+    1. An explicit `identities[]` record with `provider == "google"`.
+    2. A stable Google provider subject (`identity.id` or `identity_data.sub`), never falling back to `user.id`.
+    3. Server-verified `email_confirmed_at` on the core Supabase user object, and `identity_data.email_verified` not False.
+    4. Consistent non-empty email between core user object and Google identity data.
+    """
+    if not isinstance(user_obj, dict):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"code": "MALFORMED_PROVIDER_RESPONSE", "message": "Dữ liệu xác thực từ nhà cung cấp Google không đúng định dạng."},
+        )
+
+    identities = user_obj.get("identities")
+    google_identity = None
+    if isinstance(identities, list):
+        for ident in identities:
+            if isinstance(ident, dict) and str(ident.get("provider") or "").strip().lower() == "google":
+                google_identity = ident
+                break
+    if google_identity is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "PROVIDER_MISMATCH", "message": "Phiên xác thực không có danh tính Google hợp lệ."},
+        )
+
+    identity_data = google_identity.get("identity_data")
+    if not isinstance(identity_data, dict):
+        identity_data = {}
+
+    # Stable Google provider subject only (never fall back to Supabase user_obj["id"]).
+    provider_sub = str(
+        google_identity.get("id")
+        or identity_data.get("sub")
+        or identity_data.get("provider_id")
+        or ""
+    ).strip()
+    if not provider_sub:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_GOOGLE_IDENTITY", "message": "Không tìm thấy mã định danh Google ổn định cho phiên này."},
+        )
+
+    core_email = str(user_obj.get("email") or "").strip().lower()
+    ident_email = str(identity_data.get("email") or "").strip().lower()
+    if core_email and ident_email and core_email != ident_email:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "IDENTITY_EMAIL_MISMATCH", "message": "Email định danh Google không khớp với phiên xác thực."},
+        )
+    email = core_email or ident_email
+
+    # Trust ONLY server-authoritative email confirmation (never user-editable user_metadata.email_verified).
+    email_confirmed_at = user_obj.get("email_confirmed_at")
+    has_confirmed_timestamp = isinstance(email_confirmed_at, str) and bool(email_confirmed_at.strip())
+    ident_email_verified = identity_data.get("email_verified")
+    provider_explicitly_unverified = ident_email_verified is False or (
+        isinstance(ident_email_verified, str) and ident_email_verified.strip().lower() == "false"
+    )
+    if not email or not has_confirmed_timestamp or provider_explicitly_unverified:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "UNVERIFIED_GOOGLE_EMAIL", "message": "Tài khoản Google chưa được xác minh email hợp lệ."},
+        )
+
+    # Display metadata (non-security profile fields only)
+    user_meta = user_obj.get("user_metadata") if isinstance(user_obj.get("user_metadata"), dict) else {}
+    full_name_raw = str(
+        identity_data.get("full_name")
+        or identity_data.get("name")
+        or user_meta.get("full_name")
+        or user_meta.get("name")
+        or ""
+    ).strip()
+    avatar_raw = str(
+        identity_data.get("avatar_url")
+        or identity_data.get("picture")
+        or user_meta.get("avatar_url")
+        or user_meta.get("picture")
+        or ""
+    ).strip() or None
+    return {
+        "sub": provider_sub[:128],
+        "email": email,
+        "full_name": full_name_raw[:100] or None,
+        "avatar_url": avatar_raw,
+    }
+
+
+def _verify_supabase_pkce_code(code: str, code_verifier: str) -> dict[str, Any]:
+    """Exchange single-use Supabase PKCE authorization code and fetch server-verified user object."""
+    supabase_url = str(getattr(settings, "SUPABASE_URL", "") or "").strip().rstrip("/")
+    anon_key = str(getattr(settings, "SUPABASE_ANON_KEY", "") or "").strip()
+    if not supabase_url or not anon_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "GOOGLE_OAUTH_NOT_CONFIGURED", "message": "Đăng nhập Google chưa được cấu hình trên máy chủ."},
+        )
+    try:
+        with httpx.Client(timeout=_OAUTH_HTTP_TIMEOUT) as client:
+            token_resp = client.post(
+                f"{supabase_url}/auth/v1/token?grant_type=pkce",
+                headers={"apikey": anon_key, "Content-Type": "application/json"},
+                json={"auth_code": code, "code_verifier": code_verifier},
+            )
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "GOOGLE_PROVIDER_UNAVAILABLE", "message": "Không thể kết nối dịch vụ xác thực Google lúc này."},
+        ) from None
+
+    if token_resp.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_OAUTH_CODE", "message": "Mã xác thực Google không hợp lệ, đã dùng hoặc đã hết hạn."},
+        )
+
+    try:
+        token_data = token_resp.json() if token_resp.content else None
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"code": "MALFORMED_PROVIDER_RESPONSE", "message": "Phản hồi đổi mã xác thực Google không đúng định dạng."},
+        ) from None
+
+    access_token = str(token_data.get("access_token") or "").strip() if isinstance(token_data, dict) else ""
+    if not access_token:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"code": "MALFORMED_PROVIDER_RESPONSE", "message": "Không nhận được phiên xác thực hợp lệ từ Google."},
+        )
+
+    try:
+        with httpx.Client(timeout=_OAUTH_HTTP_TIMEOUT) as client:
+            user_resp = client.get(
+                f"{supabase_url}/auth/v1/user",
+                headers={"apikey": anon_key, "Authorization": f"Bearer {access_token}"},
+            )
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "GOOGLE_PROVIDER_UNAVAILABLE", "message": "Không thể xác minh thông tin người dùng Google lúc này."},
+        ) from None
+
+    if user_resp.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_GOOGLE_SESSION", "message": "Phiên xác thực Google không hợp lệ hoặc đã hết hạn."},
+        )
+
+    try:
+        user_obj = user_resp.json() if user_resp.content else None
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"code": "MALFORMED_PROVIDER_RESPONSE", "message": "Dữ liệu tài khoản từ nhà cung cấp Google không đúng định dạng."},
+        ) from None
+
+    return _extract_verified_google_user_from_supabase(user_obj)
+
+
+def google_login_impl(payload: GoogleAuthRequest, db: Session) -> TokenResponse:
+    """Verify Google PKCE code server-side and issue TripWise JWT without unsafe auto-linking."""
+    # Mandatory master switch checked BEFORE any external HTTP call or database access.
+    if not _is_google_oauth_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "GOOGLE_OAUTH_DISABLED",
+                "message": "Đăng nhập bằng Google hiện chưa được kích hoạt trên máy chủ.",
+            },
+        )
+
+    identity = _verify_supabase_pkce_code(payload.code, payload.code_verifier)
+
+    expected_sentinel = f"{_GOOGLE_OAUTH_SENTINEL_PREFIX}{identity['sub']}"
+    safe_avatar: str | None = None
+    if identity.get("avatar_url"):
+        try:
+            safe_avatar = _validate_avatar_url(identity["avatar_url"])
+        except ValueError:
+            safe_avatar = None
+
+    existing = get_user_by_email(db, identity["email"])
+    if existing is not None:
+        # Strict security guard: NEVER silently link a Google login onto an existing local-password
+        # account or a different Google provider subject.
+        if _has_usable_local_password(existing.hashed_password) or existing.hashed_password != expected_sentinel:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "ACCOUNT_LINKING_REQUIRED",
+                    "message": "Email này đã được đăng ký bằng phương thức khác (mật khẩu cục bộ). Vui lòng đăng nhập bằng Email & Mật khẩu để bảo vệ tài khoản.",
+                },
+            )
+        user = existing
+    else:
+        try:
+            user = create_user(
+                db,
+                email=identity["email"],
+                hashed_password=expected_sentinel,
+                full_name=identity.get("full_name"),
+            )
+            if safe_avatar:
+                user.avatar_url = safe_avatar
+                db.commit()
+                db.refresh(user)
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "ACCOUNT_LINKING_REQUIRED",
+                    "message": "Email này đã tồn tại trên hệ thống. Vui lòng đăng nhập bằng phương thức đã đăng ký.",
+                },
+            ) from exc
+
+    token = create_access_token({"sub": user.id})
+    return TokenResponse(access_token=token, user=UserPublic.from_user(user))
 
 
 def update_me_impl(payload: UpdateProfileRequest, db: Session, current_user: User) -> UserPublic:
@@ -532,6 +811,16 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         )
     token = create_access_token({"sub": user.id})
     return TokenResponse(access_token=token, user=UserPublic.from_user(user))
+
+
+@router.get("/google/config")
+def google_auth_config():
+    return get_google_auth_config_impl()
+
+
+@router.post("/google", response_model=TokenResponse)
+def google_login(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
+    return google_login_impl(payload, db)
 
 
 @router.get("/me", response_model=UserPublic)

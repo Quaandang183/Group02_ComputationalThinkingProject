@@ -159,6 +159,20 @@ class Settings(BaseSettings):
     MOBILE_DEEP_LINK_SCHEME: str = "tripwise://"
     ALLOWED_ORIGINS: str = "http://localhost:3000,http://localhost:8081,tripwise://*"
 
+    # Optional Google OAuth / OIDC Sign-In settings (BUG-08)
+    GOOGLE_CLIENT_ID: str = Field(
+        default="",
+        description="Google OAuth 2.0 Web/Mobile Client ID (public identifier for OIDC audience validation)",
+    )
+    GOOGLE_OAUTH_ENABLED: bool = Field(
+        default=False,
+        description="Bật khi Google provider đã được kích hoạt trên Supabase Auth hoặc Google Cloud OAuth",
+    )
+    PLANNING_FALLBACK_ENABLED: bool = Field(
+        default=True,
+        description="Bật cơ chế tự sửa cục bộ + lập lịch từ danh mục xác minh + template khi Gemini gặp lỗi",
+    )
+
     @property
     def cors_origins(self) -> List[str]:
         return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
