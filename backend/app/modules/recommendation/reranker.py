@@ -6,6 +6,7 @@ import csv
 import logging
 import math
 import os
+import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -226,13 +227,23 @@ def recommend_group_places(
     )
 
 
+_REPEATABLE_KINDS = frozenset({
+    "hotel", "resort", "homestay", "hostel", "lodging", "accommodation",
+    "stay", "villa", "bungalow", "hub",
+    "khách sạn", "lưu trú", "nhà nghỉ",
+})
+
+
 def can_repeat_across_days(place: object) -> bool:
     """Permit repeat stops only for lodging and hubs identified by the trusted catalog."""
-    kinds = {"hotel", "resort", "homestay", "hostel", "lodging", "accommodation",
-             "hub", "khách sạn", "lưu trú", "nhà nghỉ"}
+    if normalized(field(place, "kind")) in _REPEATABLE_KINDS:
+        return True
     category = field(place, "category") or field(place, "source_category")
-    labels = {normalized(label) for label in str(category or "").split(",")}
-    return bool(labels & kinds) or normalized(field(place, "kind")) in kinds
+    raw = str(category or "")
+    if not raw.strip():
+        return False
+    segments = {normalized(part) for part in re.split(r"[,/|;]+", raw) if part.strip()}
+    return bool(segments & _REPEATABLE_KINDS)
 
 
 def shortlist_plan_places(

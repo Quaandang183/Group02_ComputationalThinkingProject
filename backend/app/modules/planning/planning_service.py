@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
+import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -12,6 +14,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.core.config import DEFAULT_GEMINI_MODEL, settings
 from app.modules.planning.feasibility_checker import (
@@ -42,6 +45,108 @@ _MAX_RETRY_WAIT = 3.0
 _MIN_RETRY_SECONDS = 10.0
 _RETRYABLE = {408, 429, 500, 502, 503, 504}
 _LOGGER = logging.getLogger(__name__)
+
+_VALIDATE_RESPONSE_REASON_MAP: dict[str, str] = {
+    "Wrong number of itinerary days": "WRONG_DAY_COUNT",
+    "The plan contains a disallowed place": "DISALLOWED_OR_EXCLUDED_PLACE",
+    "The plan omits a required place": "MISSING_REQUIRED_PLACE",
+}
+
+_KNOWN_FINISH_REASONS = frozenset({
+    "FINISH_REASON_UNSPECIFIED",
+    "STOP",
+    "MAX_TOKENS",
+    "SAFETY",
+    "RECITATION",
+    "LANGUAGE",
+    "OTHER",
+    "BLOCKLIST",
+    "PROHIBITED_CONTENT",
+    "SPII",
+    "MALFORMED_FUNCTION_CALL",
+    "IMAGE_SAFETY",
+    "UNEXPECTED_TOOL_CALL",
+})
+
+_KNOWN_SCHEMA_LOC_FIELDS = frozenset({
+    "status",
+    "plan",
+    "failure",
+    "days",
+    "day_number",
+    "stops",
+    "place_id",
+    "start_time",
+    "end_time",
+    "ai_reason",
+    "reason",
+})
+_SAFE_ERR_TYPE_RE = re.compile(r"^[a-z0-9_.-]{1,64}$")
+
+
+def _sanitize_finish_reason(value: object) -> str:
+    """Allowlist known Gemini finishReason tokens; never log arbitrary provider strings."""
+    if isinstance(value, str) and value in _KNOWN_FINISH_REASONS:
+        return value
+    return "UNKNOWN_FINISH_REASON"
+
+
+def _sanitize_pydantic_loc(raw_loc: object) -> str | None:
+    """Allowlist only known schema field names and bounded list indices; mask unknown keys."""
+    if not isinstance(raw_loc, (tuple, list)) or not raw_loc:
+        return None
+    parts: list[str] = []
+    for part in raw_loc[:12]:
+        if type(part) is int and 0 <= part <= 1000:
+            parts.append(str(part))
+        elif isinstance(part, str) and part in _KNOWN_SCHEMA_LOC_FIELDS:
+            parts.append(part)
+        else:
+            parts.append("<unknown_field>")
+    return ".".join(parts)[:96] if parts else None
+
+
+class _PlanValidationError(ValueError):
+    """Sanitized planning validation failure carrying a bounded reason code and safe structural metadata."""
+
+    def __init__(self, reason_code: str, message: str, **meta: object) -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+        self.meta: dict[str, str | int] = {
+            k: v for k, v in meta.items() if isinstance(v, (str, int)) and not isinstance(v, bool)
+        }
+
+
+def _classify_validation_error(exc: BaseException) -> tuple[str, dict[str, str | int]]:
+    """Map a validation exception to a sanitized reason code and safe structural metadata (never raw text/secrets)."""
+    if isinstance(exc, _PlanValidationError):
+        return exc.reason_code, dict(exc.meta)
+    if isinstance(exc, json.JSONDecodeError):
+        return "INVALID_JSON_SYNTAX", {}
+    if isinstance(exc, ValidationError):
+        errs = exc.errors()
+        if any(e.get("type") == "json_invalid" for e in errs):
+            return "INVALID_JSON_SYNTAX", {}
+        meta: dict[str, str | int] = {"error_count": len(errs)}
+        if errs:
+            first = errs[0]
+            raw_type = str(first.get("type") or "")
+            meta["first_error_type"] = raw_type if _SAFE_ERR_TYPE_RE.match(raw_type) else "validation_error"
+            safe_loc = _sanitize_pydantic_loc(first.get("loc"))
+            if safe_loc:
+                meta["first_loc"] = safe_loc
+        return "SCHEMA_VALIDATION_FAILED", meta
+    if isinstance(exc, ValueError):
+        mapped = _VALIDATE_RESPONSE_REASON_MAP.get(str(exc))
+        if mapped:
+            return mapped, {}
+    return "UNEXPECTED_VALIDATION_ERROR", {}
+
+
+def _format_sanitized_meta(meta: Mapping[str, str | int]) -> str:
+    if not meta:
+        return ""
+    return ", " + ", ".join(f"{k}={v}" for k, v in meta.items())
 
 
 def _resolve_gemini_model() -> str:
@@ -241,20 +346,26 @@ async def _request_draft(body: dict, *, model: str | None = None) -> str:
     data = response.json()
     if not isinstance(data, Mapping):
         _LOGGER.warning("Gemini returned non-object payload (model=%s)", resolved_model)
-        raise ValueError("Gemini returned an unexpected payload")
+        raise _PlanValidationError("GEMINI_NON_OBJECT_PAYLOAD", "Gemini returned an unexpected payload")
     candidates = data.get("candidates")
     if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], Mapping):
         _LOGGER.warning("Gemini returned no candidates (model=%s)", resolved_model)
-        raise ValueError("Gemini returned no candidates")
+        raise _PlanValidationError("GEMINI_NO_CANDIDATES", "Gemini returned no candidates")
     result = candidates[0]
     finish_reason = result.get("finishReason")
     if finish_reason not in (None, "STOP"):
-        _LOGGER.warning("Gemini unfinished draft (model=%s, finish_reason=%s)", resolved_model, finish_reason)
-        raise ValueError("Gemini did not finish the draft")
+        safe_finish_reason = _sanitize_finish_reason(finish_reason)
+        _LOGGER.warning("Gemini unfinished draft (model=%s, finish_reason=%s)", resolved_model, safe_finish_reason)
+        raise _PlanValidationError(
+            "GEMINI_UNFINISHED_DRAFT",
+            "Gemini did not finish the draft",
+            finish_reason=safe_finish_reason,
+        )
     content = result.get("content")
     parts = content.get("parts") if isinstance(content, Mapping) else None
     if not isinstance(parts, list):
-        raise ValueError("Gemini response missing content parts")
+        _LOGGER.warning("Gemini response missing content parts (model=%s)", resolved_model)
+        raise _PlanValidationError("GEMINI_MISSING_CONTENT_PARTS", "Gemini response missing content parts")
     text = "".join(
         part.get("text", "")
         for part in parts
@@ -262,7 +373,7 @@ async def _request_draft(body: dict, *, model: str | None = None) -> str:
     )
     if not text.strip():
         _LOGGER.warning("Gemini returned empty text output (model=%s)", resolved_model)
-        raise ValueError("Gemini returned empty draft content")
+        raise _PlanValidationError("GEMINI_EMPTY_TEXT", "Gemini returned empty draft content")
     return text
 
 
@@ -404,25 +515,57 @@ async def generate_plan(
             for day in result.plan.days:
                 if day.day_number in transport_set:
                     if day.stops:
-                        raise ValueError("Transport-only day cannot contain stops")
+                        raise _PlanValidationError(
+                            "TRANSPORT_ONLY_DAY_HAS_STOPS",
+                            "Transport-only day cannot contain stops",
+                            day_number=day.day_number,
+                            stops_count=len(day.stops),
+                        )
                     continue
                 used_today: set[str] = set()
                 for stop in day.stops:
                     place = catalog[stop.place_id]
-                    if stop.place_id in used_today or (
-                        stop.place_id in seen and not place.get("repeatable_across_days")
-                    ):
-                        raise ValueError("Duplicate itinerary place")
-                    if windows is not None and (
-                        day.day_number not in place["available_days"]
-                        or not window_contains(windows.get(day.day_number, ()), stop.start_time, stop.end_time)
-                    ):
-                        raise ValueError("The stop does not fit a Backend activity window")
+                    if stop.place_id in used_today:
+                        raise _PlanValidationError(
+                            "DUPLICATE_PLACE_SAME_DAY",
+                            "Duplicate itinerary place",
+                            day_number=day.day_number,
+                            place_id=stop.place_id,
+                        )
+                    if stop.place_id in seen and not place.get("repeatable_across_days"):
+                        raise _PlanValidationError(
+                            "DUPLICATE_PLACE_ACROSS_DAYS",
+                            "Duplicate itinerary place",
+                            day_number=day.day_number,
+                            place_id=stop.place_id,
+                        )
+                    if windows is not None:
+                        if day.day_number not in place["available_days"]:
+                            raise _PlanValidationError(
+                                "STOP_DAY_UNAVAILABLE",
+                                "The stop does not fit a Backend activity window",
+                                day_number=day.day_number,
+                                place_id=stop.place_id,
+                            )
+                        if not window_contains(windows.get(day.day_number, ()), stop.start_time, stop.end_time):
+                            raise _PlanValidationError(
+                                "OUTSIDE_ACTIVITY_WINDOW",
+                                "The stop does not fit a Backend activity window",
+                                day_number=day.day_number,
+                                place_id=stop.place_id,
+                                slot=f"{stop.start_time}-{stop.end_time}",
+                            )
                     start, end = _minutes(stop.start_time), _minutes(stop.end_time)
                     visit_date = trip_day_date(start_date, day.day_number)
                     full_place = raw_places_by_id.get(stop.place_id, place)
                     if opening_hours_fit(full_place, start, end, visit_date=visit_date) is False:
-                        raise ValueError("The stop is outside known opening hours")
+                        raise _PlanValidationError(
+                            "OUTSIDE_OPENING_HOURS",
+                            "The stop is outside known opening hours",
+                            day_number=day.day_number,
+                            place_id=stop.place_id,
+                            slot=f"{stop.start_time}-{stop.end_time}",
+                        )
                     if stop.place_id not in managed_accom_ids:
                         cost_est = estimate_place_cost(full_place, party_size=party_size)
                         stop_food = is_food_place(full_place)
@@ -453,8 +596,27 @@ async def generate_plan(
                 activities_min_cost > activity_budget_cap
                 or (has_strict_lb and activities_min_cost >= activity_budget_cap)
             ):
-                raise ValueError("Planned activity costs exceed remaining activity budget")
+                raise _PlanValidationError(
+                    "EXCEEDS_ACTIVITY_BUDGET",
+                    "Planned activity costs exceed remaining activity budget",
+                    activities_min_vnd=int(activities_min_cost),
+                    budget_cap_vnd=int(activity_budget_cap),
+                )
         return result
     except (KeyError, IndexError, AttributeError, TypeError, ValueError) as exc:
-        _LOGGER.warning("Gemini plan validation failed (%s)", type(exc).__name__)
-        raise HTTPException(502, "Gemini trả về lịch trình không hợp lệ.") from None
+        reason_code, diag_meta = _classify_validation_error(exc)
+        _LOGGER.warning(
+            "Gemini plan validation failed (model=%s, reason_code=%s, exc=%s%s)",
+            model,
+            reason_code,
+            type(exc).__name__,
+            _format_sanitized_meta(diag_meta),
+        )
+        raise HTTPException(
+            502,
+            detail={
+                "code": "GEMINI_PLAN_VALIDATION_FAILED",
+                "reason_code": reason_code,
+                "message": "Gemini trả về lịch trình không hợp lệ.",
+            },
+        ) from None
