@@ -810,7 +810,7 @@ def repair_gemini_draft(
                         visit_date=vd,
                         desired_start=desired_s,
                         duration_mins=_place_duration_mins(place, default_mins=desired_dur),
-                        min_start=min(morning_floor, day_win[0][0]) if day_win else morning_floor,
+                        min_start=max(morning_floor, day_win[0][0]) if (day_win and day_win[-1][1] - max(morning_floor, day_win[0][0]) >= _MIN_SLOT_DURATION_MINS) else (day_win[0][0] if day_win else morning_floor),
                         max_end=cutoff_mins,
                     )
                     if resched is not None:
@@ -948,7 +948,7 @@ def repair_gemini_draft(
                 visit_date=vd,
                 desired_start=None,
                 duration_mins=90,
-                min_start=min(morning_floor, day_win[0][0]) if day_win else 0,
+                min_start=max(morning_floor, day_win[0][0]) if (day_win and day_win[-1][1] - max(morning_floor, day_win[0][0]) >= _MIN_SLOT_DURATION_MINS) else (day_win[0][0] if day_win else 0),
                 max_end=cutoff_mins,
                 party_size=party_size,
                 managed_accom_ids=managed_accom_ids,
@@ -1042,7 +1042,12 @@ def _build_session_plan_for_day(
         sessions.append({"role": "evening_cafe", "desired_start": 19 * 60 + 45, "duration": 75, "min_start": 19 * 60 + 15, "prefer_food": False, "prefer_cafe": True, "tags": ("cà phê", "cafe", "chợ", "ngắm cảnh")})
 
     if not sessions:
-        sessions.append({"role": "sightseeing", "desired_start": max(earliest_w, morning_floor if earliest_w + 60 < latest_w else earliest_w), "duration": 90, "min_start": earliest_w, "prefer_food": False, "prefer_cafe": False, "tags": ()})
+        fallback_min_start = (
+            max(earliest_w, morning_floor)
+            if latest_w - max(earliest_w, morning_floor) >= _MIN_SLOT_DURATION_MINS
+            else earliest_w
+        )
+        sessions.append({"role": "sightseeing", "desired_start": fallback_min_start, "duration": 90, "min_start": fallback_min_start, "prefer_food": False, "prefer_cafe": False, "tags": ()})
     return sessions
 
 
@@ -1482,17 +1487,23 @@ async def generate_reliable_plan(
             stage_a_post_failure_reason = post_err
             raw_for_repair = outcome.response.model_dump(mode="json")
         else:
-            # Deterministic pre-Gemini or provider no_plan (e.g. empty catalog / impossible windows)
-            return ReliablePlanResult(
-                response=outcome.response,
-                generation_source="NONE",
-                diagnostics=_make_diag(
-                    "NONE",
-                    fallback_reason=None,
-                    repair_attempts=0,
-                    validation_outcome="INFEASIBLE",
-                ),
-            )
+            # Distinguish deterministic pre-Gemini infeasibility (provider_attempts == 0)
+            # from provider-returned no_plan (provider_attempts > 0).
+            if outcome.provider_attempts == 0 or not fallback_on:
+                return ReliablePlanResult(
+                    response=outcome.response,
+                    generation_source="NONE",
+                    diagnostics=_make_diag(
+                        "NONE",
+                        fallback_reason=None,
+                        repair_attempts=0,
+                        validation_outcome="INFEASIBLE",
+                    ),
+                )
+            # Provider returned no_plan while pre-Gemini checks found feasible catalog/windows:
+            # fall through to Stage C (LOCAL_PLANNER) / Stage D (CURATED_TEMPLATE) with 0 extra Gemini calls.
+            stage_a_post_failure_reason = "GEMINI_NO_PLAN"
+            raw_for_repair = None
 
     # Stage A failed or failed downstream feasibility validation
     fallback_reason = stage_a_post_failure_reason or outcome.reason_code or "PROVIDER_FAILURE"

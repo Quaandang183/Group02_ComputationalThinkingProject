@@ -33,6 +33,7 @@ from app.modules.planning.prompts import (
     validate_planning_response,
 )
 from app.modules.planning.schedule_constraints import (
+    DEFAULT_DAILY_ACTIVITY_END_MINS,
     apply_daily_scheduling_cutoff,
     format_clock,
     format_end_clock,
@@ -730,14 +731,42 @@ async def attempt_gemini_plan(
             if isinstance(stay, Mapping) and stay.get("booking_status") != "CANCELLED" and stay.get("place_id"):
                 managed_accom_ids.add(str(stay["place_id"]))
 
-    if not catalog or required - catalog.keys() or (
+    # Upfront cutoff vs opening-hours infeasibility check when no explicit activity_windows are supplied:
+    # if no catalog place can open before cutoff_mins on an active day, fail cleanly with 0 Gemini calls.
+    cutoff_blocks_all_places = False
+    if windows is None and not explicit_client_windows and cutoff_mins < DEFAULT_DAILY_ACTIVITY_END_MINS and catalog:
+        from app.modules.planning.opening_hours_service import available_intervals_for_day
+
+        for day_num in effective_active_days:
+            vdate = trip_day_date(start_date, day_num)
+            any_open_before_cutoff = False
+            for pid, place_item in catalog.items():
+                full_p = raw_places_by_id.get(pid, place_item)
+                intervals = available_intervals_for_day(full_p, vdate)
+                if intervals is None:
+                    any_open_before_cutoff = True
+                    break
+                if any(min(iv_end, cutoff_mins) - iv_start >= 15 for iv_start, iv_end in intervals):
+                    any_open_before_cutoff = True
+                    break
+            if not any_open_before_cutoff:
+                cutoff_blocks_all_places = True
+                break
+
+    if not catalog or required - catalog.keys() or cutoff_blocks_all_places or (
         windows is not None and (
             any(not any(day in place["available_days"] for place in places) for day in windows)
         )
     ):
+        reason_msg = (
+            f"Không có địa điểm nào mở cửa trước giới hạn kết thúc ngày ({format_end_clock(cutoff_mins)}). "
+            "Vui lòng điều chỉnh giờ kết thúc ngày hoặc ghi chú lịch trình."
+            if cutoff_blocks_all_places
+            else "Chưa đủ điểm phù hợp hoặc khung giờ rảnh để xếp lịch cho từng ngày."
+        )
         resp = PlanningResponse.model_validate({
             "status": "no_plan", "plan": None,
-            "failure": {"reason": "Chưa đủ điểm phù hợp hoặc khung giờ rảnh để xếp lịch cho từng ngày."},
+            "failure": {"reason": reason_msg},
         })
         return GeminiAttemptOutcome(
             response=resp, raw_draft_dict=None, failure_kind=None, reason_code=None,

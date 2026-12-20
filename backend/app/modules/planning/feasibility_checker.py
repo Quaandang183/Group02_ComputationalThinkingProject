@@ -618,8 +618,12 @@ async def check_plan_feasibility(
                     cutoff_mins=cutoff_mins,
                     preserve_explicit_client_windows=False,
                 )
-            elif daily[1] > cutoff_mins and daily[0] < cutoff_mins:
-                daily = (daily[0], cutoff_mins)
+            elif daily[1] > cutoff_mins:
+                if daily[0] < cutoff_mins:
+                    daily = (daily[0], cutoff_mins)
+                else:
+                    # Cutoff eliminates the entire daily window — NEVER restore the old window.
+                    windows = {day_idx: [] for day_idx in range(1, len(days) + 1)}
     forecast_map = {str(item.get("date")): item for item in forecasts or []}
     report = FeasibilityReport(True, True, [], [], 0, 0, 0, _cost_complete=True)
     route_cache = {}

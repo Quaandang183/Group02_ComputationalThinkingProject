@@ -155,12 +155,13 @@ def resolve_daily_scheduling_cutoff(
         if _NO_LATE_NIGHT_RE.search(lowered):
             has_no_late_guard = True
 
-        # 1) Explicit early-finish clocks (12:00..21:59) attached to end-of-day verbs.
+        # 1) Explicit early-finish clocks (00:01..21:59) attached to explicit end-of-day verbs.
+        # Respects explicit morning end-of-day times (e.g. "Kết thúc ngày lúc 07:30"); never matches meals/arrivals/check-in/temporary rest.
         for match in _EARLY_FINISH_CLOCK_RE.finditer(lowered):
             mins = _parse_clock_match(match.group(1), match.group(2))
             if mins is None:
                 continue
-            if 12 * 60 <= mins < default_end_mins:
+            if 0 < mins < default_end_mins:
                 matched_text = match.group(0)
                 prefix_before = lowered[:match.start()]
                 suffix_after = lowered[match.end():]
