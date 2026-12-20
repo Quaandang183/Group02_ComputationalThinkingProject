@@ -677,6 +677,7 @@ def test_s22_concurrent_schedule_change_during_ai_generate_returns_409(env, monk
 
 def test_s23_gemini_timeout_preserves_existing_itinerary_and_schedule(env, monkeypatch):
     """S23: Gemini timeout returns 503 and preserves existing itinerary and schedule metadata."""
+    monkeypatch.setattr(planning_service.settings, "PLANNING_FALLBACK_ENABLED", False)
     client, _, _ = env
 
     async def no_sleep(_s):

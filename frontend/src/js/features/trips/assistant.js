@@ -17,10 +17,64 @@ const QUICK_PROMPTS = [
   'Tóm tắt ngân sách'
 ];
 
+function formatInlineSafeMarkdown(escapedText) {
+  return String(escapedText || '').replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+}
+
 function formatAssistantMessageHtml(text) {
-  return escapeHtml(String(text || ''))
-    .replace(/\n{2,}/g, '<br><br>')
-    .replace(/\n/g, '<br>');
+  const raw = String(text || '').replace(/\r\n?/g, '\n').trim();
+  if (!raw) return '';
+
+  const lines = raw.split('\n');
+  const htmlParts = [];
+  let listItems = [];
+
+  const flushList = () => {
+    if (listItems.length > 0) {
+      htmlParts.push(`<ul class="tw-assistant-list">${listItems.join('')}</ul>`);
+      listItems = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushList();
+      continue;
+    }
+
+    // Markdown heading (### Tiêu đề) or standalone bold heading (**Tiêu đề**)
+    const mdHeading = trimmed.match(/^#{1,4}\s+(.+)$/);
+    const boldHeading = trimmed.match(/^\*\*([^*\n]+)\*\*:?$/);
+    if (mdHeading || boldHeading) {
+      flushList();
+      const headingText = mdHeading ? mdHeading[1] : boldHeading[1];
+      htmlParts.push(`<div class="tw-assistant-heading">${escapeHtml(headingText)}</div>`);
+      continue;
+    }
+
+    // Bullet item (- item, • item, * item)
+    const bulletMatch = trimmed.match(/^(?:[-•*])\s+(.+)$/);
+    if (bulletMatch) {
+      listItems.push(`<li>${formatInlineSafeMarkdown(escapeHtml(bulletMatch[1]))}</li>`);
+      continue;
+    }
+
+    flushList();
+    htmlParts.push(`<p class="tw-assistant-para">${formatInlineSafeMarkdown(escapeHtml(trimmed))}</p>`);
+  }
+
+  flushList();
+  return htmlParts.join('');
+}
+
+function normalizeForDedup(value) {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function getCurrentTripContext() {
@@ -221,14 +275,23 @@ function initTripAssistant() {
       payload?.message ||
       'Tôi đã ghi nhận câu hỏi nhưng chưa có dữ liệu chi tiết cho yêu cầu này.';
     const extraNotes = Array.isArray(payload?.suggestions) ? payload.suggestions.slice(0, 3) : [];
-    const reminders = Array.isArray(payload?.reminders) ? payload.reminders.filter(Boolean).slice(0, 4) : [];
+    const replyNorm = normalizeForDedup(replyText);
+    const reminders = Array.isArray(payload?.reminders)
+      ? payload.reminders
+          .filter(Boolean)
+          .filter((r) => {
+            const normItem = normalizeForDedup(r);
+            return normItem && !replyNorm.includes(normItem);
+          })
+          .slice(0, 5)
+      : [];
     const proposals = Array.isArray(payload?.proposals) ? payload.proposals.filter(Boolean) : [];
     const warningText = payload?.warning || '';
 
     const remindersHtml = reminders.length > 0
-      ? `<div class="tw-assistant-meta-note" data-assistant-reminders="true">${reminders
-          .map((r) => `<div>• ${escapeHtml(r)}</div>`)
-          .join('')}</div>`
+      ? `<div class="tw-assistant-meta-note" data-assistant-reminders="true"><ul class="tw-assistant-list">${reminders
+          .map((r) => `<li>${escapeHtml(r)}</li>`)
+          .join('')}</ul></div>`
       : '';
 
     const proposalsHtml = proposals.length > 0

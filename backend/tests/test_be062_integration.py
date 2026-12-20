@@ -368,6 +368,7 @@ def test_t01_t02_t05_t07_t08_t18_t19_t20_full_journey_serialized_gemini_regenera
 
 def test_t03_t04_t06_budget_exceeded_unknown_stay_and_all_transport_only(client, db_session, monkeypatch):
     """T03: logistics exceeds budget; T04: unknown stay price; T06: all-transport-only trip."""
+    monkeypatch.setattr(planning_service.settings, "PLANNING_FALLBACK_ENABLED", False)
     places = _seed_real_dalat_catalog_and_clusters(db_session)
     free_ids = _pick_free_24h_sightseeing(db_session, places, 2)
     paid_place = next(
@@ -534,6 +535,7 @@ def test_t09_t10_t14_t15_reject_closed_insufficient_travel_fake_id_timeout_and_m
     client, db_session, monkeypatch
 ):
     """T09 (closed weekday), T10 (insufficient verified travel time), T14 (fake place_id), T15 (timeout & malformed JSON)."""
+    monkeypatch.setattr(planning_service.settings, "PLANNING_FALLBACK_ENABLED", False)
     places = _seed_real_dalat_catalog_and_clusters(db_session)
     free_ids = _pick_free_24h_sightseeing(db_session, places, 2)
     _, owner_h = _create_user(db_session, "t09_owner@example.com", "Chủ T09")

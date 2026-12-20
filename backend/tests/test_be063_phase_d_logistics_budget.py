@@ -1299,7 +1299,9 @@ def test_r2_6_d02_travel_aware_prompt_annotation_and_boundary_stops(client, db_s
         resp = client.post("/api/v1/trips/generate", json=d02_req, headers=headers)
         return resp, calls, seen_guidance
 
-    # Invalid off-site boundary stop at exact 14:45 -> rejected HTTP 422, ONLY 1 Gemini call (no extra requests)
+    # Invalid off-site boundary stop at exact 14:45 -> rejected HTTP 422 (with fallback off), ONLY 1 Gemini call
+    from app.core.config import settings as _cfg
+    monkeypatch.setattr(_cfg, "PLANNING_FALLBACK_ENABLED", False)
     resp_bad, calls_bad, guidance_bad = _run_with_mocked_start_time("14:45", "16:00")
     assert resp_bad.status_code == 422, resp_bad.text
     assert calls_bad == 1

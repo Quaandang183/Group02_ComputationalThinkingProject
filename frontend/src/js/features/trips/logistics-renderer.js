@@ -133,10 +133,90 @@ const FIXED_EVENT_TYPE_LABELS = {
   OTHER: 'Sự kiện cố định'
 };
 
+function formatMeetingInline(leg, meetings, isReturn) {
+  const meetIso = extractIsoDateTimeLiteral(leg?.meeting_at);
+  let meetTime = meetIso.time || '';
+  let meetLoc = String(leg?.meeting_location || '').trim();
+  if (!meetTime && Array.isArray(meetings) && meetings.length > 0) {
+    const legDate = leg?.departure_date || '';
+    const matched = meetings.find((mp) => {
+      if (legDate && mp?.date && mp.date === legDate) return true;
+      const loc = String(mp?.location || '').trim().toLowerCase();
+      const depLoc = String(leg?.from_station || '').trim().toLowerCase();
+      return Boolean(loc && depLoc && loc.includes(depLoc));
+    }) || (!isReturn ? meetings[0] : null);
+    if (matched) {
+      meetTime = matched.time || '';
+      if (!meetLoc) meetLoc = String(matched.location || '').trim();
+    }
+  }
+  if (!meetTime && !meetLoc) return '';
+  if (meetTime && meetLoc) return `Tập trung ${meetTime} tại ${meetLoc}`;
+  return meetTime ? `Tập trung lúc ${meetTime}` : `Điểm đón: ${meetLoc}`;
+}
+
+function renderTransportGroupItems(legs, { isReturn, trip, meetings, originLabel, destLabel, editableBooking }) {
+  const count = legs.length;
+  return legs
+    .map((leg, idx) => {
+      const seq = idx + 1;
+      const isCancelled = String(leg.booking_status || '').toUpperCase() === 'CANCELLED';
+      const isNotRequired = String(leg.booking_status || '').toUpperCase() === 'NOT_REQUIRED';
+      const targetKey = isReturn
+        ? count > 1
+          ? `return_leg_${seq}`
+          : 'return_leg'
+        : count > 1
+          ? `outbound_leg_${seq}`
+          : 'outbound_leg';
+      const providerLine = [leg.provider_name, leg.mode_label || leg.mode || trip.transport_mode]
+        .filter(Boolean)
+        .join(' · ');
+      const routeMain = `${leg.from_station || (isReturn ? destLabel : originLabel)} → ${leg.to_station || (isReturn ? originLabel : destLabel)}`;
+      const scheduleLine = formatLegScheduleHonest(leg);
+      const meetingLine = formatMeetingInline(leg, meetings, isReturn);
+      const mismatchLine =
+        leg.schedule_time_mismatch && leg.requested_departure_time && leg.catalog_departure_time
+          ? `Giờ bạn chọn: ${leg.requested_departure_time} · Danh mục tham khảo: ${leg.catalog_departure_time}`
+          : '';
+      const costLine = isCancelled
+        ? 'Đã hủy'
+        : formatCostOrRange(leg.estimated_cost, leg.total_cost_min, leg.total_cost_max);
+      const legHref = getSafeExternalHref(
+        leg.lookup_url,
+        buildExternalLookupUrl('transport', {
+          originCity: isReturn ? trip.destination : trip.origin_city,
+          destination: isReturn ? trip.origin_city : trip.destination,
+          startDate: leg.departure_date || (isReturn ? trip.end_date : trip.start_date),
+          transportMode: leg.mode || trip.transport_mode
+        })
+      );
+
+      return `
+        <div class="tw-logistics-row ${isCancelled ? 'is-cancelled' : ''}" data-logistics-block="${isReturn ? 'return_leg' : 'outbound_leg'}" data-transport-id="${escapeHtml(leg.booking_id || leg.transport_id || `leg_${idx}`)}" data-booking-status="${escapeHtml(String(leg.booking_status || '').toUpperCase())}">
+          <div class="tw-logistics-row-top">
+            <span class="tw-logistics-row-label">${escapeHtml(providerLine || (isReturn ? 'Phương tiện chiều về' : 'Phương tiện chiều đi'))}</span>
+            ${leg.is_overnight ? '<span class="tw-overnight-pill">Qua đêm</span>' : ''}
+          </div>
+          <div class="tw-logistics-row-main" ${isCancelled ? 'style="text-decoration:line-through;opacity:0.7;"' : ''}>${escapeHtml(routeMain)}</div>
+          <div class="tw-logistics-row-sub">${escapeHtml(scheduleLine)}</div>
+          ${meetingLine ? `<div class="tw-logistics-row-sub">${escapeHtml(meetingLine)}</div>` : ''}
+          ${mismatchLine ? `<div class="tw-logistics-row-sub tw-logistics-time-note">${escapeHtml(mismatchLine)}</div>` : ''}
+          <div class="tw-logistics-row-sub">Giá tham khảo: <strong>${escapeHtml(costLine)}</strong></div>
+          <div class="tw-logistics-row-footer">
+            ${renderBookingControlHtml(targetKey, leg.booking_status || trip.booking_status, editableBooking, leg.booking_id || leg.transport_id || '')}
+            ${!isCancelled && !isNotRequired ? `<a href="${escapeHtml(legHref)}" class="tw-lookup-link" target="_blank" rel="noopener noreferrer">${isReturn ? 'Tra cứu vé về ↗' : 'Tra cứu vé đi ↗'}</a>` : ''}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
 /**
- * Render thẻ Thông tin toàn chuyến đi:
- * Render ĐẦY ĐỦ tất cả điểm tập trung, tất cả chặng di chuyển (kể cả CANCELLED / NOT_REQUIRED),
- * tất cả chỗ lưu trú, sự kiện cố định độc lập và chi phí chi tiết.
+ * Render thẻ "Gợi ý đặt chỗ" rút gọn & đóng/mở (mặc định thu gọn):
+ * Chỉ gồm tối đa 3 nhóm chính: 1. Chuyến đi, 2. Chuyến về, 3. Nơi lưu trú.
+ * Hợp nhất thông tin điểm tập trung vào chặng di chuyển tương ứng, chuyển chi tiết chi phí sang mục Ngân sách.
  */
 export function renderTripLogisticsCard(containerEl, trip, options = {}) {
   const { editableBooking = false, onBookingChange = null } = options || {};
@@ -162,6 +242,9 @@ export function renderTripLogisticsCard(containerEl, trip, options = {}) {
           trip.return_leg ? { direction: 'RETURN', ...trip.return_leg } : null
         ].filter(Boolean);
 
+  const outboundLegs = transportLegs.filter((l) => String(l.direction || '').toUpperCase() !== 'RETURN');
+  const returnLegs = transportLegs.filter((l) => String(l.direction || '').toUpperCase() === 'RETURN');
+
   const stays =
     Array.isArray(trip.accommodation_stays) && trip.accommodation_stays.length > 0
       ? trip.accommodation_stays
@@ -169,23 +252,8 @@ export function renderTripLogisticsCard(containerEl, trip, options = {}) {
         ? [trip.stay]
         : [];
 
-  const standaloneFixedEvents = (Array.isArray(trip.fixed_events) ? trip.fixed_events : []).filter((ev) => {
-    const et = String(ev?.event_type || '').toUpperCase();
-    return et && !['MEETING', 'OUTBOUND_TRANSPORT', 'RETURN_TRANSPORT', 'HOTEL_CHECKIN', 'HOTEL_CHECKOUT'].includes(et);
-  });
-
-  const breakdown = Array.isArray(trip.cost_breakdown) ? trip.cost_breakdown : [];
-
-  const hasAny = Boolean(
-    trip.origin_city ||
-    meetings.length > 0 ||
-    transportLegs.length > 0 ||
-    stays.length > 0 ||
-    standaloneFixedEvents.length > 0 ||
-    breakdown.length > 0
-  );
-
-  if (!hasAny) {
+  const totalBookingItems = outboundLegs.length + returnLegs.length + stays.length;
+  if (totalBookingItems === 0) {
     containerEl.style.display = 'none';
     containerEl.innerHTML = '';
     return;
@@ -193,183 +261,138 @@ export function renderTripLogisticsCard(containerEl, trip, options = {}) {
 
   const originLabel = trip.origin_city || trip.origin_address || 'Chưa rõ điểm xuất phát';
   const destLabel = String(trip.destination || '').split(',')[0].trim() || 'Điểm đến';
-  const rows = [];
+  const groupsHtml = [];
 
-  // 1. Tất cả điểm & giờ tập trung
-  meetings.forEach((mp, idx) => {
-    const mpDate = mp.date ? ` · ${formatShortDateVN(mp.date)}` : '';
-    const dayTag = mp.day_number ? `Ngày ${mp.day_number}` : '';
-    const timeAndDate = [mp.time || 'Chưa rõ giờ', dayTag ? `(${dayTag}${mpDate})` : mpDate ? `(${mpDate.replace(/^ · /, '')})` : '']
-      .filter(Boolean)
-      .join(' ');
-    const heading = meetings.length > 1 ? `Điểm & giờ tập trung #${idx + 1}` : 'Điểm & giờ tập trung';
-    rows.push(`
-      <div class="tw-logistics-row" data-logistics-block="meeting_point" data-meeting-index="${idx}">
-        <div class="tw-logistics-row-top">
-          <span class="tw-logistics-row-label">${escapeHtml(heading)}</span>
-          ${renderTrustBadgeHtml(mp.data_status || (mp.time ? 'estimated' : 'unknown'))}
-        </div>
-        <div class="tw-logistics-row-main">${escapeHtml(timeAndDate)} · ${escapeHtml(mp.location || mp.title || originLabel)}</div>
-        ${mp.note ? `<div class="tw-logistics-row-sub">${escapeHtml(mp.note)}</div>` : ''}
-      </div>
+  // 1. Chuyến đi
+  if (outboundLegs.length > 0) {
+    groupsHtml.push(`
+      <section class="tw-booking-group" data-booking-group="outbound">
+        <h3 class="tw-booking-group-title">Chuyến đi</h3>
+        ${renderTransportGroupItems(outboundLegs, {
+          isReturn: false,
+          trip,
+          meetings,
+          originLabel,
+          destLabel,
+          editableBooking
+        })}
+      </section>
     `);
-  });
+  }
 
-  // 2. Tất cả chặng di chuyển (outbound trước, return sau, giữ đủ mọi chặng kể cả CANCELLED / NOT_REQUIRED)
-  const orderedLegs = [
-    ...transportLegs.filter((l) => String(l.direction || '').toUpperCase() !== 'RETURN'),
-    ...transportLegs.filter((l) => String(l.direction || '').toUpperCase() === 'RETURN')
-  ];
-  const outboundCount = orderedLegs.filter((l) => String(l.direction || '').toUpperCase() !== 'RETURN').length;
-  const returnCount = orderedLegs.filter((l) => String(l.direction || '').toUpperCase() === 'RETURN').length;
-  let outSeq = 0;
-  let retSeq = 0;
-
-  orderedLegs.forEach((leg, idx) => {
-    const isReturn = String(leg.direction || '').toUpperCase() === 'RETURN';
-    if (isReturn) retSeq += 1;
-    else outSeq += 1;
-    const isCancelled = String(leg.booking_status || '').toUpperCase() === 'CANCELLED';
-    const isNotRequired = String(leg.booking_status || '').toUpperCase() === 'NOT_REQUIRED';
-    const targetKey = isReturn
-      ? returnCount > 1
-        ? `return_leg_${retSeq}`
-        : 'return_leg'
-      : outboundCount > 1
-        ? `outbound_leg_${outSeq}`
-        : 'outbound_leg';
-    const dirTitle = isReturn
-      ? returnCount > 1
-        ? `Chặng về #${retSeq}`
-        : 'Chặng về'
-      : outboundCount > 1
-        ? `Chặng đi #${outSeq}`
-        : 'Chặng đi';
-    const legHref = getSafeExternalHref(
-      leg.lookup_url,
-      buildExternalLookupUrl('transport', {
-        originCity: isReturn ? trip.destination : trip.origin_city,
-        destination: isReturn ? trip.origin_city : trip.destination,
-        startDate: leg.departure_date || (isReturn ? trip.end_date : trip.start_date),
-        transportMode: leg.mode || trip.transport_mode
-      })
-    );
-    const scheduleLine = formatLegScheduleHonest(leg);
-    const routeMain = `${leg.from_station || (isReturn ? destLabel : originLabel)} → ${leg.to_station || (isReturn ? originLabel : destLabel)}`;
-    const costLine = isCancelled
-      ? 'Đã hủy (không tính vào chi phí)'
-      : formatCostOrRange(leg.estimated_cost, leg.total_cost_min, leg.total_cost_max);
-
-    rows.push(`
-      <div class="tw-logistics-row ${isCancelled ? 'is-cancelled' : ''}" data-logistics-block="${isReturn ? 'return_leg' : 'outbound_leg'}" data-transport-id="${escapeHtml(leg.booking_id || leg.transport_id || `leg_${idx}`)}" data-booking-status="${escapeHtml(String(leg.booking_status || '').toUpperCase())}">
-        <div class="tw-logistics-row-top">
-          <span class="tw-logistics-row-label">${escapeHtml(dirTitle)} · ${escapeHtml(leg.mode_label || leg.mode || trip.transport_mode || 'Di chuyển')}</span>
-          <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
-            ${leg.is_overnight ? '<span class="tw-overnight-pill">Chặng qua đêm</span>' : ''}
-            ${isCancelled ? '<span class="tw-booking-pill is-unbooked">Đã hủy</span>' : ''}
-            ${renderTrustBadgeHtml(leg.data_status || (leg.estimated_cost != null ? 'estimated' : 'unknown'))}
-          </div>
-        </div>
-        <div class="tw-logistics-row-main" ${isCancelled ? 'style="text-decoration:line-through;opacity:0.7;"' : ''}>${escapeHtml(routeMain)}</div>
-        <div class="tw-logistics-row-sub">Khởi hành / Đến nơi: <strong>${escapeHtml(scheduleLine)}</strong> · Chi phí: <strong>${escapeHtml(costLine)}</strong></div>
-        <div class="tw-logistics-row-footer">
-          ${renderBookingControlHtml(targetKey, leg.booking_status || trip.booking_status, editableBooking, leg.booking_id || leg.transport_id || '')}
-          ${!isCancelled && !isNotRequired ? `<a href="${escapeHtml(legHref)}" class="tw-lookup-link" target="_blank" rel="noopener noreferrer">${isReturn ? 'Tra cứu vé về ↗' : 'Tra cứu vé đi ↗'}</a>` : ''}
-        </div>
-      </div>
+  // 2. Chuyến về
+  if (returnLegs.length > 0) {
+    groupsHtml.push(`
+      <section class="tw-booking-group" data-booking-group="return">
+        <h3 class="tw-booking-group-title">Chuyến về</h3>
+        ${renderTransportGroupItems(returnLegs, {
+          isReturn: true,
+          trip,
+          meetings,
+          originLabel,
+          destLabel,
+          editableBooking
+        })}
+      </section>
     `);
-  });
+  }
 
-  // 3. Tất cả nơi lưu trú (KHÔNG bịa 14:00 / 12:00 khi thiếu dữ liệu)
-  stays.forEach((stay, idx) => {
-    const isCancelled = String(stay.booking_status || '').toUpperCase() === 'CANCELLED';
-    const isNotRequired = String(stay.booking_status || '').toUpperCase() === 'NOT_REQUIRED';
-    const targetKey = stays.length > 1 ? `stay_${idx + 1}` : 'stay';
-    const stayHref = getSafeExternalHref(
-      stay.lookup_url,
-      buildExternalLookupUrl('stay', {
-        destination: trip.destination,
-        startDate: stay.check_in_date || trip.start_date,
-        endDate: stay.check_out_date || trip.end_date,
-        stayName: stay.name || stay.type
-      })
-    );
-    const roomsPart = stay.rooms !== null && stay.rooms !== undefined ? `${stay.rooms} phòng` : 'Chưa rõ số phòng';
-    const nightsPart = stay.nights !== null && stay.nights !== undefined ? `${stay.nights} đêm` : 'Chưa rõ số đêm';
-    const roomsInfo = `${roomsPart} · ${nightsPart}`;
-    const checkInOut = formatStayCheckInOutHonest(stay);
-    const stayHeading = stays.length > 1 ? `Nơi lưu trú #${idx + 1} (${roomsInfo})` : `Nơi lưu trú (${roomsInfo})`;
-    const costLine = isCancelled
-      ? 'Đã hủy (không tính vào chi phí)'
-      : formatCostOrRange(stay.estimated_cost, stay.total_cost_min, stay.total_cost_max);
+  // 3. Nơi lưu trú
+  if (stays.length > 0) {
+    const staysHtml = stays
+      .map((stay, idx) => {
+        const isCancelled = String(stay.booking_status || '').toUpperCase() === 'CANCELLED';
+        const isNotRequired = String(stay.booking_status || '').toUpperCase() === 'NOT_REQUIRED';
+        const targetKey = stays.length > 1 ? `stay_${idx + 1}` : 'stay';
+        const stayHref = getSafeExternalHref(
+          stay.lookup_url,
+          buildExternalLookupUrl('stay', {
+            destination: trip.destination,
+            startDate: stay.check_in_date || trip.start_date,
+            endDate: stay.check_out_date || trip.end_date,
+            stayName: stay.name || stay.type
+          })
+        );
+        const roomsPart = stay.rooms !== null && stay.rooms !== undefined ? `${stay.rooms} phòng` : 'Chưa rõ số phòng';
+        const nightsPart = stay.nights !== null && stay.nights !== undefined ? `${stay.nights} đêm` : 'Chưa rõ số đêm';
+        const checkInOut = formatStayCheckInOutHonest(stay);
+        const costLine = isCancelled
+          ? 'Đã hủy'
+          : formatCostOrRange(stay.estimated_cost, stay.total_cost_min, stay.total_cost_max);
 
-    rows.push(`
-      <div class="tw-logistics-row ${isCancelled ? 'is-cancelled' : ''}" data-logistics-block="stay" data-accommodation-id="${escapeHtml(stay.booking_id || stay.accommodation_id || `stay_${idx}`)}" data-booking-status="${escapeHtml(String(stay.booking_status || '').toUpperCase())}">
-        <div class="tw-logistics-row-top">
-          <span class="tw-logistics-row-label">${escapeHtml(stayHeading)}</span>
-          <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
-            ${isCancelled ? '<span class="tw-booking-pill is-unbooked">Đã hủy</span>' : ''}
-            ${renderTrustBadgeHtml(stay.data_status || (stay.estimated_cost != null ? 'estimated' : 'unknown'))}
-          </div>
-        </div>
-        <div class="tw-logistics-row-main" ${isCancelled ? 'style="text-decoration:line-through;opacity:0.7;"' : ''}>${escapeHtml(stay.name || stay.type || 'Lưu trú địa phương')}</div>
-        <div class="tw-logistics-row-sub">${escapeHtml(checkInOut)} · Dự kiến: <strong>${escapeHtml(costLine)}</strong></div>
-        <div class="tw-logistics-row-footer">
-          ${renderBookingControlHtml(targetKey, stay.booking_status || trip.booking_status, editableBooking, stay.booking_id || stay.accommodation_id || '')}
-          ${!isCancelled && !isNotRequired ? `<a href="${escapeHtml(stayHref)}" class="tw-lookup-link" target="_blank" rel="noopener noreferrer">Tra cứu phòng ↗</a>` : ''}
-        </div>
-      </div>
-    `);
-  });
-
-  // 4. Các sự kiện cố định độc lập (TRANSFER, LUGGAGE_DROP, PERSONAL_BLOCK...)
-  standaloneFixedEvents.forEach((ev, idx) => {
-    const s = extractIsoDateTimeLiteral(ev.start_at);
-    const e = extractIsoDateTimeLiteral(ev.end_at);
-    const et = String(ev.event_type || 'OTHER').toUpperCase();
-    const timeRange = s.time
-      ? `${s.time}${e.time ? ` – ${e.time}` : ''}${s.date ? ` (${formatShortDateVN(s.date)})` : ''}`
-      : 'Chưa rõ ngày/giờ';
-    rows.push(`
-      <div class="tw-logistics-row" data-logistics-block="fixed_event" data-event-id="${escapeHtml(ev.event_id || `fe_${idx}`)}">
-        <div class="tw-logistics-row-top">
-          <span class="tw-logistics-row-label">${escapeHtml(FIXED_EVENT_TYPE_LABELS[et] || 'Sự kiện cố định')}</span>
-          ${renderTrustBadgeHtml('estimated')}
-        </div>
-        <div class="tw-logistics-row-main">${escapeHtml(ev.title || FIXED_EVENT_TYPE_LABELS[et] || 'Sự kiện cố định')}</div>
-        <div class="tw-logistics-row-sub">${escapeHtml(timeRange)}${ev.location_name ? ` · ${escapeHtml(ev.location_name)}` : ''}</div>
-      </div>
-    `);
-  });
-
-  const breakdownHtml = breakdown.length > 0
-    ? `
-      <div class="tw-cost-breakdown-box" data-logistics-block="cost_breakdown">
-        <div class="tw-cost-breakdown-title">Chi phí chi tiết theo nhóm (tham khảo &amp; xác minh)</div>
-        ${breakdown.map((c) => `
-          <div class="tw-cost-breakdown-row">
-            <div class="tw-cost-breakdown-left">
-              <span>${escapeHtml(c.label || c.key)}</span>
-              ${renderTrustBadgeHtml(c.data_status || (c.amount != null ? 'estimated' : 'unknown'))}
+        return `
+          <div class="tw-logistics-row ${isCancelled ? 'is-cancelled' : ''}" data-logistics-block="stay" data-accommodation-id="${escapeHtml(stay.booking_id || stay.accommodation_id || `stay_${idx}`)}" data-booking-status="${escapeHtml(String(stay.booking_status || '').toUpperCase())}">
+            <div class="tw-logistics-row-top">
+              <span class="tw-logistics-row-main" ${isCancelled ? 'style="text-decoration:line-through;opacity:0.7;"' : ''}>${escapeHtml(stay.name || stay.type || 'Lưu trú địa phương')}</span>
+              <span class="tw-booking-meta-chip">${escapeHtml(`${roomsPart} · ${nightsPart}`)}</span>
             </div>
-            <span class="tw-cost-breakdown-amt">${escapeHtml(formatCostOrRange(c.amount, c.min_amount, c.max_amount))}</span>
+            <div class="tw-logistics-row-sub">${escapeHtml(checkInOut)}</div>
+            <div class="tw-logistics-row-sub">Giá tham khảo: <strong>${escapeHtml(costLine)}</strong></div>
+            <div class="tw-logistics-row-footer">
+              ${renderBookingControlHtml(targetKey, stay.booking_status || trip.booking_status, editableBooking, stay.booking_id || stay.accommodation_id || '')}
+              ${!isCancelled && !isNotRequired ? `<a href="${escapeHtml(stayHref)}" class="tw-lookup-link" target="_blank" rel="noopener noreferrer">Tra cứu phòng ↗</a>` : ''}
+            </div>
           </div>
-        `).join('')}
-      </div>
-    `
-    : '';
+        `;
+      })
+      .join('');
+
+    groupsHtml.push(`
+      <section class="tw-booking-group" data-booking-group="accommodation">
+        <h3 class="tw-booking-group-title">Nơi lưu trú</h3>
+        ${staysHtml}
+      </section>
+    `);
+  }
+
+  // Default state: collapsed. Preserve expanded state across in-page re-renders (e.g. booking status update).
+  const isExpanded = containerEl.dataset.bookingExpanded === 'true';
+  const bodyId = `${containerEl.id || 'bookingSuggestions'}Body`;
+  const groupCount = groupsHtml.length;
+  const routeSummary = trip.origin_city ? `${originLabel} ↔ ${destLabel}` : `${groupCount} nhóm`;
 
   containerEl.style.display = 'flex';
+  containerEl.classList.toggle('is-expanded', isExpanded);
   containerEl.innerHTML = `
-    <div class="tw-logistics-head">
-      <h2 class="tw-logistics-title">Hành trình toàn chuyến đi</h2>
-      <span class="tw-logistics-route">${escapeHtml(originLabel)} ↔ ${escapeHtml(destLabel)}</span>
+    <button
+      type="button"
+      class="tw-logistics-toggle"
+      aria-expanded="${isExpanded ? 'true' : 'false'}"
+      aria-controls="${escapeHtml(bodyId)}"
+    >
+      <span class="tw-logistics-toggle-left">
+        <span class="tw-logistics-title">Gợi ý đặt chỗ</span>
+        <span class="tw-logistics-route">${escapeHtml(routeSummary)}</span>
+      </span>
+      <span class="tw-logistics-toggle-right">
+        <span class="tw-logistics-count">${groupCount} mục</span>
+        <svg class="tw-logistics-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </span>
+    </button>
+    <div id="${escapeHtml(bodyId)}" class="tw-logistics-body" ${isExpanded ? '' : 'hidden'}>
+      <div class="tw-logistics-grid">
+        ${groupsHtml.join('')}
+      </div>
     </div>
-    <div class="tw-logistics-grid">
-      ${rows.join('')}
-    </div>
-    ${breakdownHtml}
   `;
+
+  const toggleBtn = containerEl.querySelector('.tw-logistics-toggle');
+  const bodyEl = containerEl.querySelector('.tw-logistics-body');
+  if (toggleBtn && bodyEl) {
+    toggleBtn.addEventListener('click', () => {
+      const nextExpanded = toggleBtn.getAttribute('aria-expanded') !== 'true';
+      containerEl.dataset.bookingExpanded = nextExpanded ? 'true' : 'false';
+      containerEl.classList.toggle('is-expanded', nextExpanded);
+      toggleBtn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+      if (nextExpanded) {
+        bodyEl.removeAttribute('hidden');
+      } else {
+        bodyEl.setAttribute('hidden', '');
+      }
+    });
+  }
 
   if (editableBooking && typeof onBookingChange === 'function') {
     containerEl.querySelectorAll('.tw-booking-select').forEach((sel) => {

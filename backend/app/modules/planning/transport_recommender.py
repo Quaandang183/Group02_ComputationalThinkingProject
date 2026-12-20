@@ -278,6 +278,18 @@ def _parse_iso_local(value: Any) -> datetime | None:
     return None
 
 
+def _trusted_coord_pair(lat_val: Any, lng_val: Any) -> tuple[float | None, float | None]:
+    if lat_val is None or lng_val is None or isinstance(lat_val, bool) or isinstance(lng_val, bool):
+        return None, None
+    try:
+        la, lo = float(lat_val), float(lng_val)
+    except (TypeError, ValueError):
+        return None, None
+    if not (-90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0) or (la == 0.0 and lo == 0.0):
+        return None, None
+    return la, lo
+
+
 def _build_leg_from_primary(
     route: Mapping[str, Any],
     *,
@@ -287,6 +299,7 @@ def _build_leg_from_primary(
     trip_start: datetime,
     party_size: int,
     departure_point: str | None = None,
+    requested_time: time | None = None,
 ) -> dict[str, Any]:
     meet_dt = max(trip_start, dep_dt - timedelta(minutes=DEFAULT_MEETING_LEAD_MINS))
     if meet_dt >= dep_dt:
@@ -296,6 +309,12 @@ def _build_leg_from_primary(
         meeting_loc = f"{departure_point} → {pickup}" if pickup else departure_point
     else:
         meeting_loc = pickup
+
+    dep_lat, dep_lng = _trusted_coord_pair(route.get("pickup_latitude"), route.get("pickup_longitude"))
+    arr_lat, arr_lng = _trusted_coord_pair(route.get("dropoff_latitude"), route.get("dropoff_longitude"))
+    catalog_dep_hhmm = dep_dt.strftime("%H:%M")
+    req_hhmm = requested_time.strftime("%H:%M") if requested_time is not None else None
+    time_mismatch = bool(req_hhmm is not None and req_hhmm != catalog_dep_hhmm)
 
     p_min = route.get("price_min")
     p_max = route.get("price_max")
@@ -307,8 +326,15 @@ def _build_leg_from_primary(
         "service_name": route.get("vehicle_type"),
         "departure_location": pickup,
         "arrival_location": route.get("dropoff_point"),
+        "departure_latitude": dep_lat,
+        "departure_longitude": dep_lng,
+        "arrival_latitude": arr_lat,
+        "arrival_longitude": arr_lng,
         "departure_at": dep_dt.isoformat(),
         "arrival_at": arr_dt.isoformat(),
+        "requested_departure_time": req_hhmm,
+        "catalog_departure_time": catalog_dep_hhmm,
+        "schedule_time_mismatch": time_mismatch,
         "meeting_location": meeting_loc,
         "meeting_at": meet_dt.isoformat() if meet_dt else None,
         "meeting_duration_mins": DEFAULT_MEETING_LEAD_MINS,
@@ -348,11 +374,15 @@ def _build_leg_from_secondary_intercity(
     trip_start: datetime,
     party_size: int,
     departure_point: str | None = None,
+    requested_time: time | None = None,
 ) -> dict[str, Any]:
     meet_dt = max(trip_start, dep_dt - timedelta(minutes=DEFAULT_MEETING_LEAD_MINS))
     if meet_dt >= dep_dt:
         meet_dt = None
     dep_loc = departure_point if (direction == "OUTBOUND" and departure_point) else origin_label
+    catalog_dep_hhmm = dep_dt.strftime("%H:%M")
+    req_hhmm = requested_time.strftime("%H:%M") if requested_time is not None else None
+    time_mismatch = bool(req_hhmm is not None and req_hhmm != catalog_dep_hhmm)
     p_min = alt.get("price_min_per_person")
     p_max = alt.get("price_max_per_person")
     leg: dict[str, Any] = {
@@ -365,6 +395,9 @@ def _build_leg_from_secondary_intercity(
         "arrival_location": dest_label,
         "departure_at": dep_dt.isoformat(),
         "arrival_at": arr_dt.isoformat(),
+        "requested_departure_time": req_hhmm,
+        "catalog_departure_time": catalog_dep_hhmm,
+        "schedule_time_mismatch": time_mismatch,
         "meeting_location": dep_loc,
         "meeting_at": meet_dt.isoformat() if meet_dt else None,
         "meeting_duration_mins": DEFAULT_MEETING_LEAD_MINS,
@@ -799,6 +832,7 @@ def recommend_roundtrip_transport(
                 trip_start=trip_start,
                 party_size=party,
                 departure_point=departure_point,
+                requested_time=pref_dep_time,
             )
             recommended_legs.append(built_out)
             out_arr = out_arr_dt
@@ -812,6 +846,7 @@ def recommend_roundtrip_transport(
                 arr_dt=ret_arr_dt,
                 trip_start=trip_start,
                 party_size=party,
+                requested_time=pref_ret_time,
             )
             recommended_legs.append(built_ret)
             ret_dep = ret_dep_dt
@@ -958,6 +993,7 @@ def recommend_roundtrip_transport(
                 trip_start=trip_start,
                 party_size=party,
                 departure_point=departure_point,
+                requested_time=pref_dep_time,
             )
             recommended_legs.append(built_out)
             out_arr = out_arr_dt
@@ -972,6 +1008,7 @@ def recommend_roundtrip_transport(
                 arr_dt=ret_arr_dt,
                 trip_start=trip_start,
                 party_size=party,
+                requested_time=pref_ret_time,
             )
             recommended_legs.append(built_ret)
             ret_dep = ret_dep_dt

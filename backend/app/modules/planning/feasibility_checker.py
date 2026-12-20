@@ -599,6 +599,27 @@ async def check_plan_feasibility(
         raise ValueError("daily_end must be later than daily_start")
     constraints = hard_constraints or {}
     windows = activity_windows(constraints.get("activity_windows"), len(days))
+    if constraints.get("enforce_daily_cutoff"):
+        from app.modules.planning.schedule_constraints import (
+            DEFAULT_DAILY_ACTIVITY_END_MINS,
+            apply_daily_scheduling_cutoff,
+            resolve_daily_scheduling_cutoff,
+        )
+
+        explicit_client_win = bool(constraints.get("has_explicit_client_activity_windows"))
+        cutoff_mins, _ = resolve_daily_scheduling_cutoff(
+            constraints.get("user_notes"),
+            default_end_mins=DEFAULT_DAILY_ACTIVITY_END_MINS,
+        )
+        if not explicit_client_win:
+            if windows is not None:
+                windows = apply_daily_scheduling_cutoff(
+                    windows,
+                    cutoff_mins=cutoff_mins,
+                    preserve_explicit_client_windows=False,
+                )
+            elif daily[1] > cutoff_mins and daily[0] < cutoff_mins:
+                daily = (daily[0], cutoff_mins)
     forecast_map = {str(item.get("date")): item for item in forecasts or []}
     report = FeasibilityReport(True, True, [], [], 0, 0, 0, _cost_complete=True)
     route_cache = {}
@@ -905,6 +926,7 @@ async def check_plan_feasibility(
 
         # Collect aware stop nodes for full-trip fixed-event transition checks.
         day_origin = datetime.combine(day, time.min, tzinfo=_LOCAL_TZ)
+        day_stop_nodes: list[dict[str, Any]] = []
         for idx, st in enumerate(stops):
             try:
                 st_s, st_e = _minutes(st.get("start_time")), _minutes(st.get("end_time"))
@@ -912,7 +934,7 @@ async def check_plan_feasibility(
                 continue
             pl = places_by_id.get(st.get("place_id"))
             pl_coords = _coordinates(pl)
-            stop_nodes_all.append({
+            node = {
                 "kind": "STOP",
                 "event_id": f"stop:{n}:{idx}",
                 "event_type": "SIGHTSEEING_ACTIVITY",
@@ -925,7 +947,78 @@ async def check_plan_feasibility(
                 "buffer_before_mins": 0,
                 "buffer_after_mins": 0,
                 "slot": (n, idx),
-            })
+            }
+            stop_nodes_all.append(node)
+            day_stop_nodes.append(node)
+
+        # R1.3 / BUG-05 advisory: evaluate post-check-in coverage strictly against ACTUAL available
+        # activity windows on day `n` (intersected with daily cutoff and minus fixed events/returns),
+        # never an unconditional check-in-to-22:00 span.
+        if day_stop_nodes and fixed_nodes_all:
+            day_checkins = [
+                fn for fn in fixed_nodes_all
+                if fn["event_type"] == "HOTEL_CHECKIN" and fn["end_at"].date() == day
+            ]
+            if day_checkins:
+                from app.modules.planning.schedule_constraints import (
+                    DEFAULT_DAILY_ACTIVITY_END_MINS,
+                    resolve_daily_scheduling_cutoff,
+                )
+
+                ci_end_dt = max(fn["end_at"] for fn in day_checkins)
+                ci_end_mins = int((ci_end_dt - day_origin).total_seconds() // 60)
+                explicit_client_win = bool(constraints.get("has_explicit_client_activity_windows"))
+                cutoff_mins, _ = resolve_daily_scheduling_cutoff(
+                    constraints.get("user_notes"),
+                    default_end_mins=DEFAULT_DAILY_ACTIVITY_END_MINS,
+                )
+                effective_cap = daily[1] if explicit_client_win else min(daily[1], cutoff_mins)
+
+                base_bounds = list(windows.get(n, ())) if windows is not None else [daily]
+                post_ci_free: list[tuple[int, int]] = []
+                for w_start, w_end in base_bounds:
+                    seg_s = max(w_start, ci_end_mins)
+                    seg_e = min(w_end, effective_cap)
+                    if seg_s < seg_e:
+                        post_ci_free.append((seg_s, seg_e))
+
+                # Subtract any fixed event on day `n` after check-in (e.g., return transport,
+                # meeting, transfer, personal block, checkout) from candidate free intervals.
+                day_end_dt = day_origin + timedelta(days=1)
+                post_blocks: list[tuple[int, int]] = []
+                for fn in fixed_nodes_all:
+                    blk_s = max(fn["start_at"] - timedelta(minutes=int(fn.get("buffer_before_mins") or 0)), day_origin)
+                    blk_e = min(fn["end_at"] + timedelta(minutes=int(fn.get("buffer_after_mins") or 0)), day_end_dt)
+                    if blk_s >= blk_e:
+                        continue
+                    b_s = int((blk_s - day_origin).total_seconds() // 60)
+                    b_e = min(1440, math.ceil((blk_e - day_origin).total_seconds() / 60))
+                    if b_e > ci_end_mins:
+                        post_blocks.append((max(b_s, ci_end_mins), b_e))
+                    if fn["event_type"] == "RETURN_TRANSPORT" and fn["start_at"].date() == day:
+                        post_blocks.append((max(b_s, ci_end_mins), 1440))
+
+                for b_s, b_e in sorted(post_blocks):
+                    updated: list[tuple[int, int]] = []
+                    for f_s, f_e in post_ci_free:
+                        if b_e <= f_s or b_s >= f_e:
+                            updated.append((f_s, f_e))
+                        else:
+                            if f_s < b_s:
+                                updated.append((f_s, b_s))
+                            if b_e < f_e:
+                                updated.append((b_e, f_e))
+                    post_ci_free = updated
+
+                usable_post_ci = [(a, b) for a, b in post_ci_free if (b - a) >= 60]
+                usable_free_mins = sum(b - a for a, b in usable_post_ci)
+                has_post_ci_stop = any(sn["start_at"] >= ci_end_dt for sn in day_stop_nodes)
+                if usable_free_mins >= 180 and not has_post_ci_stop:
+                    win_label = ", ".join(f"{format_hhmm(a)}–{format_hhmm(b)}" for a, b in usable_post_ci)
+                    report.warnings.append(
+                        f"{prefix}: hiện chưa có hoạt động nào sau giờ nhận phòng (khung giờ rảnh khả dụng: {win_label}); "
+                        "bạn có thể bổ sung điểm tham quan chiều, bữa tối hoặc hoạt động buổi tối."
+                    )
 
     # R1.1: Full-trip chronological fixed-event transition validation
     # Covers FIXED->FIXED, FIXED->STOP, STOP->FIXED, fixed-event-only timelines, and overnight boundaries.

@@ -782,7 +782,7 @@ function initPlanPage() {
 
   function setLoadingState(loading) {
     isSubmitting = loading;
-    setButtonLoading(btnSubmitPlan, loading, 'AI đang thiết kế lịch trình...');
+    setButtonLoading(btnSubmitPlan, loading, 'TripWise đang thiết kế lịch trình...');
     btnSubmitPlan.classList.toggle('is-loading', loading);
     if (loadingOverlay) {
       loadingOverlay.classList.toggle('active', loading);
@@ -804,9 +804,8 @@ function initPlanPage() {
       window.location.href = `./proposal.html?trip_id=${encodeURIComponent(tripDraft.trip_id)}`;
     } catch (error) {
       setLoadingState(false);
-      const errMsg = error?.message || 'Không thể tạo lịch trình lúc này. Vui lòng kiểm tra kết nối và thử lại.';
+      const errMsg = error?.message || 'Không thể tạo lịch trình phù hợp lúc này. Bạn có thể điều chỉnh ngân sách, khung giờ hoặc ngày đi rồi thử lại.';
       showSubmitError(errMsg);
-      showToast(errMsg, 'error');
     }
   }
 

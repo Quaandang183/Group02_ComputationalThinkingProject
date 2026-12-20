@@ -99,9 +99,9 @@ function extractDetailMessage(payload) {
 function sanitizeServerErrorMessage(rawMessage, fallback) {
   const msg = String(rawMessage || '').trim();
   if (!msg) return fallback;
-  // Never leak raw tracebacks, SQL errors, or secret-like strings to end users.
+  // Never leak raw tracebacks, SQL errors, internal validation codes, raw provider strings, or secret-like strings to end users.
   if (
-    /traceback|sqlalchemy|psycopg|operationalerror|integrityerror|file\s+"[^"]+"|aiza[0-9a-z_-]{10,}|bearer\s+[a-z0-9._-]+/i.test(
+    /traceback|sqlalchemy|psycopg|operationalerror|integrityerror|file\s+"[^"]+"|aiza[0-9a-z_-]{10,}|bearer\s+[a-z0-9._-]+|GEMINI_[A-Z0-9_]+|DISALLOWED_OR_EXCLUDED_PLACE|INVALID_ACTIVITY_WINDOW|OPENING_HOURS_CONFLICT|DUPLICATE_PLACE|WRONG_DAY_COUNT|google\.genai|generativelanguage\.googleapis/i.test(
       msg
     )
   ) {
@@ -148,10 +148,14 @@ function normalizeHttpError(status, payload, responseHeaders = null) {
   }
 
   if (status === 400 || status === 422) {
+    const rawValMsg = extractValidationMessage(payload);
     const err = new ApiError({
       status,
       code: serverCode || (status === 422 ? 'VALIDATION_ERROR' : 'BAD_REQUEST'),
-      message: extractValidationMessage(payload),
+      message: sanitizeServerErrorMessage(
+        rawValMsg,
+        'Không thể tạo lịch trình phù hợp với các ràng buộc hiện tại. Vui lòng điều chỉnh ngân sách, ngày đi hoặc ghi chú rồi thử lại.'
+      ),
       details
     });
     const dist =
@@ -248,12 +252,28 @@ function normalizeHttpError(status, payload, responseHeaders = null) {
 
   if (status >= 500) {
     const fallback500 = 'Máy chủ TripWise đang tạm bận. Vui lòng thử lại sau ít phút.';
-    return new ApiError({
+    const detailObj =
+      payload?.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)
+        ? payload.detail
+        : null;
+    const reasonCode =
+      typeof detailObj?.reason_code === 'string' && detailObj.reason_code.trim()
+        ? detailObj.reason_code.trim()
+        : null;
+    const rawHint =
+      typeof detailObj?.hint === 'string' && detailObj.hint.trim() ? detailObj.hint.trim() : '';
+    const baseMsg = sanitizeServerErrorMessage(serverMessage, fallback500);
+    const fullMsg = rawHint ? `${baseMsg} ${sanitizeServerErrorMessage(rawHint, '')}`.trim() : baseMsg;
+    const err = new ApiError({
       status,
       code: serverCode || 'INTERNAL_SERVER_ERROR',
-      message: sanitizeServerErrorMessage(serverMessage, fallback500),
+      message: fullMsg,
       details
     });
+    if (reasonCode) {
+      err.reason_code = reasonCode;
+    }
+    return err;
   }
 
   return new ApiError({

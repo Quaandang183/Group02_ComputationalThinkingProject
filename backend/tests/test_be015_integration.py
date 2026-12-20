@@ -428,6 +428,7 @@ def test_int05_late_checkin_and_schedule_shift_compatible_with_new_feasibility_c
 
 def test_int06_duplicate_non_lodging_place_rejected_in_ai_and_api(env, monkeypatch):
     """INT06: Duplicate non-lodging place is rejected by planning_service, apply, and manual-edit."""
+    monkeypatch.setattr(settings, "PLANNING_FALLBACK_ENABLED", False)
     client, _, _ = env
 
     # 1. Gemini returning duplicate non-lodging place across days -> planning_service rejects (502).
@@ -657,6 +658,7 @@ def test_int10_assistant_service_imports_and_answers_with_mock_snapshot():
 
 def test_int11_gemini_timeout_never_loses_existing_itinerary_or_creates_orphan_trip(env, monkeypatch):
     """INT11: Gemini timeout returns 503, creates no orphan trip, and preserves existing draft itinerary."""
+    monkeypatch.setattr(settings, "PLANNING_FALLBACK_ENABLED", False)
     client, Factory, _ = env
 
     async def no_sleep(_seconds):

@@ -459,11 +459,49 @@ def shortlist_plan_places(
                 chosen[entry["id"]] = entry
                 if entry.get("name"):
                     seen_names.add(normalized(entry["name"]))
-    # Reserve a bounded number of dining & cafe/rest options when available for balanced meal pacing.
+    def _is_evening_open(place: Mapping[str, Any]) -> bool:
+        close_t = place.get("close_time")
+        if isinstance(close_t, str):
+            try:
+                cm = _minutes(close_t)
+                open_t = place.get("open_time")
+                om = _minutes(open_t) if isinstance(open_t, str) else 0
+                if cm < om or cm >= 19 * 60:
+                    return True
+            except ValueError:
+                pass
+        hours_map = place.get("opening_hours_by_day")
+        if isinstance(hours_map, Mapping):
+            for disp in hours_map.values():
+                if isinstance(disp, str) and ("cả ngày" in disp.lower() or "21:" in disp or "22:" in disp or "23:" in disp or "00:00" in disp):
+                    return True
+        return False
+
+    def _is_sunrise_open(place: Mapping[str, Any]) -> bool:
+        open_t = place.get("open_time")
+        if isinstance(open_t, str):
+            try:
+                if _minutes(open_t) <= 6 * 60 + 30:
+                    return True
+            except ValueError:
+                pass
+        return False
+
+    notes_lower = str(context.get("user_notes") or "").casefold()
+    wants_sunrise = any(tok in notes_lower for tok in ("săn mây", "san may", "bình minh", "binh minh", "dậy sớm", "day som", "sunrise"))
+    has_evening_windows = bool(
+        windows and any(w_e >= 18 * 60 for periods in windows.values() for _, w_e in periods)
+    )
+
+    # Reserve a bounded number of dining, cafe/rest, evening-open & sunrise options when available.
     food_quota = min(4, max(2, days))
     cafe_quota = min(3, max(1, days))
+    evening_quota = min(4, max(2, days)) if has_evening_windows else 0
+    sunrise_quota = 2 if wants_sunrise else 0
     food_added = sum(1 for p in chosen.values() if _is_food(p))
     cafe_added = sum(1 for p in chosen.values() if _is_cafe(p))
+    evening_added = sum(1 for p in chosen.values() if _is_evening_open(p) and not p.get("repeatable_across_days"))
+    sunrise_added = sum(1 for p in chosen.values() if _is_sunrise_open(p) and not p.get("repeatable_across_days"))
     for place in ordered:
         if len(chosen) >= limit:
             break
@@ -472,9 +510,27 @@ def shortlist_plan_places(
         norm_name = normalized(place.get("name") or "")
         if norm_name and norm_name in seen_names:
             continue
-        if food_added < food_quota and _is_food(place):
+        if sunrise_added < sunrise_quota and _is_sunrise_open(place) and not place.get("repeatable_across_days"):
+            chosen[place["id"]] = place
+            sunrise_added += 1
+            if _is_food(place):
+                food_added += 1
+            if _is_evening_open(place):
+                evening_added += 1
+            if norm_name:
+                seen_names.add(norm_name)
+        elif food_added < food_quota and _is_food(place):
             chosen[place["id"]] = place
             food_added += 1
+            if _is_evening_open(place):
+                evening_added += 1
+            if norm_name:
+                seen_names.add(norm_name)
+        elif evening_added < evening_quota and _is_evening_open(place) and not place.get("repeatable_across_days"):
+            chosen[place["id"]] = place
+            evening_added += 1
+            if _is_cafe(place):
+                cafe_added += 1
             if norm_name:
                 seen_names.add(norm_name)
         elif cafe_added < cafe_quota and _is_cafe(place):

@@ -230,15 +230,30 @@ function initProposalPage() {
 
     warningsSection.style.display = 'flex';
     warningsListEl.innerHTML = warnings.map((w) => {
-      const sevClass = (w.severity || 'MEDIUM').toLowerCase();
+      const isBlocking = Boolean(w.is_blocking) || String(w.severity || '').toUpperCase() === 'HIGH';
+      const sevClass = isBlocking ? 'high' : String(w.severity || 'MEDIUM').toLowerCase();
+      const badgeLabel = isBlocking ? 'Cần xử lý' : 'Lưu ý';
+      const detailsList = Array.isArray(w.details) ? w.details.filter((d) => String(d || '').trim()) : [];
+      const detailsHtml =
+        detailsList.length > 1
+          ? `
+            <details class="prop-warning-details" data-warning-details="true">
+              <summary class="prop-warning-details-summary">Xem chi tiết (${detailsList.length} mục)</summary>
+              <ul class="prop-warning-details-list">
+                ${detailsList.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+              </ul>
+            </details>
+          `
+          : '';
       return `
         <div class="prop-warning-card sev-${escapeHtml(sevClass)}">
           <div class="prop-warning-head">
-            <span class="prop-warning-type">${escapeHtml(w.type || 'WARNING')}</span>
+            <span class="prop-warning-type">${escapeHtml(badgeLabel)}</span>
             <strong class="prop-warning-title">${escapeHtml(w.title)}</strong>
           </div>
           <p class="prop-warning-msg">${escapeHtml(w.message)}</p>
           ${w.suggestion ? `<p class="prop-warning-tip">Gợi ý: ${escapeHtml(w.suggestion)}</p>` : ''}
+          ${detailsHtml}
         </div>
       `;
     }).join('');
@@ -322,9 +337,6 @@ function initProposalPage() {
     });
 
     let html = '';
-    if (isTransportOnly && items.length === 0) {
-      html += `<div class="tw-day-milestone" data-milestone="transport_only"><div class="tw-day-milestone-head"><span class="tw-day-milestone-time">Ngày chỉ di chuyển (TRANSPORT_ONLY)</span></div><div class="tw-day-milestone-desc">Ngày này dành cho việc di chuyển liên tỉnh, không xếp điểm tham quan.</div></div>`;
-    }
 
     entries.forEach((entry, entryIdx) => {
       if (entry.kind === 'fixed_event') {
@@ -401,7 +413,7 @@ function initProposalPage() {
     const dm = evaluateBudgetDisplayModel(trip);
 
     if (budgetValEl) {
-      budgetValEl.textContent = dm.allocatedDisplay;
+      budgetValEl.textContent = String(dm.allocatedDisplay || '').replace(/\s*\(\+\d+\s+mục chưa rõ giá\)/i, '').trim() || dm.allocatedDisplay;
     }
     if (budgetTargetEl) budgetTargetEl.textContent = formatVnd(dm.totalBudget);
     if (budgetSubEl) {
@@ -418,6 +430,14 @@ function initProposalPage() {
     }
 
     const categories = Array.isArray(b.categories) ? b.categories : [];
+    const accommodations = Array.isArray(trip.accommodations) ? trip.accommodations : [];
+    const transportLegs = Array.isArray(trip.transport_legs) ? trip.transport_legs : [];
+    const hasUnknownAccommodation = accommodations.some(
+      (s) => String(s.cost_status || '').toUpperCase() === 'UNKNOWN' || (s.total_cost == null && s.total_cost_min == null)
+    );
+    const hasUnknownTransport = transportLegs.some(
+      (t) => String(t.cost_status || '').toUpperCase() === 'UNKNOWN' || (t.total_cost == null && t.total_cost_min == null)
+    );
     if (budgetBarEl) {
       budgetBarEl.innerHTML = categories.map((cat) => {
         const meta = CATEGORY_META[cat.key] || { colorClass: 'prop-seg-other' };
@@ -428,21 +448,35 @@ function initProposalPage() {
     if (budgetLegendEl) {
       let legendHtml = categories.map((cat) => {
         const meta = CATEGORY_META[cat.key] || { label: cat.label, colorClass: 'prop-seg-other' };
+        const estNum = Number(cat.estimated || 0);
+        let amountText = formatVnd(estNum);
+        if (estNum === 0) {
+          if (cat.key === 'accommodation' && hasUnknownAccommodation) {
+            amountText = 'Chưa rõ giá';
+          } else if (cat.key === 'transport' && hasUnknownTransport) {
+            amountText = 'Chưa rõ giá';
+          } else {
+            amountText = '0 đ';
+          }
+        }
         return `
           <div class="prop-legend-item" data-category-key="${escapeHtml(cat.key)}">
             <div class="prop-legend-left">
               <span class="prop-legend-dot ${meta.colorClass}"></span>
               <span>${escapeHtml(cat.label || meta.label)} (${cat.percentage}%)</span>
             </div>
-            <span class="prop-legend-amount">${formatVnd(cat.estimated)}</span>
+            <span class="prop-legend-amount">${escapeHtml(amountText)}</span>
           </div>
         `;
       }).join('');
-      if (b.has_partial_category_breakdown) {
-        legendHtml += `<div class="prop-legend-item" style="grid-column:1/-1;font-size:12px;color:#92400E;"><span>Lưu ý: Tỷ trọng biểu đồ chỉ tính trên các khoản đã có dữ liệu/mức tối thiểu từ máy chủ.</span></div>`;
-      }
-      if (b.budget_status_message) {
-        legendHtml += `<div class="prop-legend-item" style="grid-column:1/-1;font-size:12px;color:#64748B;"><span>${escapeHtml(b.budget_status_message)}</span></div>`;
+      const missingCount = Number(b.unknown_cost_items_count ?? b.unknown_cost_count ?? 0);
+      const hasUncertainPrice = Boolean(dm.hasUnknown || dm.isUncertainUnbounded || b.has_unknown_costs || missingCount > 0);
+      if (hasUncertainPrice) {
+        const shortNote =
+          missingCount > 0
+            ? `Còn ${missingCount} khoản chưa rõ giá — mức còn lại là ước tính tối đa.`
+            : 'Một số khoản chưa rõ giá — mức còn lại là ước tính tối đa.';
+        legendHtml += `<div class="prop-legend-item prop-budget-missing-note" style="grid-column:1/-1;font-size:11.5px;color:#92400E;"><span>${escapeHtml(shortNote)}</span></div>`;
       }
       budgetLegendEl.innerHTML = legendHtml;
     }
@@ -548,6 +582,17 @@ function initProposalPage() {
     replanModal.setAttribute('aria-hidden', 'true');
   }
 
+  function getFallbackInfoNotice(trip) {
+    const src = String(trip?.generation_source || trip?.generation_diagnostics?.generation_source || '').toUpperCase();
+    if (!src || src === 'GEMINI' || src === 'NONE') return '';
+    const serverNotice = String(trip?.generation_diagnostics?.fallback_notice_vi || '').trim();
+    if (serverNotice) return serverNotice;
+    if (src === 'GEMINI_REPAIRED') {
+      return 'TripWise đã tự động điều chỉnh một số điểm dừng để khớp khung giờ và danh mục xác minh.';
+    }
+    return 'TripWise đã tạo lịch trình đề xuất từ danh mục địa điểm phù hợp.';
+  }
+
   function renderFullProposal(trip) {
     currentTrip = trip;
     renderOverview(trip);
@@ -597,8 +642,13 @@ function initProposalPage() {
       });
       activeDayNumber = 1;
       renderFullProposal(updatedTrip);
-      const summaryNote = updatedTrip.replan_summary ? ` ${updatedTrip.replan_summary}` : '';
-      showToast(`Đã cập nhật phương án lịch trình mới phù hợp hơn với bạn!${summaryNote}`, 'success');
+      const fallbackNotice = getFallbackInfoNotice(updatedTrip);
+      if (fallbackNotice) {
+        showToast(fallbackNotice, 'info');
+      } else {
+        const summaryNote = updatedTrip.replan_summary ? ` ${updatedTrip.replan_summary}` : '';
+        showToast(`Đã cập nhật phương án lịch trình mới phù hợp hơn với bạn!${summaryNote}`, 'success');
+      }
       document.querySelector('.proposal-scroll-content')?.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       showToast(err?.message || 'Không thể tái lập lịch trình lúc này. Vui lòng thử lại.', 'error');
@@ -658,11 +708,15 @@ function initProposalPage() {
       renderFullProposal(trip);
       if (isDemoFallback) {
         showToast('Đang hiển thị bản đề xuất mẫu Đà Lạt 3N2Đ (Chế độ xem trước Demo).', 'info');
+      } else {
+        const fallbackNotice = getFallbackInfoNotice(trip);
+        if (fallbackNotice) {
+          showToast(fallbackNotice, 'info');
+        }
       }
     } catch (err) {
       const msg = err?.message || 'Không thể tải dữ liệu đề xuất lịch trình. Vui lòng thử lại.';
       showToast(msg, 'error');
-      showGlobalToast(msg, 'error');
       renderErrorState(timelineWrap, {
         title: 'Không thể tải bản đề xuất',
         message: msg,

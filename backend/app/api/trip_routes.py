@@ -116,6 +116,7 @@ from app.modules.planning.logistics_service import (
 )
 from app.modules.planning.accommodation_recommender import recommend_trip_accommodation
 from app.modules.planning.transport_recommender import recommend_roundtrip_transport
+from app.modules.planning.fallback_planner import generate_reliable_plan
 from app.modules.planning.planning_service import generate_plan
 from app.modules.planning.prompts import PlanDraft, format_replan_notice
 from app.modules.planning.replanning_engine import propose_replacement
@@ -141,6 +142,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 LOGISTICS_PREFS_META_KEY = "_logistics_preferences"
+GENERATION_META_KEY = "_generation"
+_DEFAULT_GENERATE_PLAN = generate_plan
 BUDGET_LABELS = {
     "accommodation": "Lưu trú",
     "transport": "Di chuyển",
@@ -940,6 +943,7 @@ async def _check_plan_snapshot(
     schedule: ResolvedSchedule | None = None,
     logistics: dict[str, Any] | None = None,
     budget_reserves: dict[str, Any] | None = None,
+    user_notes: str | None = None,
     forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] | None = None,
     route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
 ):
@@ -991,10 +995,15 @@ async def _check_plan_snapshot(
         return fixed_report, []
     if forecasts is None:
         forecasts = await _get_forecasts(start_date, end_date, list(places.values()), forecast_cache=forecast_cache)
-    hard_constraints: dict[str, Any] = {"weather_conflicts_are_warnings": incident}
+    hard_constraints: dict[str, Any] = {
+        "weather_conflicts_are_warnings": incident,
+        "enforce_daily_cutoff": True,
+        "user_notes": user_notes or "",
+    }
     if schedule is not None and schedule.has_constraints:
         hard_constraints["activity_windows"] = schedule.flat_activity_windows()
         hard_constraints["fixed_events"] = schedule.serialized_fixed_events()
+        hard_constraints["has_explicit_client_activity_windows"] = schedule.client_activity_windows is not None
     if budget_reserves is not None:
         hard_constraints["budget_reserves"] = budget_reserves
     if logistics is not None:
@@ -1024,7 +1033,12 @@ async def _check_plan_snapshot(
         hard_constraints=hard_constraints,
     )
     if schedule is not None and schedule.has_constraints:
-        schedule_issues = validate_plan_against_schedule(plan_days, schedule)
+        schedule_issues = validate_plan_against_schedule(
+            plan_days,
+            schedule,
+            user_notes=user_notes,
+            enforce_daily_cutoff=True,
+        )
         if schedule_issues:
             report.issues = list(dict.fromkeys([*report.issues, *schedule_issues]))
             report.feasible = False
@@ -1059,6 +1073,7 @@ async def _check_plan(
         schedule=_trip_schedule(trip),
         logistics=read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None,
         budget_reserves=read_budget_reserves_meta(_meta(trip)),
+        user_notes=str(_meta(trip).get("_notes") or ""),
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -1097,20 +1112,168 @@ def _require_draft_feasible(
     _error(422, "Lịch trình AI đề xuất vi phạm ràng buộc khả thi.", issues=report.issues)
 
 
+def _classify_warning(message: str, *, is_blocking: bool) -> tuple[str, str, str]:
+    """Return (category, title, specific_suggestion) for a feasibility issue or warning."""
+    low = message.casefold()
+    if is_blocking:
+        if (
+            "vượt quá giờ kết thúc" in low
+            or "vượt quá giờ bắt đầu" in low
+            or "ngoài khung giờ" in low
+            or "ngoài hoặc bắc qua" in low
+            or "ngày chỉ di chuyển" in low
+            or "trùng với lịch cố định" in low
+            or "trước khi đến điểm du lịch" in low
+        ):
+            return (
+                "schedule_window_conflict",
+                "Xung đột khung giờ lịch trình",
+                "Điều chỉnh giờ tham quan vào khung giờ rảnh trong ngày hoặc cập nhật ghi chú khung giờ kết thúc nếu cần.",
+            )
+        if "ngân sách" in low or ("chi phí" in low and "vượt" in low) or "vượt hạn mức" in low:
+            return (
+                "budget_exceeded",
+                "Vượt ngân sách dự kiến",
+                "Tăng ngân sách chuyến đi, giảm số điểm có vé cao hoặc điều chỉnh phương án lưu trú/phương tiện.",
+            )
+        if "sức chứa" in low or "không đủ chỗ" in low:
+            return (
+                "accommodation_capacity",
+                "Chưa đủ sức chứa lưu trú",
+                "Tăng số phòng/căn hoặc chọn nơi lưu trú có sức chứa phù hợp với số người đi.",
+            )
+        if "không đủ thời gian di chuyển" in low or "trùng giờ" in low:
+            return (
+                "travel_time_conflict",
+                "Xung đột thời gian di chuyển",
+                "Nới rộng khoảng cách giữa hai điểm hoặc đổi sang điểm gần khu vực hiện tại hơn.",
+            )
+        if "giờ mở cửa" in low or "đóng cửa" in low:
+            return (
+                "opening_hours_conflict",
+                "Xung đột giờ mở cửa",
+                "Đổi khung giờ tham quan sang khoảng thời gian địa điểm đang mở cửa hoặc chọn điểm thay thế.",
+            )
+        return (
+            "blocking_feasibility",
+            "Lỗi khả thi cần xử lý",
+            "Điều chỉnh các mục bị xung đột trước khi áp dụng lịch trình.",
+        )
+
+    if "chưa đủ tọa độ" in low or "thiếu tọa độ" in low:
+        return (
+            "missing_coordinates",
+            "Thiếu tọa độ định vị",
+            "Bổ sung tọa độ điểm đón/trả hoặc kiểm tra khoảng cách thực tế trên bản đồ trước khi khởi hành.",
+        )
+    if "ước tính, chưa xác minh" in low or "chỉ là ước tính" in low:
+        return (
+            "estimated_route",
+            "Thời gian di chuyển ước tính",
+            "Kiểm tra lại thời gian di chuyển thực tế trên Google Maps theo khung giờ đi.",
+        )
+    if "chưa có chuyến" in low and ("chiều đi" in low or "chiều về" in low):
+        return (
+            "transport_schedule_mismatch",
+            "Chênh lệch giờ khởi hành tham khảo",
+            "Kiểm tra lịch chạy thực tế của nhà xe theo giờ bạn mong muốn hoặc tự nhập giờ vé đã đặt.",
+        )
+    if "lịch xe" in low or "tình trạng phòng trống" in low or "mang tính tham khảo" in low:
+        return (
+            "unverified_reference",
+            "Thông tin đặt chỗ mang tính tham khảo",
+            "Kiểm tra giá, ghế trống hoặc phòng trống trực tiếp với nhà cung cấp trước khi xác nhận đặt.",
+        )
+    if "chưa có hoạt động nào sau giờ nhận phòng" in low:
+        return (
+            "post_checkin_open",
+            "Khung giờ chiều/tối sau nhận phòng còn trống",
+            "Bạn có thể thêm điểm tham quan buổi chiều, bữa tối hoặc quán cà phê buổi tối đến 22:00.",
+        )
+    if "chưa xác minh giá" in low or "chưa rõ giá" in low or "chưa có thông tin giá" in low or "cận dưới" in low or "ước tính theo khoảng" in low or "ước tính đã tính kèm" in low or "ước tính chỉ gồm" in low or "chi phí dự kiến" in low:
+        return (
+            "budget_uncertainty",
+            "Lưu ý ước tính ngân sách",
+            "Một số khoản chưa có giá cố định; kiểm tra giá thực tế hoặc cập nhật chi phí đã đặt trong mục Ngân sách.",
+        )
+    if "giờ mở cửa" in low or "opening hours" in low:
+        return (
+            "unknown_opening_hours",
+            "Chưa xác minh giờ mở cửa",
+            "Kiểm tra lại giờ mở cửa thực tế của địa điểm trên Google Maps trước khi ghé thăm.",
+        )
+    if "dự báo mưa" in low or "weather" in low or "trong nhà/ngoài trời" in low:
+        return (
+            "weather_notice",
+            "Lưu ý thời tiết",
+            "Theo dõi dự báo thời tiết gần ngày đi và chuẩn bị phương án dự phòng trong nhà nếu cần.",
+        )
+    if "sức chứa" in low:
+        return (
+            "accommodation_capacity_warning",
+            "Kiểm tra sức chứa lưu trú",
+            "Xác nhận lại số phòng và số khách tối đa với nơi lưu trú trước khi đặt.",
+        )
+    return (
+        "general_notice",
+        "Lưu ý lịch trình",
+        "Xem lại chi tiết mục này và cập nhật thông tin thực tế khi đã chốt đặt chỗ.",
+    )
+
+
 def _warnings(report) -> list[dict]:
     if report is None:
         return []
-    return [
-        {
-            "warning_id": f"w{i}",
+    out: list[dict] = []
+
+    # Blocking feasibility issues remain individual HIGH-severity items with specific remedies.
+    for msg in report.issues:
+        category, title, suggestion = _classify_warning(msg, is_blocking=True)
+        out.append({
+            "warning_id": f"w{len(out)}",
             "type": "FEASIBILITY",
+            "category": category,
+            "severity": "HIGH",
+            "is_blocking": True,
+            "title": title,
+            "message": msg,
+            "suggestion": suggestion,
+            "details": [msg],
+        })
+
+    # Group closely related informational warnings by category to avoid repetitive cards.
+    grouped_warnings: dict[str, list[str]] = {}
+    group_meta: dict[str, tuple[str, str]] = {}
+    group_order: list[str] = []
+    for msg in report.warnings:
+        category, title, suggestion = _classify_warning(msg, is_blocking=False)
+        if category not in grouped_warnings:
+            grouped_warnings[category] = []
+            group_meta[category] = (title, suggestion)
+            group_order.append(category)
+        if msg not in grouped_warnings[category]:
+            grouped_warnings[category].append(msg)
+
+    for category in group_order:
+        items = grouped_warnings[category]
+        title, suggestion = group_meta[category]
+        severity = "LOW" if category in ("unverified_reference", "estimated_route", "post_checkin_open") else "MEDIUM"
+        if len(items) == 1:
+            summary_msg = items[0]
+        else:
+            summary_msg = f"{items[0]} (+{len(items) - 1} mục tương tự)"
+        out.append({
+            "warning_id": f"w{len(out)}",
+            "type": "FEASIBILITY",
+            "category": category,
             "severity": severity,
-            "title": "Kiểm tra lịch trình",
-            "message": message,
-            "suggestion": "Kiểm tra lại dữ liệu và điều chỉnh nếu cần.",
-        }
-        for i, (severity, message) in enumerate([*(("HIGH", x) for x in report.issues), *(("MEDIUM", x) for x in report.warnings)])
-    ]
+            "is_blocking": False,
+            "title": title if len(items) == 1 else f"{title} ({len(items)})",
+            "message": summary_msg,
+            "suggestion": suggestion,
+            "details": items,
+        })
+    return out
 
 
 def _build_checklist(
@@ -1314,12 +1477,17 @@ def _trip_detail(
         "completeness": compute_logistics_completeness(schedule, logistics),
         "recommendations": logistics.get("recommendations"),
     }
+    gen_meta = trip_meta.get(GENERATION_META_KEY)
+    if not isinstance(gen_meta, dict):
+        gen_meta = None
     result.update({
         "origin_city": schedule.origin_city if schedule is not None else None,
         "transport_only_days": list(schedule.transport_only_days) if schedule is not None else [],
         "fixed_events": schedule.serialized_fixed_events() if schedule is not None else [],
         "activity_windows": schedule.flat_activity_windows() if schedule is not None else None,
         "scheduling_status": scheduling_status,
+        "generation_source": gen_meta.get("generation_source") if gen_meta else None,
+        "generation_diagnostics": gen_meta,
         "logistics": logistics_public,
         "bookings": bookings_list,
         "assistant_bookings_snapshot": assistant_bookings,
@@ -1534,7 +1702,7 @@ def _load_generation_candidates(
     return known
 
 
-async def _generate_from_snapshot(
+async def _generate_plan_and_validate(
     *,
     destination_city: str,
     start_date: date,
@@ -1546,17 +1714,59 @@ async def _generate_from_snapshot(
     required_ids: set[str] | None = None,
     excluded_ids: set[str] | None = None,
     schedule: ResolvedSchedule | None = None,
+    logistics: dict[str, Any] | None = None,
+    budget_reserves: dict[str, Any] | None = None,
     remaining_budget_for_activities_vnd: float | None = None,
     logistics_summary: dict[str, Any] | None = None,
     activity_budget_vnd: dict[str, Any] | None = None,
     travel_styles: list[str] | None = None,
     preferences: list[str] | None = None,
-) -> PlanDraft:
+    forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] | None = None,
+    route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] | None = None,
+) -> tuple[PlanDraft, dict[str, Any] | None, FeasibilityReport, list[dict[str, Any]]]:
+    """Generate and validate a trip draft through the unified 4-stage hybrid pipeline.
+
+    - Preserves legacy monkeypatched ``trip_routes.generate_plan`` behavior in tests.
+    - Otherwise runs Stage A (Gemini) -> Stage B (Local Repair) -> Stage C (Local Planner) -> Stage D (Template),
+      running the exact same production ``_check_plan_snapshot`` + ``_require_draft_feasible`` validator on every stage.
+    """
     days_count = _days_count_from_dates(start_date, end_date)
     if schedule is not None and schedule.is_all_transport_only:
         if required_ids:
             _error(422, "Chuyến đi chỉ có lịch di chuyển cố định nên không thể xếp địa điểm bắt buộc.")
-        return _all_transport_plan(schedule)
+        plan = _all_transport_plan(schedule)
+        report, forecasts = await _check_plan_snapshot(
+            plan,
+            {},
+            start_date=start_date,
+            end_date=end_date,
+            total_budget=total_budget,
+            party_size=party_size,
+            incident=True,
+            schedule=schedule,
+            logistics=logistics,
+            budget_reserves=budget_reserves,
+            user_notes=notes,
+            forecast_cache=forecast_cache,
+            route_cache=route_cache,
+        )
+        _require_draft_feasible(
+            report,
+            plan=plan,
+            selected_snaps={},
+            activity_budget=activity_budget_vnd,
+        )
+        diag = {
+            "generation_source": "LOCAL_PLANNER",
+            "fallback_reason_code": None,
+            "provider_attempts": 0,
+            "local_repair_attempts": 0,
+            "generation_duration_ms": 0,
+            "validation_outcome": "VALID",
+            "fallback_notice_vi": None,
+        }
+        return plan, diag, report, forecasts
+
     candidates = [_candidate_payload(p) for p in known_places.values()]
     context: dict[str, Any] = {
         "destination_city": destination_city,
@@ -1646,31 +1856,203 @@ async def _generate_from_snapshot(
             if req_min > cap_dec or (req_strict_lb and req_min >= cap_dec):
                 _error(422, "Ngân sách hoạt động còn lại không đủ cho các địa điểm bắt buộc đã chọn.")
 
+    ai_messages = {
+        "GEMINI_API_KEY is not configured": "Dịch vụ AI chưa được cấu hình trên máy chủ.",
+        "Gemini rejected the planning request": "Dịch vụ AI từ chối yêu cầu lập lịch trình. Vui lòng thử lại.",
+        "Gemini service is unavailable": "Dịch vụ AI hiện tạm thời không khả dụng. Vui lòng thử lại sau.",
+        "Gemini returned an invalid itinerary": "AI trả về lịch trình chưa hợp lệ. Vui lòng thử lại.",
+    }
+
+    # Compatibility path when tests monkeypatch `trip_routes.generate_plan` directly.
+    if generate_plan is not _DEFAULT_GENERATE_PLAN:
+        try:
+            response = await generate_plan(
+                context,
+                allowed_place_ids=set(known_places),
+                expected_days=days_count,
+                required_place_ids=required_ids,
+                excluded_place_ids=excluded_ids,
+            )
+        except HTTPException as exc:
+            if isinstance(exc.detail, str) and exc.detail in ai_messages:
+                _error(exc.status_code, ai_messages[exc.detail])
+            raise
+        if response.status == "no_plan":
+            _error(422, response.failure.reason)
+        if schedule is not None and schedule.has_constraints:
+            schedule_issues = validate_plan_against_schedule(
+                _plan_days(response.plan),
+                schedule,
+                user_notes=notes,
+                enforce_daily_cutoff=True,
+            )
+            if schedule_issues:
+                _error(502, "AI trả về lịch trình vi phạm khung giờ cố định của chuyến đi.", issues=schedule_issues)
+        selected_ids = {s.place_id for d in response.plan.days for s in d.stops}
+        selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
+        report, forecasts = await _check_plan_snapshot(
+            response.plan,
+            selected_snaps,
+            start_date=start_date,
+            end_date=end_date,
+            total_budget=total_budget,
+            party_size=party_size,
+            incident=True,
+            schedule=schedule,
+            logistics=logistics,
+            budget_reserves=budget_reserves,
+            user_notes=notes,
+            forecast_cache=forecast_cache,
+            route_cache=route_cache,
+        )
+        _require_draft_feasible(
+            report,
+            plan=response.plan,
+            selected_snaps=selected_snaps,
+            activity_budget=activity_budget_vnd,
+        )
+        return response.plan, None, report, forecasts
+
+    # Production 4-stage hybrid pipeline with unified full-feasibility post_validator.
+    validated_cache: dict[str, Any] = {}
+
+    async def _post_validate_candidate(resp) -> str | None:
+        if resp.status != "draft" or resp.plan is None:
+            return "NO_DRAFT"
+        if schedule is not None and schedule.has_constraints:
+            schedule_issues = validate_plan_against_schedule(
+                _plan_days(resp.plan),
+                schedule,
+                user_notes=notes,
+                enforce_daily_cutoff=True,
+            )
+            if schedule_issues:
+                return "SCHEDULE_CONSTRAINT_VIOLATION"
+        cand_ids = {s.place_id for d in resp.plan.days for s in d.stops}
+        cand_snaps = {pid: known_places[pid] for pid in cand_ids if pid in known_places}
+        rep, fc = await _check_plan_snapshot(
+            resp.plan,
+            cand_snaps,
+            start_date=start_date,
+            end_date=end_date,
+            total_budget=total_budget,
+            party_size=party_size,
+            incident=True,
+            schedule=schedule,
+            logistics=logistics,
+            budget_reserves=budget_reserves,
+            user_notes=notes,
+            forecast_cache=forecast_cache,
+            route_cache=route_cache,
+        )
+        try:
+            _require_draft_feasible(
+                rep,
+                plan=resp.plan,
+                selected_snaps=cand_snaps,
+                activity_budget=activity_budget_vnd,
+            )
+        except HTTPException:
+            return "FEASIBILITY_CONFLICT"
+        validated_cache["plan"] = resp.plan
+        validated_cache["report"] = rep
+        validated_cache["forecasts"] = fc
+        return None
+
     try:
-        response = await generate_plan(
+        reliable = await generate_reliable_plan(
             context,
             allowed_place_ids=set(known_places),
             expected_days=days_count,
             required_place_ids=required_ids,
             excluded_place_ids=excluded_ids,
+            post_validator=_post_validate_candidate,
         )
     except HTTPException as exc:
-        ai_messages = {
-            "GEMINI_API_KEY is not configured": "Dịch vụ AI chưa được cấu hình trên máy chủ.",
-            "Gemini rejected the planning request": "Dịch vụ AI từ chối yêu cầu lập lịch trình. Vui lòng thử lại.",
-            "Gemini service is unavailable": "Dịch vụ AI hiện tạm thời không khả dụng. Vui lòng thử lại sau.",
-            "Gemini returned an invalid itinerary": "AI trả về lịch trình chưa hợp lệ. Vui lòng thử lại.",
-        }
         if isinstance(exc.detail, str) and exc.detail in ai_messages:
             _error(exc.status_code, ai_messages[exc.detail])
         raise
-    if response.status == "no_plan":
-        _error(422, response.failure.reason)
-    if schedule is not None and schedule.has_constraints:
-        schedule_issues = validate_plan_against_schedule(_plan_days(response.plan), schedule)
-        if schedule_issues:
-            _error(502, "AI trả về lịch trình vi phạm khung giờ cố định của chuyến đi.", issues=schedule_issues)
-    return response.plan
+
+    if reliable.response.status == "no_plan":
+        _error(422, reliable.response.failure.reason)
+
+    plan = reliable.response.plan
+    if validated_cache.get("plan") is plan and "report" in validated_cache:
+        report = validated_cache["report"]
+        forecasts = validated_cache["forecasts"]
+    else:
+        # Fallback disabled and Stage A failed post_validator -> surface exact feasibility error.
+        if schedule is not None and schedule.has_constraints:
+            schedule_issues = validate_plan_against_schedule(
+                _plan_days(plan),
+                schedule,
+                user_notes=notes,
+                enforce_daily_cutoff=True,
+            )
+            if schedule_issues:
+                _error(502, "AI trả về lịch trình vi phạm khung giờ cố định của chuyến đi.", issues=schedule_issues)
+        selected_ids = {s.place_id for d in plan.days for s in d.stops}
+        selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
+        report, forecasts = await _check_plan_snapshot(
+            plan,
+            selected_snaps,
+            start_date=start_date,
+            end_date=end_date,
+            total_budget=total_budget,
+            party_size=party_size,
+            incident=True,
+            schedule=schedule,
+            logistics=logistics,
+            budget_reserves=budget_reserves,
+            user_notes=notes,
+            forecast_cache=forecast_cache,
+            route_cache=route_cache,
+        )
+        _require_draft_feasible(
+            report,
+            plan=plan,
+            selected_snaps=selected_snaps,
+            activity_budget=activity_budget_vnd,
+        )
+    return plan, reliable.diagnostics, report, forecasts
+
+
+async def _generate_from_snapshot(
+    *,
+    destination_city: str,
+    start_date: date,
+    end_date: date,
+    total_budget: float,
+    party_size: int,
+    notes: str,
+    known_places: dict[str, _PlaceSnapshot],
+    required_ids: set[str] | None = None,
+    excluded_ids: set[str] | None = None,
+    schedule: ResolvedSchedule | None = None,
+    remaining_budget_for_activities_vnd: float | None = None,
+    logistics_summary: dict[str, Any] | None = None,
+    activity_budget_vnd: dict[str, Any] | None = None,
+    travel_styles: list[str] | None = None,
+    preferences: list[str] | None = None,
+) -> PlanDraft:
+    plan, _, _, _ = await _generate_plan_and_validate(
+        destination_city=destination_city,
+        start_date=start_date,
+        end_date=end_date,
+        total_budget=total_budget,
+        party_size=party_size,
+        notes=notes,
+        known_places=known_places,
+        required_ids=required_ids,
+        excluded_ids=excluded_ids,
+        schedule=schedule,
+        remaining_budget_for_activities_vnd=remaining_budget_for_activities_vnd,
+        logistics_summary=logistics_summary,
+        activity_budget_vnd=activity_budget_vnd,
+        travel_styles=travel_styles,
+        preferences=preferences,
+    )
+    return plan
 
 
 async def _generate(
@@ -1722,6 +2104,7 @@ async def _save_draft(
         schedule=_trip_schedule(trip),
         logistics=read_logistics_meta(_meta(trip)) if LOGISTICS_META_KEY in _meta(trip) else None,
         budget_reserves=read_budget_reserves_meta(_meta(trip)),
+        user_notes=str(_meta(trip).get("_notes") or ""),
         forecast_cache=local_forecast_cache,
         route_cache=local_route_cache,
     )
@@ -1856,7 +2239,7 @@ async def create_and_generate(payload: CreateTripRequest, db: Session = Depends(
     # Phase 2: external API calls (Gemini, OpenWeather, Google/TomTom Routes) outside DB transaction.
     forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
     route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
-    plan = await _generate_from_snapshot(
+    plan, gen_diag, report, forecasts = await _generate_plan_and_validate(
         destination_city=destination_city,
         start_date=start_d,
         end_date=end_d,
@@ -1865,34 +2248,18 @@ async def create_and_generate(payload: CreateTripRequest, db: Session = Depends(
         notes=notes,
         known_places=known_places,
         schedule=schedule,
+        logistics=logistics_meta,
+        budget_reserves=norm_reserves,
         remaining_budget_for_activities_vnd=rem_budget,
         logistics_summary=logi_summary,
         activity_budget_vnd=activity_budget_ctx,
         travel_styles=list(payload.travel_style),
         preferences=list(payload.preferences),
-    )
-    selected_ids = {s.place_id for d in plan.days for s in d.stops}
-    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
-    report, forecasts = await _check_plan_snapshot(
-        plan,
-        selected_snaps,
-        start_date=start_d,
-        end_date=end_d,
-        total_budget=float(payload.budget),
-        party_size=payload.num_people,
-        incident=True,
-        schedule=schedule,
-        logistics=logistics_meta,
-        budget_reserves=norm_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
-    _require_draft_feasible(
-        report,
-        plan=plan,
-        selected_snaps=selected_snaps,
-        activity_budget=activity_budget_ctx,
-    )
+    selected_ids = {s.place_id for d in plan.days for s in d.stops}
+    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
     for w in logistics_warnings:
         if w not in report.warnings:
             report.warnings.append(w)
@@ -1927,6 +2294,8 @@ async def create_and_generate(payload: CreateTripRequest, db: Session = Depends(
             "_warnings": _warnings(report),
             "_revision": 1,
         }
+        if gen_diag is not None:
+            meta[GENERATION_META_KEY] = gen_diag
         if schedule.has_constraints or schedule.origin_city is not None:
             meta[SCHEDULE_META_KEY] = schedule.to_storage_meta()
         if logistics_meta is not None:
@@ -2260,6 +2629,7 @@ def update_trip_logistics(
             from app.modules.planning.schedule_constraints import validate_stop_within_schedule
 
             affected_items: list[dict[str, Any]] = []
+            trip_notes_for_logi = str(_meta(trip).get("_notes") or "")
             for row in rows:
                 err = validate_stop_within_schedule(
                     new_schedule,
@@ -2267,6 +2637,8 @@ def update_trip_logistics(
                     row.start_time or "",
                     row.end_time or "",
                     place_label=row.place_id or row.id,
+                    user_notes=trip_notes_for_logi,
+                    enforce_daily_cutoff=True,
                 )
                 if err:
                     schedule_conflicts.append(err)
@@ -2564,7 +2936,7 @@ async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Ses
     # Phase 2: external AI, Weather and Maps calls outside DB transaction.
     forecast_cache: dict[tuple[float, float, date, date], list[dict[str, Any]]] = {}
     route_cache: dict[tuple[tuple[float, float], tuple[float, float], str], dict[str, Any]] = {}
-    plan = await _generate_from_snapshot(
+    plan, gen_diag, report, forecasts = await _generate_plan_and_validate(
         destination_city=destination_city,
         start_date=start_d,
         end_date=end_d,
@@ -2573,34 +2945,18 @@ async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Ses
         notes=payload.notes,
         known_places=known_places,
         schedule=schedule,
+        logistics=resolved_logistics,
+        budget_reserves=effective_reserves,
         remaining_budget_for_activities_vnd=rem_budget,
         logistics_summary=logi_summary,
         activity_budget_vnd=activity_budget_ctx,
         travel_styles=stored_travel_styles,
         preferences=stored_preferences,
-    )
-    selected_ids = {s.place_id for d in plan.days for s in d.stops}
-    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
-    report, forecasts = await _check_plan_snapshot(
-        plan,
-        selected_snaps,
-        start_date=start_d,
-        end_date=end_d,
-        total_budget=expected_budget,
-        party_size=party,
-        incident=True,
-        schedule=schedule,
-        logistics=resolved_logistics,
-        budget_reserves=effective_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
-    _require_draft_feasible(
-        report,
-        plan=plan,
-        selected_snaps=selected_snaps,
-        activity_budget=activity_budget_ctx,
-    )
+    selected_ids = {s.place_id for d in plan.days for s in d.stops}
+    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
     for w in logistics_warnings:
         if w not in report.warnings:
             report.warnings.append(w)
@@ -2637,6 +2993,8 @@ async def generate_trip_plan(trip_id: str, payload: GenerateTripRequest, db: Ses
             "_warnings": _warnings(report),
             "_revision": expected_revision + 1,
         }
+        if gen_diag is not None:
+            next_meta[GENERATION_META_KEY] = gen_diag
         if schedule.has_constraints or schedule.origin_city is not None:
             next_meta[SCHEDULE_META_KEY] = schedule.to_storage_meta()
         if resolved_logistics is not None:
@@ -2701,6 +3059,7 @@ async def validate_manual_edit(trip_id: str, payload: ManualEdit | PlanSubmissio
         schedule=schedule,
         logistics=trip_logistics,
         budget_reserves=trip_reserves,
+        user_notes=str(trip_meta.get("_notes") or ""),
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -2815,6 +3174,7 @@ async def replan_feedback(
                 schedule=schedule,
                 logistics=trip_logistics,
                 budget_reserves=trip_reserves,
+                user_notes=str(trip_meta_preview.get("_notes") or ""),
                 forecast_cache=forecast_cache,
                 route_cache=route_cache,
             )
@@ -2894,7 +3254,7 @@ async def replan_feedback(
     db.rollback()
 
     # Phase 2: external calls outside DB transaction.
-    plan = await _generate_from_snapshot(
+    plan, gen_diag, report, forecasts = await _generate_plan_and_validate(
         destination_city=destination_city,
         start_date=start_d,
         end_date=end_d,
@@ -2905,34 +3265,18 @@ async def replan_feedback(
         required_ids=required,
         excluded_ids=excluded,
         schedule=schedule,
+        logistics=existing_logistics,
+        budget_reserves=existing_reserves,
         remaining_budget_for_activities_vnd=rem_budget,
         logistics_summary=logi_summary,
         activity_budget_vnd=activity_budget_ctx,
         travel_styles=stored_travel_styles,
         preferences=stored_preferences,
-    )
-    selected_ids = {s.place_id for d in plan.days for s in d.stops}
-    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
-    report, forecasts = await _check_plan_snapshot(
-        plan,
-        selected_snaps,
-        start_date=start_d,
-        end_date=end_d,
-        total_budget=expected_budget,
-        party_size=party,
-        incident=True,
-        schedule=schedule,
-        logistics=existing_logistics,
-        budget_reserves=existing_reserves,
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
-    _require_draft_feasible(
-        report,
-        plan=plan,
-        selected_snaps=selected_snaps,
-        activity_budget=activity_budget_ctx,
-    )
+    selected_ids = {s.place_id for d in plan.days for s in d.stops}
+    selected_snaps = {pid: known_places[pid] for pid in selected_ids if pid in known_places}
     legs = await _compute_plan_legs(plan, selected_snaps, route_cache=route_cache) if selected_ids else {}
     checklist = _build_checklist(start_d, days_count, forecasts, list(selected_snaps.values()), destination_city, schedule=schedule)
 
@@ -2959,7 +3303,14 @@ async def replan_feedback(
         if selected_ids - verified_places.keys():
             _error(422, "Địa điểm chưa được xác minh")
         _write_plan_sync(db, trip, plan, verified_places, party, legs=legs)
-        _store_meta(trip, _party_size=party, _warnings=_warnings(report), _revision=expected_revision + 1)
+        meta_updates: dict[str, Any] = {
+            "_party_size": party,
+            "_warnings": _warnings(report),
+            "_revision": expected_revision + 1,
+        }
+        if gen_diag is not None:
+            meta_updates[GENERATION_META_KEY] = gen_diag
+        _store_meta(trip, **meta_updates)
         trip.checklist_items = merge_checklist_items(
             trip.checklist_items,
             generated_base_labels=checklist,
@@ -3037,6 +3388,7 @@ async def apply_trip_plan(
         schedule=schedule,
         logistics=trip_logistics,
         budget_reserves=trip_reserves,
+        user_notes=str(apply_meta.get("_notes") or ""),
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )
@@ -3933,6 +4285,7 @@ async def resolve_conflict(
         schedule=schedule,
         logistics=trip_logistics,
         budget_reserves=trip_reserves,
+        user_notes=str(resolve_meta.get("_notes") or ""),
         forecast_cache=forecast_cache,
         route_cache=route_cache,
     )

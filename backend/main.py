@@ -18,10 +18,13 @@ from app.api.auth_routes import (
     router as auth_router,
     RegisterRequest,
     LoginRequest,
+    GoogleAuthRequest,
     UpdateProfileRequest,
     DeleteAccountRequest,
     register,
     login,
+    get_google_auth_config_impl,
+    google_login_impl,
     update_me_impl,
     delete_me_impl,
     UserPublic,
@@ -167,6 +170,15 @@ def register_v1(payload:RegisterRequest,db:Session=Depends(get_db)):
 @auth_v1.post("/login")
 def login_v1(payload:LoginRequest,db:Session=Depends(get_db)):
     result=login(payload,db)
+    return _auth_json(result.access_token,result.user)
+
+@auth_v1.get("/google/config")
+def google_config_v1():
+    return get_google_auth_config_impl()
+
+@auth_v1.post("/google")
+def google_login_v1(payload:GoogleAuthRequest,db:Session=Depends(get_db)):
+    result=google_login_impl(payload,db)
     return _auth_json(result.access_token,result.user)
 
 @auth_v1.get("/me")

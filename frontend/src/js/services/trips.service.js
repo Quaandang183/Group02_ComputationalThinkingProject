@@ -248,6 +248,9 @@ function buildBackendLogisticsAdapters(trip) {
       departure_day: depDay,
       departure_date: dep.date || '',
       departure_time: dep.time || '',
+      requested_departure_time: leg.requested_departure_time || null,
+      catalog_departure_time: leg.catalog_departure_time || null,
+      schedule_time_mismatch: Boolean(leg.schedule_time_mismatch),
       has_departure_time: hasDep,
       arrival_day: arrDay,
       arrival_date: arr.date || '',
@@ -1388,6 +1391,8 @@ export function normalizeTripData(rawTrip) {
   if (Array.isArray(rawTrip.transport_only_days)) trip.transport_only_days = rawTrip.transport_only_days;
   if (rawTrip.activity_windows !== undefined) trip.activity_windows = rawTrip.activity_windows;
   if (rawTrip.scheduling_status !== undefined) trip.scheduling_status = rawTrip.scheduling_status;
+  if (rawTrip.generation_source !== undefined) trip.generation_source = rawTrip.generation_source;
+  if (rawTrip.generation_diagnostics !== undefined) trip.generation_diagnostics = rawTrip.generation_diagnostics;
   if (rawTrip.budget_reserves !== undefined) trip.budget_reserves = rawTrip.budget_reserves;
   if (rawTrip.assistant_bookings_snapshot !== undefined) trip.assistant_bookings_snapshot = rawTrip.assistant_bookings_snapshot;
 

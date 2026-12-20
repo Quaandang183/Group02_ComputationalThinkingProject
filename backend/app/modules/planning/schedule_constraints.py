@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -25,6 +26,208 @@ from app.modules.planning.feasibility_checker import (
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 SCHEDULE_META_KEY = "_schedule"
 SCHEDULE_META_VERSION = 1
+
+DEFAULT_DAILY_ACTIVITY_END_MINS = 22 * 60
+DEFAULT_DAILY_ACTIVITY_END_TIME = "22:00"
+DEFAULT_EARLY_FINISH_END_MINS = 20 * 60 + 30
+DEFAULT_LATE_NIGHT_END_MINS = 23 * 60 + 30
+
+_CLAUSE_SPLIT_RE = re.compile(r"[\n.;,!?]+")
+_CONJUNCTION_SPLIT_RE = re.compile(r"\b(?:và|va|nhưng|nhung|mà|ma|còn|con|rồi|roi|and|but)\b", re.IGNORECASE)
+
+# Negation markers evaluated within the immediate sub-phrase before a target expression.
+_NEGATION_RE = re.compile(
+    r"\b(?:không|khong|chẳng|chang|tránh|tranh|đừng|dung|hạn\s*chế|han\s*che|no|not|don['’]t|do\s+not|avoid|without|never)\b",
+    re.IGNORECASE,
+)
+
+# Continuation phrases after a daytime rest/hotel return ("rồi ăn tối", "sau đó đi chơi") -> temporary break, NOT end-of-day.
+_CONTINUATION_AFTER_REST_RE = re.compile(
+    r"\b(?:rồi|roi|sau\s*đó|sau\s*do|xong\s*rồi|xong\s*đi|tiếp\s*tục|ăn\s*tối|an\s*toi|đi\s*ăn|đi\s*chơi|tham\s*quan|then|before\s+dinner)\b",
+    re.IGNORECASE,
+)
+
+# Explicit end-of-day early-finish clock patterns (12:00..21:59 ONLY; never meals/arrivals/check-in/temporary rest).
+_EARLY_FINISH_CLOCK_RE = re.compile(
+    r"(?:"
+    r"kết\s*thúc(?:\s+(?:lịch(?:\s+trình)?|ngày|chuyến|hoạt\s*động|tham\s*quan|chơi))?\s*(?:sớm\s*)?(?:lúc|trước|vào|khoảng|từ)?|"
+    r"về\s+(?:khách\s*sạn|homestay|resort|phòng|chỗ\s*ở|nhà\s*nghỉ)\s*(?:sớm\s*)?(?:lúc|trước|vào|khoảng)?|"
+    r"về\s+sớm\s*(?:lúc|trước|vào|khoảng)?|"
+    r"nghỉ\s+(?:sớm|tối|hết\s+ngày)\s*(?:lúc|trước|vào|khoảng|từ)?|"
+    r"ngủ(?:\s+sớm)?\s*(?:lúc|trước|vào|khoảng)?|"
+    r"không\s+(?:đi|chơi|hoạt\s*động|xếp\s+lịch)\s+(?:sau|quá|muộn\s+hơn)|"
+    r"finish(?:\s+the\s+day)?\s*(?:by|at|before)|"
+    r"wrap\s+up\s*(?:by|at|before)|"
+    r"back\s+at\s+(?:the\s+)?(?:hotel|homestay|room)\s*(?:by|before)|"
+    r"curfew\s*(?:at|by)?"
+    r")\s*(\d{1,2})\s*(?:h|:|giờ)\s*(\d{2})?",
+    re.IGNORECASE,
+)
+
+# Explicit late-finish clock patterns (22:01..24:00 ONLY, excluding arrival/transport/check-in timestamps).
+_NON_ACTIVITY_TIME_PREFIX_RE = re.compile(
+    r"\b(?:xe|tàu|tau|máy\s*bay|may\s*bay|chuyến|chuyen|khởi\s*hành|khoi\s*hanh|hạ\s*cánh|ha\s*canh|"
+    r"nhận\s*phòng|nhan\s*phong|trả\s*phòng|tra\s*phong|check[\s\-]?in|check[\s\-]?out|tập\s*trung|tap\s*trung|"
+    r"ăn\s*trưa|an\s*trua|ăn\s*sáng|an\s*sang|bữa\s*trưa|bua\s*trua)\b",
+    re.IGNORECASE,
+)
+_LATE_FINISH_CLOCK_RE = re.compile(
+    r"(?:"
+    r"(?:chơi|đi\s+chơi|hoạt\s*động|lịch(?:\s+trình)?|kết\s*thúc|ở\s+ngoài|đi\s+chợ\s+đêm|chợ\s+đêm|đi\s+đêm|về\s+muộn|về\s+khuya|thức\s+khuya|stay\s+out|finish|open|activities)\s*"
+    r"(?:muộn|khuya)?\s*(?:đến|tới|tận|qua|sau|lúc|until|till|past|after)|"
+    r"\b(?:đến|tới|tận|sau|qua|until|till)\b"
+    r")\s*(\d{1,2})\s*(?:h|:|giờ)\s*(\d{2})?",
+    re.IGNORECASE,
+)
+
+# Explicit early-rest keywords (never triggered by negation like "không nghỉ sớm").
+_EARLY_FINISH_KEYWORDS_RE = re.compile(
+    r"\b(?:về\s+sớm|ve\s+som|nghỉ\s+sớm|nghi\s+som|ngủ\s+sớm|ngu\s+som|finish\s+early|early\s+finish|early\s+rest)\b",
+    re.IGNORECASE,
+)
+
+# Explicit negation of late activities ("không về muộn", "không chơi khuya", "không đi sau 22h")
+_NO_LATE_NIGHT_RE = re.compile(
+    r"(?:không|khong|tránh|tranh|đừng|dung|no|not|don['’]t|avoid|never)\s+"
+    r"(?:muốn\s+|thích\s+)?(?:đi\s+|chơi\s+|hoạt\s*động\s+)?(?:về\s+muộn|ve\s+muon|khuya|đi\s+đêm|di\s+dem|muộn|muon|sau\s*22|quá\s*22|late\s*night|stay\s+out\s+late)",
+    re.IGNORECASE,
+)
+
+# Explicit late-finish authorization phrases ONLY (bare "chợ đêm" or "bar" does NOT authorize > 22:00).
+_EXPLICIT_LATE_NIGHT_AUTH_RE = re.compile(
+    r"(?:"
+    r"\b(?:về\s+muộn|ve\s+muon|về\s+khuya|ve\s+khuya|chơi\s+khuya|choi\s+khuya|đi\s+chơi\s+khuya|di\s+choi\s+khuya|"
+    r"hoạt\s*động\s+khuya|hoạt\s*động\s+sau\s*22|đi\s+chơi\s+sau\s*22|xếp\s+lịch\s+sau\s*22|"
+    r"sau\s*22\s*(?:h|:00|giờ)|quá\s*22\s*(?:h|:00|giờ)|"
+    r"stay\s+out\s+late|late[\s\-]night\s+(?:finish|activities|schedule|itinerary)|after\s*22(?::00)?)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _parse_clock_match(hour_str: str, minute_str: str | None) -> int | None:
+    try:
+        hour = int(hour_str)
+        minute = int(minute_str or "0")
+    except (TypeError, ValueError):
+        return None
+    if hour == 24 and minute == 0:
+        return 1440
+    if 0 <= hour <= 23 and 0 <= minute <= 59:
+        return hour * 60 + minute
+    return None
+
+
+def _is_negated_locally(prefix_before: str) -> bool:
+    """Check negation only within the immediate sub-phrase after the last conjunction."""
+    parts = _CONJUNCTION_SPLIT_RE.split(prefix_before)
+    local_prefix = parts[-1] if parts else prefix_before
+    return bool(_NEGATION_RE.search(local_prefix[-24:]))
+
+
+def resolve_daily_scheduling_cutoff(
+    user_notes: str | None = None,
+    *,
+    default_end_mins: int = DEFAULT_DAILY_ACTIVITY_END_MINS,
+) -> tuple[int, str]:
+    """Resolve authoritative daily activity cutoff in minutes from user notes and default 22:00 policy.
+
+    - Ordinary sightseeing days default to 22:00 (1320 mins).
+    - Only explicit end-of-day requests adjust the cutoff (never meal, arrival, check-in, temporary rest, or bare night-market notes).
+    - Negations ("không đi bar", "không về muộn") stay locally scoped and early-rest preferences take conservative precedence.
+    """
+    notes = str(user_notes or "").strip()
+    if not notes:
+        return default_end_mins, "DEFAULT_22_00"
+
+    explicit_early_clocks: list[int] = []
+    explicit_late_clocks: list[int] = []
+    has_early_keyword = False
+    has_no_late_guard = False
+    has_late_auth_keyword = False
+
+    for raw_clause in _CLAUSE_SPLIT_RE.split(notes):
+        clause = raw_clause.strip()
+        if not clause:
+            continue
+        lowered = clause.lower()
+
+        if _NO_LATE_NIGHT_RE.search(lowered):
+            has_no_late_guard = True
+
+        # 1) Explicit early-finish clocks (12:00..21:59) attached to end-of-day verbs.
+        for match in _EARLY_FINISH_CLOCK_RE.finditer(lowered):
+            mins = _parse_clock_match(match.group(1), match.group(2))
+            if mins is None:
+                continue
+            if 12 * 60 <= mins < default_end_mins:
+                matched_text = match.group(0)
+                prefix_before = lowered[:match.start()]
+                suffix_after = lowered[match.end():]
+                if not matched_text.startswith("không") and _is_negated_locally(prefix_before):
+                    continue
+                # Temporary daytime break followed by evening activity ("về khách sạn 17:00 rồi ăn tối") is NOT end-of-day.
+                if _CONTINUATION_AFTER_REST_RE.search(suffix_after):
+                    continue
+                explicit_early_clocks.append(mins)
+
+        # 2) Explicit early-finish keyword ("nghỉ sớm", "về sớm", "ngủ sớm") unless locally negated.
+        for kw_match in _EARLY_FINISH_KEYWORDS_RE.finditer(lowered):
+            prefix_before = lowered[:kw_match.start()]
+            if not _is_negated_locally(prefix_before):
+                has_early_keyword = True
+
+        # 3) Explicit late-finish clocks (22:01..24:00), excluding transport arrival / check-in / locally negated clauses.
+        if not _NON_ACTIVITY_TIME_PREFIX_RE.search(lowered):
+            for match in _LATE_FINISH_CLOCK_RE.finditer(lowered):
+                prefix_before = lowered[:match.start()]
+                if _is_negated_locally(prefix_before):
+                    continue
+                mins = _parse_clock_match(match.group(1), match.group(2))
+                if mins is not None and default_end_mins < mins <= 1440:
+                    explicit_late_clocks.append(mins)
+
+        # 4) Explicit late-finish authorization phrases (never negated, never bare "chợ đêm" or "bar").
+        for auth_match in _EXPLICIT_LATE_NIGHT_AUTH_RE.finditer(lowered):
+            prefix_before = lowered[:auth_match.start()]
+            if _is_negated_locally(prefix_before):
+                has_no_late_guard = True
+            else:
+                has_late_auth_keyword = True
+
+    # Deterministic, safety-first precedence:
+    # Early-finish explicit clock > early-finish keyword > no-late guard (caps at 22:00) > explicit late clock > explicit late keyword > default 22:00.
+    if explicit_early_clocks:
+        return min(explicit_early_clocks), "USER_EARLY_FINISH"
+    if has_early_keyword:
+        return min(default_end_mins, DEFAULT_EARLY_FINISH_END_MINS), "USER_EARLY_FINISH"
+    if has_no_late_guard:
+        return default_end_mins, "DEFAULT_22_00"
+    if explicit_late_clocks:
+        return max(explicit_late_clocks), "USER_LATE_NIGHT"
+    if has_late_auth_keyword:
+        return DEFAULT_LATE_NIGHT_END_MINS, "USER_LATE_NIGHT"
+    return default_end_mins, "DEFAULT_22_00"
+
+
+def apply_daily_scheduling_cutoff(
+    windows: Mapping[int, Sequence[tuple[int, int]]],
+    *,
+    cutoff_mins: int = DEFAULT_DAILY_ACTIVITY_END_MINS,
+    preserve_explicit_client_windows: bool = False,
+) -> dict[int, list[tuple[int, int]]]:
+    """Clip free activity windows to the daily scheduling cutoff on ordinary sightseeing days.
+
+    Preserves explicit client-supplied windows unchanged. NEVER silently restores out-of-cutoff
+    intervals when clipping removes all usable intervals on a day.
+    """
+    if preserve_explicit_client_windows:
+        return {day: [(a, b) for a, b in ranges] for day, ranges in windows.items()}
+    clipped_all: dict[int, list[tuple[int, int]]] = {}
+    for day, ranges in windows.items():
+        clipped = [(a, min(b, cutoff_mins)) for a, b in ranges if a < b and a < min(b, cutoff_mins)]
+        clipped_all[day] = clipped
+    return clipped_all
 
 FIXED_EVENT_TYPES = (
     "MEETING",
@@ -146,9 +349,15 @@ class NormalizedFixedEvent:
     notes: str = ""
     buffer_before_mins: int = 0
     buffer_after_mins: int = 0
+    latitude: float | None = None
+    longitude: float | None = None
+    start_latitude: float | None = None
+    start_longitude: float | None = None
+    end_latitude: float | None = None
+    end_longitude: float | None = None
 
     def to_storage_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "event_id": self.event_id,
             "event_type": self.event_type,
             "title": self.title,
@@ -159,6 +368,16 @@ class NormalizedFixedEvent:
             "buffer_before_mins": self.buffer_before_mins,
             "buffer_after_mins": self.buffer_after_mins,
         }
+        if self.latitude is not None and self.longitude is not None:
+            out["latitude"] = self.latitude
+            out["longitude"] = self.longitude
+        if self.start_latitude is not None and self.start_longitude is not None:
+            out["start_latitude"] = self.start_latitude
+            out["start_longitude"] = self.start_longitude
+        if self.end_latitude is not None and self.end_longitude is not None:
+            out["end_latitude"] = self.end_latitude
+            out["end_longitude"] = self.end_longitude
+        return out
 
 
 @dataclass(frozen=True)
@@ -307,6 +526,23 @@ def normalize_fixed_events(
         buf_before = _clean_buffer(item.get("buffer_before_mins", 0), f"buffer_before_mins ({event_id})")
         buf_after = _clean_buffer(item.get("buffer_after_mins", 0), f"buffer_after_mins ({event_id})")
 
+        def _valid_pair(la_raw: Any, lo_raw: Any) -> tuple[float | None, float | None]:
+            if la_raw is None or lo_raw is None or isinstance(la_raw, bool) or isinstance(lo_raw, bool):
+                return None, None
+            try:
+                la, lo = float(la_raw), float(lo_raw)
+            except (TypeError, ValueError):
+                return None, None
+            if not (math.isfinite(la) and math.isfinite(lo) and -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0):
+                return None, None
+            if la == 0.0 and lo == 0.0:
+                return None, None
+            return la, lo
+
+        ev_lat, ev_lng = _valid_pair(item.get("latitude"), item.get("longitude"))
+        s_lat, s_lng = _valid_pair(item.get("start_latitude"), item.get("start_longitude"))
+        e_lat, e_lng = _valid_pair(item.get("end_latitude"), item.get("end_longitude"))
+
         normalized.append(
             NormalizedFixedEvent(
                 event_id=event_id,
@@ -318,6 +554,12 @@ def normalize_fixed_events(
                 notes=notes,
                 buffer_before_mins=buf_before,
                 buffer_after_mins=buf_after,
+                latitude=ev_lat,
+                longitude=ev_lng,
+                start_latitude=s_lat,
+                start_longitude=s_lng,
+                end_latitude=e_lat,
+                end_longitude=e_lng,
             )
         )
 
@@ -621,9 +863,11 @@ def validate_stop_within_schedule(
     end_time: str,
     *,
     place_label: str = "Hoạt động",
+    user_notes: str | None = None,
+    enforce_daily_cutoff: bool = False,
 ) -> str | None:
     """Return a Vietnamese conflict description if a stop violates the trip schedule, else None."""
-    if not schedule.has_constraints:
+    if not schedule.has_constraints and not enforce_daily_cutoff:
         return None
     if not 1 <= day_number <= schedule.days_count:
         return f"Ngày {day_number} nằm ngoài phạm vi chuyến đi."
@@ -638,11 +882,25 @@ def validate_stop_within_schedule(
         return f"{prefix}: giờ của {place_label} không hợp lệ."
     if start_m >= end_m:
         return f"{prefix}: giờ kết thúc của {place_label} phải sau giờ bắt đầu."
-    windows = schedule.windows_by_day.get(day_number, ())
+    raw_windows = schedule.windows_by_day.get(day_number, ()) if schedule.has_constraints else ((0, 1440),)
+    if enforce_daily_cutoff and schedule.client_activity_windows is None:
+        cutoff_mins, _ = resolve_daily_scheduling_cutoff(user_notes)
+        windows = tuple(
+            apply_daily_scheduling_cutoff(
+                {day_number: raw_windows},
+                cutoff_mins=cutoff_mins,
+                preserve_explicit_client_windows=False,
+            ).get(day_number, ())
+        )
+    else:
+        cutoff_mins = None
+        windows = raw_windows
     if window_contains(windows, start_time, end_time):
         return None
 
-    # Provide specific diagnostic reason based on fixed events / arrival / return.
+    # Provide specific diagnostic reason based on fixed events / arrival / return / daily cutoff.
+    if cutoff_mins is not None and end_m > cutoff_mins:
+        return f"{prefix}: {place_label} vượt quá giờ kết thúc hoạt động trong ngày ({format_end_clock(cutoff_mins)})."
     day_start = datetime.combine(day_date, time.min, tzinfo=LOCAL_TZ)
     stop_start_dt = day_start + timedelta(minutes=start_m)
     stop_end_dt = day_start + timedelta(minutes=end_m)
@@ -661,9 +919,12 @@ def validate_stop_within_schedule(
 def validate_plan_against_schedule(
     days: Sequence[Sequence[Mapping[str, Any]]],
     schedule: ResolvedSchedule,
+    *,
+    user_notes: str | None = None,
+    enforce_daily_cutoff: bool = False,
 ) -> list[str]:
     """Validate an itinerary day-by-day against Backend schedule constraints."""
-    if not schedule.has_constraints:
+    if not schedule.has_constraints and not enforce_daily_cutoff:
         return []
     issues: list[str] = []
     if len(days) != schedule.days_count:
@@ -671,6 +932,16 @@ def validate_plan_against_schedule(
         return issues
 
     transport = set(schedule.transport_only_days)
+    cutoff_empty_days: set[int] = set()
+    if enforce_daily_cutoff and schedule.client_activity_windows is None:
+        cutoff_mins, _ = resolve_daily_scheduling_cutoff(user_notes)
+        clipped_map = apply_daily_scheduling_cutoff(
+            schedule.windows_by_day if schedule.has_constraints else {d: [(0, 1440)] for d in range(1, schedule.days_count + 1)},
+            cutoff_mins=cutoff_mins,
+            preserve_explicit_client_windows=False,
+        )
+        cutoff_empty_days = {d for d, r in clipped_map.items() if not r and d not in transport}
+
     for day_number, stops in enumerate(days, 1):
         day_date = schedule.start_date + timedelta(days=day_number - 1)
         prefix = f"Ngày {day_date:%d/%m/%Y}"
@@ -678,7 +949,22 @@ def validate_plan_against_schedule(
             if stops:
                 issues.append(f"{prefix}: là ngày chỉ di chuyển, không được xếp điểm tham quan.")
             continue
-        if not stops:
+        if day_number in cutoff_empty_days:
+            if stops:
+                for stop in stops:
+                    err = validate_stop_within_schedule(
+                        schedule,
+                        day_number,
+                        str(stop.get("start_time") or ""),
+                        str(stop.get("end_time") or ""),
+                        place_label=str(stop.get("place_id") or "Hoạt động"),
+                        user_notes=user_notes,
+                        enforce_daily_cutoff=enforce_daily_cutoff,
+                    )
+                    if err:
+                        issues.append(err)
+            continue
+        if not stops and schedule.has_constraints:
             issues.append(f"{prefix}: ngày tham quan cần ít nhất một hoạt động.")
             continue
         for stop in stops:
@@ -688,6 +974,8 @@ def validate_plan_against_schedule(
                 str(stop.get("start_time") or ""),
                 str(stop.get("end_time") or ""),
                 place_label=str(stop.get("place_id") or "Hoạt động"),
+                user_notes=user_notes,
+                enforce_daily_cutoff=enforce_daily_cutoff,
             )
             if err:
                 issues.append(err)
@@ -707,6 +995,7 @@ def schedule_context_for_ai(schedule: ResolvedSchedule) -> dict[str, Any]:
         "transport_only_days": list(schedule.transport_only_days),
         "activity_windows": schedule.flat_activity_windows(),
         "fixed_events": schedule.serialized_fixed_events(),
+        "has_explicit_client_activity_windows": schedule.client_activity_windows is not None,
     }
 
 
