@@ -14,13 +14,21 @@ import { getToken, clearAuthSession } from './auth-storage.js';
 const inFlightRequests = new Map();
 
 export class ApiError extends Error {
-  constructor({ status = 0, code = 'UNKNOWN_ERROR', message = 'Đã xảy ra lỗi không xác định.', details = [], retryAfter = null } = {}) {
+  constructor({
+    status = 0,
+    code = 'UNKNOWN_ERROR',
+    message = 'Đã xảy ra lỗi không xác định.',
+    details = [],
+    retryAfter = null,
+    conflictData = null
+  } = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.details = details;
     this.retryAfter = retryAfter;
+    this.conflictData = conflictData;
   }
 }
 
@@ -88,9 +96,42 @@ function extractDetailMessage(payload) {
   return '';
 }
 
-function normalizeHttpError(status, payload) {
+function sanitizeServerErrorMessage(rawMessage, fallback) {
+  const msg = String(rawMessage || '').trim();
+  if (!msg) return fallback;
+  // Never leak raw tracebacks, SQL errors, or secret-like strings to end users.
+  if (
+    /traceback|sqlalchemy|psycopg|operationalerror|integrityerror|file\s+"[^"]+"|aiza[0-9a-z_-]{10,}|bearer\s+[a-z0-9._-]+/i.test(
+      msg
+    )
+  ) {
+    return fallback;
+  }
+  return msg.slice(0, 320);
+}
+
+function parseRetryAfterSeconds(responseHeaders, payload) {
+  const fromPayload = payload?.error?.retry_after ?? payload?.detail?.retry_after ?? payload?.retry_after;
+  if (fromPayload !== undefined && fromPayload !== null && Number.isFinite(Number(fromPayload))) {
+    return Math.max(0, Math.round(Number(fromPayload)));
+  }
+  if (responseHeaders && typeof responseHeaders.get === 'function') {
+    const rawHeader = responseHeaders.get('retry-after');
+    if (rawHeader && /^\d+$/.test(rawHeader.trim())) {
+      return Math.max(0, parseInt(rawHeader.trim(), 10));
+    }
+  }
+  return null;
+}
+
+function normalizeHttpError(status, payload, responseHeaders = null) {
   const details = payload?.error?.details || (Array.isArray(payload?.detail) ? payload.detail : []);
   const serverMessage = extractDetailMessage(payload);
+  const serverCode =
+    payload?.error?.code ||
+    (payload?.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)
+      ? payload.detail.code
+      : null);
 
   if (status === 401) {
     clearAuthSession();
@@ -107,7 +148,6 @@ function normalizeHttpError(status, payload) {
   }
 
   if (status === 400 || status === 422) {
-    const serverCode = payload?.error?.code || (payload?.detail && typeof payload.detail === 'object' ? payload.detail.code : null);
     const err = new ApiError({
       status,
       code: serverCode || (status === 422 ? 'VALIDATION_ERROR' : 'BAD_REQUEST'),
@@ -126,7 +166,7 @@ function normalizeHttpError(status, payload) {
   if (status === 403) {
     return new ApiError({
       status: 403,
-      code: 'FORBIDDEN',
+      code: serverCode || 'FORBIDDEN',
       message: serverMessage || 'Bạn không có quyền thực hiện thao tác này.',
       details
     });
@@ -135,36 +175,90 @@ function normalizeHttpError(status, payload) {
   if (status === 404) {
     return new ApiError({
       status: 404,
-      code: 'NOT_FOUND',
+      code: serverCode || 'NOT_FOUND',
       message: serverMessage || 'Không tìm thấy dữ liệu hoặc đường dẫn yêu cầu.',
       details
     });
   }
 
+  if (status === 405) {
+    return new ApiError({
+      status: 405,
+      code: serverCode || 'METHOD_NOT_ALLOWED',
+      message: serverMessage || 'Máy chủ hiện chưa hỗ trợ thao tác này (HTTP 405).',
+      details
+    });
+  }
+
+  if (status === 409) {
+    const conflictData =
+      payload?.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)
+        ? { ...payload.detail }
+        : null;
+    const conflictCode = serverCode || 'CONFLICT';
+    let fallbackMsg = 'Dữ liệu chuyến đi đang có xung đột. Vui lòng tải lại và kiểm tra.';
+    if (conflictCode === 'CONCURRENT_MODIFICATION') {
+      fallbackMsg = 'Lịch trình đã thay đổi từ thao tác khác. Vui lòng tải lại trước khi lưu.';
+    } else if (conflictCode === 'BUDGET_EXCEEDED') {
+      fallbackMsg = 'Tổng chi phí và khoản dự trù tối thiểu vượt quá ngân sách chuyến đi.';
+    } else if (conflictCode === 'INSUFFICIENT_ACCOMMODATION_CAPACITY') {
+      fallbackMsg = 'Sức chứa lưu trú hiện tại chưa đủ cho số lượng thành viên chuyến đi.';
+    } else if (conflictCode === 'ALREADY_CHECKED_IN') {
+      fallbackMsg = 'Bạn đã check-in tại địa điểm này trước đó rồi.';
+    }
+    const err = new ApiError({
+      status: 409,
+      code: conflictCode,
+      message: serverMessage || fallbackMsg,
+      details,
+      conflictData
+    });
+    if (conflictData?.budget_summary) {
+      err.budget_summary = conflictData.budget_summary;
+    }
+    if (conflictData?.insufficient_nights) {
+      err.insufficient_nights = conflictData.insufficient_nights;
+    }
+    return err;
+  }
+
   if (status === 429) {
-    const retryAfter = payload?.error?.retry_after ?? payload?.retry_after ?? null;
+    const retryAfter = parseRetryAfterSeconds(responseHeaders, payload);
     const suffix = retryAfter ? ` (${retryAfter} giây).` : ' ít giây.';
     return new ApiError({
       status: 429,
-      code: 'RATE_LIMIT_EXCEEDED',
+      code: serverCode || 'RATE_LIMIT_EXCEEDED',
       message: serverMessage || `Bạn thao tác quá nhanh, vui lòng thử lại sau${suffix}`,
       details,
       retryAfter
     });
   }
 
+  if (status === 503) {
+    const retryAfter = parseRetryAfterSeconds(responseHeaders, payload);
+    const fallback503 = 'Dịch vụ AI hoặc nhà cung cấp bên ngoài đang tạm quá tải. Vui lòng thử lại sau ít phút.';
+    return new ApiError({
+      status: 503,
+      code: serverCode || 'SERVICE_UNAVAILABLE',
+      message: sanitizeServerErrorMessage(serverMessage, fallback503),
+      details,
+      retryAfter
+    });
+  }
+
   if (status >= 500) {
+    const fallback500 = 'Máy chủ TripWise đang tạm bận. Vui lòng thử lại sau ít phút.';
     return new ApiError({
       status,
-      code: 'INTERNAL_SERVER_ERROR',
-      message: serverMessage || 'Máy chủ TripWise đang tạm bận. Vui lòng thử lại sau ít phút.',
+      code: serverCode || 'INTERNAL_SERVER_ERROR',
+      message: sanitizeServerErrorMessage(serverMessage, fallback500),
       details
     });
   }
 
   return new ApiError({
     status,
-    code: payload?.error?.code || `HTTP_${status}`,
+    code: serverCode || `HTTP_${status}`,
     message: serverMessage || `Yêu cầu thất bại (Mã lỗi ${status}).`,
     details
   });
@@ -186,7 +280,8 @@ export async function apiRequest(endpoint, options = {}) {
     headers = {},
     timeoutMs = isAiEndpoint(endpoint) ? AI_TIMEOUT_MS : DEFAULT_TIMEOUT_MS,
     auth = true,
-    dedupe = true
+    dedupe = true,
+    signal: externalSignal = undefined
   } = options;
 
   const upperMethod = method.toUpperCase();
@@ -221,7 +316,27 @@ export async function apiRequest(endpoint, options = {}) {
 
   const execute = (async () => {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let timedOut = false;
+    let cancelledByCaller = false;
+    const onExternalAbort = () => {
+      cancelledByCaller = true;
+      if (controller && !controller.signal.aborted) {
+        controller.abort();
+      }
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        onExternalAbort();
+      } else if (typeof externalSignal.addEventListener === 'function') {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const timer = controller
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
 
     try {
       const response = await fetch(url, {
@@ -232,6 +347,9 @@ export async function apiRequest(endpoint, options = {}) {
       });
 
       if (timer) clearTimeout(timer);
+      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
 
       const contentType = response.headers.get('content-type') || '';
       const payload = contentType.includes('application/json')
@@ -239,18 +357,28 @@ export async function apiRequest(endpoint, options = {}) {
         : await response.text().catch(() => null);
 
       if (!response.ok) {
-        throw normalizeHttpError(response.status, payload);
+        throw normalizeHttpError(response.status, payload, response.headers);
       }
 
       return payload;
     } catch (error) {
       if (timer) clearTimeout(timer);
+      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
 
       if (error instanceof ApiError) {
         throw error;
       }
 
       if (error && error.name === 'AbortError') {
+        if (cancelledByCaller && !timedOut) {
+          throw new ApiError({
+            status: 499,
+            code: 'REQUEST_CANCELLED',
+            message: 'Yêu cầu đã được hủy.'
+          });
+        }
         throw new ApiError({
           status: 408,
           code: 'TIMEOUT',

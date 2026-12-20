@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -9,34 +10,37 @@
   <link rel="stylesheet" href="../../css/pages/profile.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
 </head>
+
 <body class="phone-screen-body">
   <div class="app-container delete-account-container">
-    
+
     <!-- White Background Layer -->
     <div class="auth-bg-layer">
       <img src="../../images/backgrounds/white_bg.png" alt="White Background" class="auth-bg-img">
       <div class="delete-bg-overlay"></div>
     </div>
 
-    <!-- Header bar: Back + Title "Xóa tài khoản" + Balance spacer (Node 1376:2797) -->
-    <header class="auth-nav-header with-title">
-      <a href="profile.html" class="btn-auth-back" title="Quay lại cài đặt cá nhân" aria-label="Quay lại cài đặt cá nhân">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1e3f20" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Navy Curved Header bar: White Back Button + Title "Xóa tài khoản" -->
+    <header class="auth-nav-header delete-navy-header">
+      <a href="profile.html" class="btn-auth-back" title="Quay lại cài đặt cá nhân"
+        aria-label="Quay lại cài đặt cá nhân">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
           <path d="M19 12H5"></path>
           <path d="M12 19l-7-7 7-7"></path>
         </svg>
       </a>
-      <h1 class="auth-header-title">Xóa tài khoản</h1>
-      <div class="auth-header-spacer"></div>
+      <h1 class="delete-page-title">Xóa tài khoản</h1>
     </header>
 
-    <!-- Main Deletion Form Body (Node 1376:2801) -->
+    <!-- Main Deletion Form Body -->
     <main class="delete-main-content">
-      
+
       <!-- Permanent deletion warning card (Node 1376:2803) -->
       <section class="delete-warning-card">
         <div class="warning-title-row">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c9563c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C93B3B" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
             <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
             <line x1="12" y1="9" x2="12" y2="13"></line>
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
@@ -62,7 +66,7 @@
 
       <!-- Deletion Form (Node 1376:2819) -->
       <form class="delete-form-body" id="deleteAccountForm" novalidate>
-        
+
         <!-- Reason selection card (Node 1376:2820) -->
         <div class="delete-reasons-card">
           <label class="delete-field-title">Lý do bạn muốn rời đi?</label>
@@ -95,14 +99,16 @@
           <label class="delete-field-title" for="delPassword">Nhập mật khẩu hiện tại để xác thực</label>
           <div class="delete-input-container">
             <span class="delete-input-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#536151" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6472" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
                 <rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
               </svg>
             </span>
-            <input type="password" id="delPassword" class="delete-input-field" placeholder="••••••••••" required value="••••••••••">
+            <input type="password" id="delPassword" class="delete-input-field" value="" placeholder="Nhập mật khẩu hiện tại" autocomplete="current-password" required>
             <button type="button" class="btn-del-eye" id="btnToggleDelPwd" aria-label="Hiện hoặc ẩn mật khẩu">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#758071" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6472" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
                 <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
                 <circle cx="12" cy="12" r="3"></circle>
               </svg>
@@ -112,9 +118,11 @@
 
         <!-- Confirmation Keyword Gate -->
         <div class="delete-password-box">
-          <label class="delete-field-title" for="delConfirmWord">Nhập chữ <strong>XÓA</strong> để mở khóa nút xác nhận</label>
+          <label class="delete-field-title" for="delConfirmWord">Nhập chữ <strong>XÓA</strong> để mở khóa nút xác
+            nhận</label>
           <div class="delete-input-container">
-            <input type="text" id="delConfirmWord" class="delete-input-field" placeholder="Nhập XÓA để xác nhận" autocomplete="off" required>
+            <input type="text" id="delConfirmWord" class="delete-input-field" placeholder="Nhập XÓA để xác nhận"
+              autocomplete="off" required>
           </div>
         </div>
 
@@ -128,11 +136,12 @@
 
         <!-- Actions: Xóa tài khoản & Hủy (Node 1376:2851) -->
         <div class="delete-actions-group">
-          <button type="submit" class="btn-delete-confirm-action is-locked" id="btnExecuteDelete" disabled aria-disabled="true" aria-label="Xác nhận xóa tài khoản">
-            XÁC NHẬN XÓA TÀI KHOẢN
+          <button type="submit" class="btn-delete-confirm-action is-locked" id="btnExecuteDelete" disabled
+            aria-disabled="true" aria-label="Xác nhận xóa tài khoản">
+            XÓA TÀI KHOẢN
           </button>
           <a href="profile.html" class="btn-delete-cancel-action" aria-label="Hủy xóa tài khoản">
-            HỦY
+            Hủy bỏ
           </a>
         </div>
 
@@ -144,5 +153,5 @@
 
   <script type="module" src="../../js/features/account/delete-account.js"></script>
 </body>
-</html>
 
+</html>

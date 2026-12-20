@@ -17,16 +17,30 @@
     <img src="../../images/backgrounds/white_bg.png" alt="White Background" class="bg-botanical-art">
 
     <!-- Traveler Header (Node 1376:2933) -->
-    <!-- Top Bar: Nút chuông thông báo đồng bộ chuẩn Figma -->
-    <div class="profile-top-bar">
-      <button type="button" class="btn-header-round" id="btnOpenNotification" title="Xem thông báo" aria-label="Xem thông báo">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1e3f20" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+    <!-- Curved Midnight Navy Header (UI_REF: Cá nhân + Notification Bell) -->
+    <header class="traveler-header profile-navy-header">
+      <div class="trip-hero-bg-clip" aria-hidden="true">
+        <svg class="trip-hero-deco-waves" viewBox="0 0 393 170" fill="none" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M-20 34 C60 8, 145 58, 235 32 C310 8, 360 28, 415 44" stroke="rgba(246,200,143,0.18)" stroke-width="1.2"/>
+          <path d="M-20 68 C75 40, 165 92, 265 64 C335 42, 380 64, 415 78" stroke="rgba(255,255,255,0.1)" stroke-width="1.1"/>
+          <path d="M-15 112 C85 88, 195 124, 305 102 C355 92, 390 108, 415 116" stroke="rgba(246,200,143,0.16)" stroke-width="1.1" stroke-dasharray="3 4"/>
+          <circle cx="332" cy="48" r="36" stroke="rgba(246,200,143,0.18)" stroke-width="1.2"/>
+          <circle cx="332" cy="48" r="62" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>
         </svg>
-        <span class="notif-badge-pill">02</span>
-      </button>
-    </div>
+      </div>
+      <div class="profile-header-left">
+        <span class="profile-header-title">Cá nhân</span>
+      </div>
+      <div class="traveler-actions">
+        <button type="button" class="btn-header-round" id="btnOpenNotification" title="Xem thông báo" aria-label="Xem thông báo">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span class="notif-badge-pill">02</span>
+        </button>
+      </div>
+    </header>
 
     <!-- Bảng Dropdown Thông Báo ngay bên dưới nút chuông -->
     <div class="notification-dropdown-panel" id="notificationDropdownPanel" role="dialog" aria-label="Bảng thông báo">
@@ -43,7 +57,7 @@
       <div class="notif-card-box">
         <div class="notif-card-heading">
           <div class="notif-sculptural-icon rain">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2D4D32" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path>
               <path d="M16 14v6"></path>
               <path d="M8 14v6"></path>
@@ -54,7 +68,7 @@
             <div class="notif-card-title">Thời tiết tại Đà Lạt</div>
             <div class="notif-card-meta">
               <span class="notif-smart-pill">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="#0B8457"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="#D85A2B"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
                 Gợi ý thông minh
               </span>
               <span class="notif-time-status">
@@ -90,7 +104,7 @@
             <div class="notif-card-title">Tối ưu lộ trình</div>
             <div class="notif-card-meta">
               <span class="notif-smart-pill">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="#0B8457"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="#D85A2B"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
                 Gợi ý thông minh
               </span>
               <span class="notif-time-status">
@@ -113,7 +127,7 @@
 
       <!-- Divider: Hôm qua, 23/10 -->
       <div class="notif-divider-row" style="margin-top: 4px;">
-        <span class="notif-divider-label" style="color: #75816F;">Hôm qua, 23/10</span>
+        <span class="notif-divider-label" style="color: #64707D;">Hôm qua, 23/10</span>
         <span class="notif-divider-line"></span>
       </div>
 
@@ -121,366 +135,552 @@
       <div class="notif-progress-banner">
         <div class="notif-progress-ring">100%</div>
         <div style="flex: 1;">
-          <div style="font-size: 15px; font-weight: 700; color: #1E3F20;">Tuyệt vời!</div>
-          <div style="font-size: 11px; color: #657064;">Đã cập nhật 3/3 lịch trình</div>
+          <div style="font-size: 15px; font-weight: 700; color: #162844;">Tuyệt vời!</div>
+          <div style="font-size: 11px; color: #64707D;">Đã cập nhật 3/3 lịch trình</div>
         </div>
-        <button type="button" style="width: 40px; height: 40px; border-radius: 12px; background: rgba(30, 63, 32, 0.05); border: 1px solid rgba(30, 63, 32, 0.08); display: flex; align-items: center; justify-content: center; cursor: pointer;" onclick="window.location.reload()" aria-label="Làm mới lịch trình">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="m9 16 2 2 4-4"/></svg>
+        <button type="button" style="width: 40px; height: 40px; border-radius: 12px; background: rgba(22, 40, 68, 0.06); border: 1px solid rgba(22, 40, 68, 0.1); display: flex; align-items: center; justify-content: center; cursor: pointer;" onclick="window.location.reload()" aria-label="Làm mới lịch trình">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="m9 16 2 2 4-4"/></svg>
         </button>
       </div>
     </div>
 
     <div class="subpage-scroll-content">
       <div class="profile-redesign-container">
-        
-        <!-- User Profile Avatar & Identity (Node 1376:3353) -->
-        <div class="profile-avatar-wrapper">
-          <img src="../../images/avatars/avatar.png" alt="Linh Nguyễn" class="profile-avatar-img">
-          <!-- Traveler Badge: 25x25, #A3E635 lime green, border #F9F6F0 (Node 1376:3356) -->
-          <div class="profile-traveler-badge">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="#1E3F20">
-              <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
-            </svg>
-          </div>
-        </div>
 
-        <!-- Name, Email & Bio (Node 1376:3359) -->
-        <div class="profile-identity-block">
-          <h1 class="profile-full-name">Linh Nguyễn</h1>
-          <p class="profile-email-text" id="profileEmailText">linh.nguyen@tripwise.vn</p>
-          <p class="profile-bio-text">Yêu thiên nhiên và văn hóa</p>
-          <div class="profile-status-pill">Luôn tò mò. Không ngừng khám phá.</div>
-        </div>
+        <!-- Passport Hero Card (UI_REF: HỘ CHIẾU DU LỊCH + Avatar + Stats) -->
+        <section class="profile-hero-section" aria-label="Thông tin cá nhân">
+          <div class="passport-top-row">
+            <div class="passport-eyebrow-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F6C88F" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polygon points="15 9 13 13 9 15 11 11 15 9" fill="#F6C88F" stroke="none"></polygon>
+              </svg>
+              <span class="passport-eyebrow">HỘ CHIẾU DU LỊCH</span>
+            </div>
+            <span class="passport-rank-pill">Hạng Khám phá</span>
+          </div>
 
-        <!-- Travel Statistics Card (Node 1376:3364: Cao 68px, Nền trắng bo góc 20px, 3 cột) -->
-        <div class="profile-stats-card">
-          <div class="profile-stat-col" id="btnStatTrips" title="Xem lịch sử chuyến đi" role="button" tabindex="0" aria-label="Xem danh sách chuyến đi trong lịch sử">
-            <span class="profile-stat-num" id="statTripsCount">5</span>
-            <span class="profile-stat-lbl">Chuyến đi</span>
+          <div class="passport-identity-row">
+            <div class="profile-avatar-wrapper">
+              <img src="../../images/avatars/avatar.png" alt="Linh Nguyễn" class="profile-avatar-img">
+            </div>
+            <div class="profile-identity-block">
+              <h1 class="profile-full-name">Đang tải...</h1>
+              <div class="passport-style-pill">
+                <span aria-hidden="true" style="color: #F6C88F;">✦</span>
+                <span class="profile-bio-text">Yêu thiên nhiên &amp; văn hóa</span>
+              </div>
+              <p class="profile-email-text" id="profileEmailText"></p>
+            </div>
           </div>
-          <div class="profile-stat-col" id="btnStatLoved" title="Xem địa điểm yêu thích" role="button" tabindex="0" aria-label="Xem địa điểm yêu thích">
-            <span class="profile-stat-num" id="statLovedCount">4</span>
-            <span class="profile-stat-lbl">Yêu thích</span>
-          </div>
-          <div class="profile-stat-col" id="btnStatCheckins" role="button" tabindex="0" aria-label="Số điểm đã check-in">
-            <span class="profile-stat-num" id="statCheckinsCount">6</span>
-            <span class="profile-stat-lbl">Check-in</span>
-          </div>
-        </div>
 
-        <!-- Account Menu Card (Node 1376:3374: Nền trắng, radius 20px, 5 hàng menu) -->
-        <div class="profile-account-menu-card">
-          <!-- Hàng 1: Hồ sơ cá nhân (Node 1376:3375) -->
-          <button type="button" class="profile-menu-row-item" id="btnOpenChangeProfile" aria-label="Mở chỉnh sửa hồ sơ">
-            <div class="profile-menu-icon-box">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
-                <circle cx="12" cy="7" r="4"></circle>
+          <div class="passport-divider" aria-hidden="true"></div>
+
+          <!-- Travel Statistics Card: 3 ô Chuyến đi, Đã lưu, Check-in -->
+          <div class="profile-stats-card">
+            <button type="button" class="profile-stat-col" id="btnStatTrips" title="Xem lịch sử chuyến đi" aria-label="Xem danh sách chuyến đi trong lịch sử">
+              <span class="profile-stat-num" id="statTripsCount">0</span>
+              <span class="profile-stat-lbl">Chuyến đi</span>
+            </button>
+            <button type="button" class="profile-stat-col" id="btnStatLoved" title="Xem địa điểm yêu thích" aria-label="Xem địa điểm yêu thích">
+              <span class="profile-stat-num" id="statLovedCount">0</span>
+              <span class="profile-stat-lbl">Yêu thích</span>
+            </button>
+            <button type="button" class="profile-stat-col" id="btnStatCheckins" aria-label="Số điểm đã check-in">
+              <span class="profile-stat-num" id="statCheckinsCount">0</span>
+              <span class="profile-stat-lbl">Điểm đến</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Gu du lịch của tôi (UI_REF: AI Taste Card) -->
+        <button type="button" class="profile-taste-card" id="btnOpenTasteCard" aria-label="Chỉnh sửa gu du lịch của tôi">
+          <div class="profile-taste-top">
+            <div class="profile-taste-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M12 3l2.2 6.3L20.5 11.5l-6.3 2.2L12 20l-2.2-6.3L3.5 11.5l6.3-2.2L12 3z" fill="#F6C88F"></path>
               </svg>
             </div>
-            <div class="profile-menu-text-wrap">
-              <span class="profile-menu-text-title">Hồ sơ cá nhân</span>
-              <span class="profile-menu-text-desc">Chi tiết hồ sơ du lịch của bạn</span>
+            <div class="profile-taste-info">
+              <span class="profile-taste-title">Gu du lịch của tôi</span>
+              <span class="profile-taste-sub">Hồ sơ cá nhân hóa bởi AI</span>
             </div>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#75816F" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
-          </button>
+            <div class="profile-taste-right">
+              <span class="profile-taste-pct" id="profileTastePct">90%</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m9 18 6-6-6-6"></path>
+              </svg>
+            </div>
+          </div>
+          <div class="profile-taste-track" aria-hidden="true">
+            <div class="profile-taste-fill" id="profileTasteFill" style="width: 90%;"></div>
+          </div>
+        </button>
 
-          <!-- Hàng 2: Lịch sử chuyến đi -> Pop-up History pop up (Node 1376:3384 & 1376:3644) -->
+        <!-- Menu Card 1: Lịch sử chuyến đi + Địa điểm đã lưu -->
+        <div class="profile-account-menu-card" role="group" aria-label="Hoạt động du lịch">
           <button type="button" class="profile-menu-row-item" id="btnOpenHistory" aria-label="Mở lịch sử chuyến đi">
-            <div class="profile-menu-icon-box">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polyline points="12 6 12 12 16 14"></polyline>
+            <span class="profile-menu-icon-box is-warm" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#D85A2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12 7 12 12 15.5 14"></polyline>
               </svg>
-            </div>
-            <div class="profile-menu-text-wrap">
-              <span class="profile-menu-text-title">Lịch sử chuyến đi</span>
-              <span class="profile-menu-text-desc" id="profileHistoryDesc">Bạn đã thực hiện 5 chuyến đi</span>
-            </div>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#75816F" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+            </span>
+            <span class="profile-menu-text-title">Lịch sử chuyến đi</span>
+            <span class="profile-menu-pill is-warm" id="menuHistoryCount">0</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6"></path>
+            </svg>
           </button>
 
-          <!-- Hàng 3: Địa điểm đã lưu -> Pop-up Loved Places (Node 1376:3393 & 1376:3515) -->
-          <button type="button" class="profile-menu-row-item" id="btnOpenLovedPlaces" aria-label="Mở danh sách địa điểm đã lưu">
-            <div class="profile-menu-icon-box">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <div class="profile-menu-divider" aria-hidden="true"></div>
+
+          <button type="button" class="profile-menu-row-item" id="btnOpenLovedMenu" aria-label="Mở danh sách địa điểm yêu thích">
+            <span class="profile-menu-icon-box is-warm" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#D85A2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path>
               </svg>
-            </div>
-            <div class="profile-menu-text-wrap">
-              <span class="profile-menu-text-title">Địa điểm đã lưu</span>
-              <span class="profile-menu-text-desc">Khám phá những nơi bạn yêu thích</span>
-            </div>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#75816F" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
-          </button>
-
-          <!-- Hàng 4: Gu du lịch của tôi (Node 1376:3402) -->
-          <button type="button" class="profile-menu-row-item" id="btnOpenPreferences" aria-label="Mở gu du lịch của tôi">
-            <div class="profile-menu-icon-box">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
-              </svg>
-            </div>
-            <div class="profile-menu-text-wrap">
-              <span class="profile-menu-text-title">Gu du lịch của tôi</span>
-              <span class="profile-menu-text-desc" id="profilePrefsDesc">Khám phá những gợi ý phù hợp</span>
-            </div>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#75816F" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
-          </button>
-
-          <!-- Hàng 5: Ngôn ngữ & Tiền tệ (Node 1376:3411) -->
-          <button type="button" class="profile-menu-row-item" id="btnOpenLanguage" aria-label="Mở cài đặt ngôn ngữ và tiền tệ">
-            <div class="profile-menu-icon-box">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="2" y1="12" x2="22" y2="12"></line>
-                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-              </svg>
-            </div>
-            <div class="profile-menu-text-wrap">
-              <span class="profile-menu-text-title">Ngôn ngữ & Tiền tệ</span>
-              <span class="profile-menu-text-desc">Cài đặt hiển thị và thanh toán</span>
-            </div>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#75816F" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+            </span>
+            <span class="profile-menu-text-title">Địa điểm yêu thích</span>
+            <span class="profile-menu-pill is-warm" id="menuLovedCount">0</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6"></path>
+            </svg>
           </button>
         </div>
 
-        <!-- Bottom Action Row: Đăng xuất & Xóa tài khoản (Node 1376:3420) -->
+        <!-- Menu Card 2: Hồ sơ cá nhân + Ngôn ngữ & Tiền tệ -->
+        <div class="profile-account-menu-card" role="group" aria-label="Thiết lập tài khoản">
+          <button type="button" class="profile-menu-row-item" id="btnOpenChangeProfile" aria-label="Mở hồ sơ cá nhân">
+            <span class="profile-menu-icon-box is-cool" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </span>
+            <span class="profile-menu-text-title">Hồ sơ cá nhân</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6"></path>
+            </svg>
+          </button>
+
+          <div class="profile-menu-divider" aria-hidden="true"></div>
+
+          <button type="button" class="profile-menu-row-item" id="btnOpenLanguage" aria-label="Mở cài đặt ngôn ngữ và tiền tệ">
+            <span class="profile-menu-icon-box is-cool" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M3 12h18"></path>
+                <path d="M12 3a14 14 0 0 1 0 18"></path>
+                <path d="M12 3a14 14 0 0 0 0 18"></path>
+              </svg>
+            </span>
+            <span class="profile-menu-text-title">Ngôn ngữ &amp; Tiền tệ</span>
+            <span class="profile-menu-pill is-cool" id="menuLangCurrencyPill">VI • VND</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6"></path>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Bottom Action Row: Đăng xuất (UI_REF Frame 1) -->
         <div class="profile-actions-bottom-row">
           <button type="button" class="btn-profile-logout" id="btnOpenLogout" aria-label="Đăng xuất khỏi tài khoản">Đăng xuất</button>
-          <a href="delete_account.html" class="btn-profile-delete-acc" aria-label="Xóa tài khoản vĩnh viễn">Xóa tài khoản</a>
         </div>
 
       </div>
     </div>
 
-    <!-- Static Bottom Dock Navigation Bar - Ghim cách mép đáy 6px, "Cá nhân" active -->
-    <nav class="bottom-nav-static-container" aria-label="Điều hướng chính">
-      <a href="../trip/home.html" class="dock-btn-row" aria-label="Đi tới Trang chủ">
-        <img src="../../images/icons/icon-home.svg" alt="Home">
-        <span>Trang chủ</span>
-      </a>
-      <a href="../trip/itinerary.html" class="dock-btn-row" aria-label="Đi tới Lịch trình">
-        <img src="../../images/icons/icon-calendar.svg" alt="Itinerary">
-        <span>Lịch trình</span>
-      </a>
-      <a href="../trip/map.html" class="dock-btn-row" aria-label="Đi tới Bản đồ">
-        <img src="../../images/icons/icon-map.svg" alt="Map">
-        <span>Bản đồ</span>
-      </a>
-      <a href="profile.html" class="dock-btn-row active" aria-label="Trang Cá nhân hiện tại">
-        <img src="../../images/icons/icon-user.svg" alt="Profile">
-        <span>Cá nhân</span>
-      </a>
-    </nav>
+    <!-- Static Bottom Dock Navigation Bar (5 tab chuẩn TDTT với FAB Thu chi) -->
+    <app-bottom-bar active="profile"></app-bottom-bar>
 
     </div><!-- /.subpage-container -->
 
     <!-- ==========================================================================
-         POP-UP 1: Change Profile (Figma Node 1376:4372: Nền đồng bộ #FAF8F2)
+         POP-UP 0: Địa điểm đã lưu (Component LovedModal dùng chung)
          ========================================================================== -->
-    <div class="modal-backdrop-layer" id="modalChangeProfile" role="dialog" aria-modal="true" aria-label="Chỉnh sửa hồ sơ">
-      <div class="change-profile-dialog" style="background: #FFFFFF !important;">
-        <div class="change-profile-header">
-          <h3 class="change-profile-title">Chỉnh sửa hồ sơ</h3>
-          <button type="button" class="btn-circle-close" data-close="modalChangeProfile" aria-label="Đóng popup">✕</button>
+    <loved-modal></loved-modal>
+
+    <!-- ==========================================================================
+         POP-UP 1: Lịch sử chuyến đi (UI_REF Frame 2: Full-frame overlay)
+         ========================================================================== -->
+    <div class="modal-backdrop-layer profile-subscreen-backdrop" id="modalHistoryTrips" role="dialog" aria-modal="true" aria-label="Lịch sử chuyến đi">
+      <div class="profile-subscreen-dialog">
+        <div class="subscreen-navy-header">
+          <div class="subscreen-header-top">
+            <div class="subscreen-header-left">
+              <button type="button" class="btn-circle-back-white" data-close="modalHistoryTrips" aria-label="Quay lại Cá nhân">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 12H5"></path>
+                  <path d="m12 19-7-7 7-7"></path>
+                </svg>
+              </button>
+              <h2 class="subscreen-header-title">Lịch sử chuyến đi</h2>
+            </div>
+            <span class="subscreen-gold-pill" id="historyTotalCountPill">0 chuyến</span>
+          </div>
+
+          <div class="subscreen-filter-row">
+            <div class="history-status-pills" id="historyStatusFilters" role="tablist" aria-label="Lọc trạng thái chuyến đi">
+              <button type="button" class="history-pill-btn active" data-history-status="all" role="tab" aria-selected="true">Tất cả</button>
+              <button type="button" class="history-pill-btn" data-history-status="upcoming" role="tab" aria-selected="false">Sắp tới</button>
+              <button type="button" class="history-pill-btn" data-history-status="completed" role="tab" aria-selected="false">Hoàn thành</button>
+            </div>
+            <button type="button" class="btn-history-sort-round" id="btnToggleHistorySort" title="Đổi thứ tự mới/cũ" aria-label="Đổi thứ tự sắp xếp mới đến cũ hoặc cũ đến mới">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m3 16 4 4 4-4"></path>
+                <path d="M7 20V4"></path>
+                <path d="m21 8-4-4-4 4"></path>
+                <path d="M17 4v16"></path>
+              </svg>
+            </button>
+          </div>
         </div>
 
-        <form class="profile-form-body" id="formEditProfile" novalidate>
-          <div class="profile-field-group">
+        <div class="subscreen-scroll-body">
+          <div class="history-search-row">
+            <div class="profile-tab-search-box">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64707D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <path d="m21 21-4.3-4.3"></path>
+              </svg>
+              <input type="search" id="profileHistorySearchInput" class="profile-tab-search-input" placeholder="Tìm kiếm tên chuyến đi hoặc điểm đến..." autocomplete="off" aria-label="Tìm kiếm chuyến đi trong lịch sử">
+            </div>
+          </div>
+
+          <div class="history-trips-list" id="historyTripsList">
+            <!-- Render tự động bằng JavaScript -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================================================
+         POP-UP 2: Hồ sơ của tôi (Khớp Ảnh 2: Navy Summary + Thông tin cá nhân + Nút sửa)
+         ========================================================================== -->
+    <div class="modal-backdrop-layer profile-subscreen-backdrop" id="modalChangeProfile" role="dialog" aria-modal="true" aria-label="Hồ sơ của tôi">
+      <div class="profile-subscreen-dialog">
+        <div class="subscreen-navy-header is-compact is-profile-detail-hero">
+          <div class="trip-hero-bg-clip" aria-hidden="true">
+            <svg class="trip-hero-deco-waves" viewBox="0 0 393 170" fill="none" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M-20 34 C60 8, 145 58, 235 32 C310 8, 360 28, 415 44" stroke="rgba(246,200,143,0.18)" stroke-width="1.2"/>
+              <path d="M-20 68 C75 40, 165 92, 265 64 C335 42, 380 64, 415 78" stroke="rgba(255,255,255,0.1)" stroke-width="1.1"/>
+              <path d="M-15 112 C85 88, 195 124, 305 102 C355 92, 390 108, 415 116" stroke="rgba(246,200,143,0.16)" stroke-width="1.1" stroke-dasharray="3 4"/>
+              <circle cx="332" cy="48" r="36" stroke="rgba(246,200,143,0.18)" stroke-width="1.2"/>
+              <circle cx="332" cy="48" r="62" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>
+            </svg>
+          </div>
+          <div class="subscreen-header-top">
+            <div class="subscreen-header-left">
+              <button type="button" class="btn-circle-back-white" data-close="modalChangeProfile" aria-label="Quay lại Cá nhân">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 12H5"></path>
+                  <path d="m12 19-7-7 7-7"></path>
+                </svg>
+              </button>
+              <h2 class="subscreen-header-title">Hồ sơ của tôi</h2>
+            </div>
+          </div>
+        </div>
+
+        <div class="subscreen-scroll-body profile-detail-scroll-overlap">
+          <!-- Navy Summary Card -->
+          <div class="profile-detail-hero-card">
+            <div class="profile-detail-top">
+              <label for="inputProfileAvatarFile" class="profile-detail-avatar-trigger" id="btnChangeProfileAvatar" title="Đổi ảnh đại diện" role="button" tabindex="0">
+                <img src="../../images/avatars/avatar.png" alt="Ảnh đại diện" id="previewProfileAvatarImg" class="profile-detail-avatar">
+              </label>
+              <input type="file" id="inputProfileAvatarFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+              <div class="profile-detail-identity">
+                <div class="profile-detail-name" id="modalSummaryName">Linh Nguyễn</div>
+                <div class="passport-style-pill is-compact">
+                  <span id="modalSummaryStyle">Hộ chiếu Du lịch • Hạng Khám phá</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="profile-detail-stats-row">
+              <button type="button" class="profile-stat-col profile-detail-stat-btn" id="btnModalStatTrips" title="Xem lịch sử chuyến đi" aria-label="Xem lịch sử chuyến đi">
+                <span class="profile-stat-num" id="modalStatTrips">0</span>
+                <span class="profile-stat-lbl">Chuyến đi</span>
+              </button>
+              <div class="profile-detail-divider"></div>
+              <button type="button" class="profile-stat-col profile-detail-stat-btn" id="btnModalStatLoved" title="Xem địa điểm yêu thích" aria-label="Xem địa điểm yêu thích">
+                <span class="profile-stat-num" id="modalStatLoved" style="color: #EC7B46 !important;">0</span>
+                <span class="profile-stat-lbl">Yêu thích</span>
+              </button>
+              <div class="profile-detail-divider"></div>
+              <div class="profile-stat-col">
+                <span class="profile-stat-num" id="modalStatCheckins">0</span>
+                <span class="profile-stat-lbl">Điểm thưởng</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Personal Information View Card (Read-only display + edit triggers) -->
+          <div class="profile-detail-form-card profile-detail-view-card">
+            <div class="profile-detail-card-head-row">
+              <h3 class="detail-form-card-heading">Hồ sơ cá nhân</h3>
+              <button type="button" class="btn-inline-edit-profile" id="btnOpenEditProfileSheet" title="Chỉnh sửa hồ sơ" aria-label="Chỉnh sửa hồ sơ">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#D85A2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"></path>
+                </svg>
+              </button>
+            </div>
+
+            <div class="profile-field-group">
+              <span class="profile-field-label">Email</span>
+              <div class="profile-view-box">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                  <path d="M3 7l9 6 9-6"></path>
+                </svg>
+                <span class="profile-view-val" id="viewProfileEmail">linh.nguyen@gmail.com</span>
+              </div>
+            </div>
+
+            <div class="profile-field-group">
+              <span class="profile-field-label">Họ và tên</span>
+              <div class="profile-view-box">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+                <span class="profile-view-val" id="viewProfileFullName">Linh Nguyễn</span>
+              </div>
+            </div>
+
+            <div class="profile-field-group">
+              <span class="profile-field-label">Mô tả</span>
+              <div class="profile-view-box">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="8" y1="13" x2="16" y2="13"></line>
+                  <line x1="8" y1="17" x2="13" y2="17"></line>
+                </svg>
+                <span class="profile-view-val" id="viewProfileBio">Yêu thiên nhiên, cà phê Đà Lạt &amp; di sản</span>
+              </div>
+            </div>
+
+            <div class="profile-field-group">
+              <span class="profile-field-label">Mật khẩu</span>
+              <div class="profile-view-box profile-view-box-pwd">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                </svg>
+                <span class="profile-view-val profile-view-dots">••••••••••••</span>
+                <button type="button" class="btn-inline-orange-pencil" id="btnOpenEditPasswordSheet" title="Thay đổi mật khẩu" aria-label="Thay đổi mật khẩu">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#D85A2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-detail-delete-row">
+            <a href="delete_account.html" class="btn-profile-delete-acc-inline" aria-label="Xóa tài khoản vĩnh viễn">Xóa tài khoản</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================================================
+         POP-UP 2A: Chỉnh sửa hồ sơ (Centered Dialog inside .app-container)
+         ========================================================================== -->
+    <div class="modal-backdrop-layer profile-edit-sheet-backdrop" id="modalEditProfileSheet" role="dialog" aria-modal="true" aria-label="Chỉnh sửa hồ sơ">
+      <div class="modal-dialog-box profile-sheet-dialog">
+        <div class="profile-sheet-header-row">
+          <div class="profile-sheet-head-left">
+            <span class="profile-sheet-badge" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M19 8v6"></path>
+                <path d="M22 11h-6" stroke="#D85A2B"></path>
+              </svg>
+            </span>
+            <h3 class="profile-sheet-title" id="editProfileSheetTitle">Chỉnh sửa hồ sơ</h3>
+          </div>
+          <button type="button" class="btn-profile-sheet-close" data-close="modalEditProfileSheet" aria-label="Đóng hộp thoại">✕</button>
+        </div>
+
+        <form class="profile-sheet-form" id="formEditProfile" novalidate>
+          <div class="profile-field-group" id="editProfileEmailGroup">
             <label class="profile-field-label" for="inputProfileEmail">Email</label>
-            <div class="profile-input-wrap">
-              <input type="email" id="inputProfileEmail" class="profile-input-field" value="linh.nguyen@tripwise.vn" required aria-label="Địa chỉ Email">
+            <div class="profile-sheet-input-box is-readonly">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                <path d="M3 7l9 6 9-6"></path>
+              </svg>
+              <input type="email" id="inputProfileEmail" class="profile-sheet-input" placeholder="linh.nguyen@gmail.com" readonly aria-readonly="true" tabindex="-1" aria-label="Địa chỉ Email (không thể chỉnh sửa)">
             </div>
           </div>
 
-          <div class="profile-field-group">
+          <div class="profile-field-group" id="editProfileNameGroup">
             <label class="profile-field-label" for="inputProfileFullName">Họ và tên</label>
-            <div class="profile-input-wrap">
-              <input type="text" id="inputProfileFullName" class="profile-input-field" value="Linh Nguyễn" required aria-label="Họ và tên">
+            <div class="profile-sheet-input-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+              <input type="text" id="inputProfileFullName" class="profile-sheet-input" placeholder="Nhập họ và tên" required aria-label="Họ và tên">
             </div>
           </div>
 
-          <div class="profile-field-group">
-            <label class="profile-field-label" for="inputProfileBio">Mô tả</label>
-            <div class="profile-textarea-wrap">
-              <textarea id="inputProfileBio" class="profile-textarea-field" rows="2" aria-label="Mô tả bản thân">Yêu thiên nhiên và văn hóa</textarea>
+          <div class="profile-field-group" id="editProfileBioGroup">
+            <label class="profile-field-label" for="inputProfileBio">Mô tả bản thân</label>
+            <div class="profile-sheet-input-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="8" y1="13" x2="16" y2="13"></line>
+                <line x1="8" y1="17" x2="13" y2="17"></line>
+              </svg>
+              <input type="text" id="inputProfileBio" class="profile-sheet-input" placeholder="Nhập mô tả ngắn về gu du lịch của bạn" aria-label="Mô tả bản thân">
             </div>
           </div>
 
-          <div class="profile-modal-actions">
-            <button type="button" class="btn-profile-cancel" data-close="modalChangeProfile" aria-label="Hủy thay đổi">
-              Hủy
-            </button>
-            <button type="submit" class="btn-profile-submit" id="btnSubmitEditProfile" aria-label="Lưu thay đổi hồ sơ">
-              Thay đổi hồ sơ
-            </button>
+          <div class="profile-field-group profile-prefs-group" id="profilePrefsGroup" hidden>
+            <div class="profile-prefs-section">
+              <label class="profile-field-label">Phong cách yêu thích (chọn từ 2)</label>
+              <div class="profile-prefs-grid-2col" id="profilePrefsTagsRow" role="group" aria-label="Phong cách yêu thích">
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Thiên nhiên" aria-pressed="false">Thiên nhiên</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Ẩm thực địa phương" aria-pressed="false">Ẩm thực địa phương</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Văn hóa & Di sản" aria-pressed="false">Văn hóa &amp; Di sản</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Nghỉ dưỡng & Cà phê" aria-pressed="false">Nghỉ dưỡng &amp; Cà phê</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Chụp ảnh / Sống ảo" aria-pressed="false">Chụp ảnh / Sống ảo</button>
+                <button type="button" class="plan-tag-btn profile-pref-chip" data-pref-tag="Khám phá mới lạ" aria-pressed="false">Khám phá mới lạ</button>
+              </div>
+              <p class="profile-field-error-txt" id="profilePrefsStyleError" hidden></p>
+            </div>
+
+            <div class="profile-prefs-section">
+              <label class="profile-field-label">Nhịp độ chuyến đi</label>
+              <div class="profile-prefs-row-3col" id="profilePaceRow" role="radiogroup" aria-label="Nhịp độ chuyến đi">
+                <button type="button" class="profile-pace-chip" data-pace="relaxed" aria-pressed="false">Thong thả</button>
+                <button type="button" class="profile-pace-chip selected" data-pace="moderate" aria-pressed="true">Cân bằng</button>
+                <button type="button" class="profile-pace-chip" data-pace="packed" aria-pressed="false">Dày đặc</button>
+              </div>
+            </div>
+
+            <div class="profile-prefs-section">
+              <label class="profile-field-label">Mức ngân sách / ngày</label>
+              <div class="profile-prefs-row-3col" id="profileBudgetRow" role="radiogroup" aria-label="Mức ngân sách mỗi ngày">
+                <button type="button" class="profile-budget-chip" data-budget="budget" aria-pressed="false">Tiết kiệm</button>
+                <button type="button" class="profile-budget-chip selected" data-budget="mid_range" aria-pressed="true">✓ 1 – 2 triệu</button>
+                <button type="button" class="profile-budget-chip" data-budget="luxury" aria-pressed="false">Thoải mái</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-sheet-actions-row">
+            <button type="button" class="btn-profile-sheet-cancel" data-close="modalEditProfileSheet" aria-label="Hủy thay đổi">Hủy</button>
+            <button type="submit" class="btn-profile-sheet-submit" id="btnSubmitEditProfile" aria-label="Lưu hồ sơ">Lưu hồ sơ</button>
           </div>
         </form>
       </div>
     </div>
 
     <!-- ==========================================================================
-         POP-UP 2: History Pop Up (Figma Node 1376:3644: Lịch sử chuyến đi nền chuẩn #FAF8F2)
+         POP-UP 2B: Thay đổi mật khẩu (Centered Dialog inside .app-container)
          ========================================================================== -->
-    <div class="modal-backdrop-layer" id="modalHistory" role="dialog" aria-modal="true" aria-label="Lịch sử chuyến đi">
-      <div class="history-dialog-box" style="background: #FFFFFF !important;">
-        <div class="modal-header-row" style="margin-bottom: 2px;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <button type="button" class="btn-modal-close" data-close="modalHistory" aria-label="Quay lại" style="width: 40px; height: 40px; border-radius: 50%; border: 1px solid #DFE4D8; background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
-            </button>
-            <h3 class="modal-title-h3" style="font-size: 17px;">Lịch sử chuyến đi</h3>
+    <div class="modal-backdrop-layer profile-edit-sheet-backdrop" id="modalChangePasswordSheet" role="dialog" aria-modal="true" aria-label="Thay đổi mật khẩu">
+      <div class="modal-dialog-box profile-sheet-dialog">
+        <div class="profile-sheet-header-row">
+          <div class="profile-sheet-head-left">
+            <span class="profile-sheet-badge" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#D85A2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+              </svg>
+            </span>
+            <h3 class="profile-sheet-title">Thay đổi mật khẩu</h3>
           </div>
+          <button type="button" class="btn-profile-sheet-close" data-close="modalChangePasswordSheet" aria-label="Đóng hộp thoại">✕</button>
         </div>
 
-        <!-- Filter & Sort Bar (Node 1376:3650: Bộ lọc Tháng/Năm bên trái + Segment Sắp xếp bên phải) -->
-        <div class="history-filter-bar">
-          <div class="history-select-wrap">
-            <!-- Filter Month -->
-            <div class="history-select-box">
-              <select id="historyFilterMonth" class="history-select-field" aria-label="Lọc theo tháng">
-                <option value="all">Tháng</option>
-                <option value="2">Tháng 02</option>
-                <option value="4">Tháng 04</option>
-                <option value="10">Tháng 10</option>
-                <option value="11">Tháng 11</option>
-                <option value="12">Tháng 12</option>
-              </select>
-              <svg class="history-select-arrow" viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        <form class="profile-sheet-form" id="formChangePassword" novalidate>
+          <div class="profile-field-group">
+            <label class="profile-field-label" for="inputCurrentPassword">Mật khẩu hiện tại <span class="req-star">*</span></label>
+            <div class="profile-sheet-input-box" id="currentPwdInputWrap">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+              </svg>
+              <input type="password" id="inputCurrentPassword" class="profile-sheet-input" placeholder="Nhập mật khẩu hiện tại" autocomplete="current-password">
+              <button type="button" class="btn-pwd-eye-sheet" id="btnToggleCurrentPwd" aria-label="Hiện hoặc ẩn mật khẩu hiện tại">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
             </div>
+            <p class="profile-field-error-txt" id="currentPwdFieldError" hidden></p>
+          </div>
 
-            <!-- Filter Year -->
-            <div class="history-select-box">
-              <select id="historyFilterYear" class="history-select-field" aria-label="Lọc theo năm">
-                <option value="all">Năm</option>
-                <option value="2026">2026</option>
-                <option value="2025">2025</option>
-                <option value="2024">2024</option>
-              </select>
-              <svg class="history-select-arrow" viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          <div class="profile-field-group">
+            <label class="profile-field-label" for="inputNewPassword">Mật khẩu mới <span class="req-star">*</span></label>
+            <div class="profile-sheet-input-box" id="newPwdInputWrap">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+              </svg>
+              <input type="password" id="inputNewPassword" class="profile-sheet-input" placeholder="Tối thiểu 8 ký tự" autocomplete="new-password">
+              <button type="button" class="btn-pwd-eye-sheet" id="btnToggleModalNewPwd" aria-label="Hiện hoặc ẩn mật khẩu mới">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
             </div>
+            <p class="profile-field-error-txt" id="newPwdFieldError" hidden></p>
           </div>
 
-          <!-- Sort Group (Node 1376:3664) -->
-          <div class="history-sort-group">
-            <button type="button" class="btn-sort-segment active" id="btnSortNewest" data-sort="newest" aria-label="Sắp xếp mới đến cũ">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 16 4 4 4-4M7 20V4M21 8l-4-4-4 4M17 4v16"/></svg>
-              <span>Mới đến cũ</span>
-            </button>
-            <button type="button" class="btn-sort-segment" id="btnSortOldest" data-sort="oldest" aria-label="Sắp xếp cũ đến mới">
-              <span>Cũ đến mới</span>
-            </button>
+          <div class="profile-field-group">
+            <label class="profile-field-label" for="inputConfirmNewPassword">Xác nhận mật khẩu mới <span class="req-star">*</span></label>
+            <div class="profile-sheet-input-box" id="confirmPwdInputWrap">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+              </svg>
+              <input type="password" id="inputConfirmNewPassword" class="profile-sheet-input" placeholder="Nhập lại mật khẩu mới" autocomplete="new-password">
+              <button type="button" class="btn-pwd-eye-sheet" id="btnToggleModalConfirmPwd" aria-label="Hiện hoặc ẩn xác nhận mật khẩu mới">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+            <p class="profile-field-error-txt" id="confirmPwdFieldError" hidden></p>
           </div>
-        </div>
 
-        <!-- Danh sách chuyến đi từ Figma Node 1376:3673 -->
-        <div class="history-trips-list" id="historyTripsList">
-          <!-- Render tự động bằng JavaScript -->
-        </div>
+          <div class="profile-sheet-actions-row">
+            <button type="button" class="btn-profile-sheet-cancel" data-close="modalChangePasswordSheet" aria-label="Hủy đổi mật khẩu">Hủy</button>
+            <button type="submit" class="btn-profile-sheet-submit" id="btnSubmitChangePassword" aria-label="Cập nhật mật khẩu">Cập nhật mật khẩu</button>
+          </div>
+        </form>
       </div>
     </div>
 
     <!-- ==========================================================================
-         POP-UP 3: Loved Places (Figma Node 1376:3515: Nền đồng bộ #FAF8F2)
-         ========================================================================== -->
-    <div class="modal-backdrop-layer" id="modalLovedPlaces" role="dialog" aria-modal="true" aria-label="Địa điểm yêu thích">
-      <div class="loved-places-dialog" style="background: #FFFFFF !important;">
-        <div class="loved-dialog-header">
-          <button type="button" class="btn-modal-close" data-close="modalLovedPlaces" aria-label="Đóng popup" style="width: 36px; height: 36px; border-radius: 50%; border: 1px solid #DFE4D8; background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; color: #1E3F20;">✕</button>
-          <div class="loved-header-pill">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="#D6455D"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-            <span>Yêu thích</span>
-            <span class="loved-header-count">12</span>
-          </div>
-        </div>
-
-        <!-- Filter tabs -->
-        <div class="loved-filters-row">
-          <button type="button" class="btn-loved-filter active" data-filter="all" aria-label="Xem tất cả">Tất cả</button>
-          <button type="button" class="btn-loved-filter" data-filter="food" aria-label="Lọc địa điểm ẩm thực">Ẩm thực</button>
-          <button type="button" class="btn-loved-filter" data-filter="nature" aria-label="Lọc địa điểm thiên nhiên">Thiên nhiên</button>
-        </div>
-
-        <!-- Grid 4 saved places from Figma Node 1376:3515 -->
-        <div class="loved-cards-grid" id="lovedCardsGrid">
-          <!-- Card 1 -->
-          <div class="loved-card-item" data-category="food">
-            <div class="loved-photo-wrap">
-              <img src="../../images/destinations/dest_dalat.png" alt="Lẩu gà lá é Tao Ngộ">
-              <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích" aria-label="Bỏ yêu thích Lẩu gà lá é Tao Ngộ">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-              </button>
-            </div>
-            <div class="loved-card-body">
-              <div class="loved-card-title">Lẩu gà lá é Tao Ngộ</div>
-              <div class="loved-card-sub">Ăn uống • ~150.000đ/người</div>
-            </div>
-          </div>
-
-          <!-- Card 2 -->
-          <div class="loved-card-item" data-category="food">
-            <div class="loved-photo-wrap">
-              <img src="../../images/destinations/place_cafe.png" alt="Tiệm Cà Phê Túi Mơ To">
-              <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích" aria-label="Bỏ yêu thích Tiệm Cà Phê Túi Mơ To">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-              </button>
-            </div>
-            <div class="loved-card-body">
-              <div class="loved-card-title">Tiệm Cà Phê Túi Mơ To</div>
-              <div class="loved-card-sub">Cà phê • Chờ bàn ~25p</div>
-              <div class="loved-alert-tag">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                <span>Sóng yếu (tiền mặt)</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Card 3 -->
-          <div class="loved-card-item" data-category="nature">
-            <div class="loved-photo-wrap">
-              <img src="../../images/destinations/dest_temple.png" alt="Dinh III Bảo Đại">
-              <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích" aria-label="Bỏ yêu thích Dinh III Bảo Đại">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-              </button>
-            </div>
-            <div class="loved-card-body">
-              <div class="loved-card-title">Dinh III Bảo Đại</div>
-              <div class="loved-card-sub">Tham quan • 40.000đ</div>
-            </div>
-          </div>
-
-          <!-- Card 4 -->
-          <div class="loved-card-item" data-category="food">
-            <div class="loved-photo-wrap">
-              <img src="../../images/destinations/dest_hoian.png" alt="Bánh Căn Lệ">
-              <button type="button" class="btn-loved-heart-badge" title="Bỏ yêu thích" aria-label="Bỏ yêu thích Bánh Căn Lệ">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#E63946"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-              </button>
-            </div>
-            <div class="loved-card-body">
-              <div class="loved-card-title">Bánh Căn Lệ</div>
-              <div class="loved-card-sub">Ăn uống • ~40.000đ/người</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ==========================================================================
-         POP-UP 4: Logout Confirmation Sheet (Figma Node 1376:2857)
+         POP-UP 2: Logout Confirmation Sheet (Figma Node 1376:2857)
          ========================================================================== -->
     <div class="modal-backdrop-layer sheet-backdrop" id="modalLogoutSheet" role="dialog" aria-modal="true" aria-label="Xác nhận đăng xuất">
       <div class="modal-dialog-box logout-sheet-dialog">
         <!-- Drag handle -->
         <div class="sheet-drag-handle"></div>
 
-        <!-- Circle icon badge: Soft peach with brown wooden door icon -->
-        <div class="logout-door-badge">
-          <div class="wooden-door-icon">
-            <span class="door-doorknob"></span>
-          </div>
+        <!-- Circle icon badge (#EEF2F7 + navy logout icon, TDTT Logout Sheet) -->
+        <div class="logout-door-badge" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
         </div>
 
         <div class="logout-dialog-text">
@@ -504,38 +704,13 @@
     </div>
 
     <!-- ==========================================================================
-         POP-UP 5: Gu du lịch của tôi (Figma Node 1376:3402: Nền đồng bộ #FAF8F2)
-         ========================================================================== -->
-    <div class="modal-backdrop-layer" id="modalPreferences" role="dialog" aria-modal="true" aria-label="Gu du lịch của tôi">
-      <div class="modal-dialog-box" style="background: #FFFFFF !important;">
-        <div class="modal-header-row">
-          <h3 class="modal-title-h3">Gu du lịch của tôi</h3>
-          <button type="button" class="btn-modal-close" data-close="modalPreferences" aria-label="Đóng popup">✕</button>
-        </div>
-        <p style="font-size: 13px; color: var(--c-text-muted); line-height: 1.4;">
-          Chọn các phong cách du lịch yêu thích để TripWise cá nhân hóa gợi ý lịch trình:
-        </p>
-        <div class="plan-tags-row" style="margin-top: 10px;">
-          <button type="button" class="plan-tag-btn selected" data-pref-tag="Thiên nhiên" aria-label="Sở thích Thiên nhiên">✓ Thiên nhiên</button>
-          <button type="button" class="plan-tag-btn selected" data-pref-tag="Văn hóa" aria-label="Sở thích Văn hóa">✓ Văn hóa</button>
-          <button type="button" class="plan-tag-btn" data-pref-tag="Ẩm thực địa phương" aria-label="Sở thích Ẩm thực địa phương">Ẩm thực địa phương</button>
-          <button type="button" class="plan-tag-btn" data-pref-tag="Nghỉ dưỡng & Cà phê" aria-label="Sở thích Nghỉ dưỡng & Cà phê">Nghỉ dưỡng & Cà phê</button>
-          <button type="button" class="plan-tag-btn" data-pref-tag="Khám phá mạo hiểm" aria-label="Sở thích Khám phá mạo hiểm">Khám phá mạo hiểm</button>
-        </div>
-        <button type="button" class="btn-login-submit" id="btnSavePreferences" style="margin-top: 20px; height: 46px;" aria-label="Lưu sở thích du lịch">
-          Lưu sở thích
-        </button>
-      </div>
-    </div>
-
-    <!-- ==========================================================================
-         POP-UP 6: Ngôn ngữ & Tiền tệ (Figma Node 1376:3411: Nền đồng bộ #FAF8F2)
+         POP-UP 5: Ngôn ngữ & Tiền tệ (Figma Node 1376:3411: Nền trắng đồng bộ)
          ========================================================================== -->
     <div class="modal-backdrop-layer" id="modalLanguage" role="dialog" aria-modal="true" aria-label="Ngôn ngữ & Tiền tệ">
       <div class="modal-dialog-box" style="background: #FFFFFF !important;">
-        <div class="modal-header-row">
-          <h3 class="modal-title-h3">Ngôn ngữ & Tiền tệ</h3>
-          <button type="button" class="btn-modal-close" data-close="modalLanguage" aria-label="Đóng popup">✕</button>
+        <div class="change-profile-header">
+          <h3 class="change-profile-title">Ngôn ngữ &amp; Tiền tệ</h3>
+          <button type="button" class="btn-circle-close" data-close="modalLanguage" aria-label="Đóng popup">✕</button>
         </div>
         <div style="display: flex; flex-direction: column; gap: 14px;">
           <div>
@@ -561,6 +736,8 @@
 
   </div>
 
+  <script type="module" src="../../js/components/LovedModal.js"></script>
+  <script type="module" src="../../js/components/BottomBar.js"></script>
   <script type="module" src="../../js/features/notifications/notice.js"></script>
   <script type="module" src="../../js/features/account/profile.js"></script>
 </body>

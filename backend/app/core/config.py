@@ -4,11 +4,111 @@ Tự động nạp và kiểm tra tính hợp lệ của các biến môi trư�
 Đảm bảo an toàn, không bao giờ để lộ API Key nhạy cảm.
 """
 
+from collections.abc import Iterable
+import logging
+from pathlib import Path
+import re
+import traceback
 from typing import Dict, List
+from urllib.parse import quote, quote_plus, unquote
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, model_validator
 
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+ENV_FILE_PATH = BACKEND_DIR / ".env"
+
 DEFAULT_DEV_JWT_SECRET = "default_insecure_secret_key_change_in_production"
+DEFAULT_DEV_DATABASE_URL = "sqlite:///./tripwise_dalat.db"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+REDACTED_VALUE = "***REDACTED***"
+
+SENSITIVE_SETTING_FIELDS = frozenset({
+    "DATABASE_URL",
+    "SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_ANON_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_MAPS_API_KEY",
+    "TOMTOM_API_KEY",
+    "OPENWEATHER_API_KEY",
+    "JWT_SECRET_KEY",
+})
+
+_SENSITIVE_KEY_NAMES = (
+    r"(?:x-goog-api-key|x-api-key|proxy-authorization|authorization|apikey|"
+    r"api[_-]?key|jwt[_-]?secret[_-]?key|service[_-]?role[_-]?key|"
+    r"supabase[_-]?(?:service[_-]?role[_-]?key|anon[_-]?key|key)|"
+    r"(?:gemini|google[_-]?maps|tomtom|openweather)[_-]?api[_-]?key|"
+    r"access[_-]?token|refresh[_-]?token|client[_-]?secret)"
+)
+_AUTH_SCHEME = r"(?:(?:Bearer|Basic|Token|ApiKey)\s+)?"
+
+_URI_CREDENTIALS_RE = re.compile(
+    r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s@\"'<>]+:)([^@\s/\"'<>]+)(@)"
+)
+_QUERY_SECRET_RE = re.compile(
+    r"([?&](?:key|api_key|apikey|appid|token|access_token|refresh_token|secret)=)"
+    r"([^&\s\"'<>)\],;]+)",
+    re.IGNORECASE,
+)
+_ENCODED_QUERY_SECRET_RE = re.compile(
+    r"((?:%3F|%26|[?&])(?:key|api_key|apikey|appid|token|access_token|refresh_token|secret)%3D)"
+    r"((?:(?!%26)[^&\s\"'<>)\],;])+)",
+    re.IGNORECASE,
+)
+# Matches dict-style ({'x-goog-api-key': '...'}), tuple-style (('x-goog-api-key', '...')),
+# and bytes-style HTTP debug headers ([(b'x-goog-api-key', b'...')]).
+_STRUCTURED_SECRET_RE = re.compile(
+    rf"((?:b)?(?P<kq>['\"]){_SENSITIVE_KEY_NAMES}(?P=kq)(?:\s*:\s*|\s*,\s*)(?:b)?(?P<vq>['\"]){_AUTH_SCHEME})"
+    rf"((?:(?!(?P=vq)).)+)(?P=vq)",
+    re.IGNORECASE,
+)
+_PLAIN_HEADER_SECRET_RE = re.compile(
+    rf"(\b{_SENSITIVE_KEY_NAMES}\s*[:=]\s*{_AUTH_SCHEME})([^\s,;\"'<>)\]\}}]+)",
+    re.IGNORECASE,
+)
+_ENCODED_HEADER_SECRET_RE = re.compile(
+    r"((?:authorization|x-goog-api-key|x-api-key|apikey)%3A(?:%20|\+)*"
+    r"(?:(?:Bearer|Basic|Token|ApiKey)(?:%20|\+)+)?)((?:(?!%26)[^&\s\"'<>)\],;])+)",
+    re.IGNORECASE,
+)
+_GOOGLE_API_KEY_RE = re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")
+_SUPABASE_KEY_RE = re.compile(r"\b(?:sb_secret|sb_publishable|sbp)_[0-9A-Za-z_-]{12,}\b")
+_JWT_TOKEN_RE = re.compile(
+    r"\beyJ[A-Za-z0-9_-]{4,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b"
+)
+
+
+def _expand_secret_variants(secret: str) -> tuple[str, ...]:
+    trimmed = secret.strip()
+    if len(trimmed) < 6:
+        return ()
+    variants: list[str] = [trimmed]
+    for candidate in (quote(trimmed, safe=""), quote_plus(trimmed), unquote(trimmed)):
+        if len(candidate) >= 6 and candidate not in variants:
+            variants.append(candidate)
+    return tuple(variants)
+
+
+def redact_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
+    """Redact credentials, structured/bytes headers, query params, JWTs, and runtime secrets."""
+    if not text:
+        return text
+    sanitized = _URI_CREDENTIALS_RE.sub(rf"\1{REDACTED_VALUE}\3", text)
+    sanitized = _QUERY_SECRET_RE.sub(rf"\1{REDACTED_VALUE}", sanitized)
+    sanitized = _ENCODED_QUERY_SECRET_RE.sub(rf"\1{REDACTED_VALUE}", sanitized)
+    sanitized = _STRUCTURED_SECRET_RE.sub(rf"\1{REDACTED_VALUE}\g<vq>", sanitized)
+    sanitized = _PLAIN_HEADER_SECRET_RE.sub(rf"\1{REDACTED_VALUE}", sanitized)
+    sanitized = _ENCODED_HEADER_SECRET_RE.sub(rf"\1{REDACTED_VALUE}", sanitized)
+    sanitized = _GOOGLE_API_KEY_RE.sub(REDACTED_VALUE, sanitized)
+    sanitized = _SUPABASE_KEY_RE.sub(REDACTED_VALUE, sanitized)
+    sanitized = _JWT_TOKEN_RE.sub(REDACTED_VALUE, sanitized)
+    for secret in extra_secrets:
+        if isinstance(secret, str):
+            for variant in _expand_secret_variants(secret):
+                if variant in sanitized:
+                    sanitized = sanitized.replace(variant, REDACTED_VALUE)
+    return sanitized
 
 
 class Settings(BaseSettings):
@@ -19,7 +119,7 @@ class Settings(BaseSettings):
 
     # Database Configuration
     DATABASE_URL: str = Field(
-        default="sqlite:///./tripwise_dalat.db",
+        default=DEFAULT_DEV_DATABASE_URL,
         description="Chuỗi kết nối CSDL (PostgreSQL hoặc SQLite)"
     )
 
@@ -30,7 +130,12 @@ class Settings(BaseSettings):
 
     # AI & External Tool Services
     GEMINI_API_KEY: str = Field(default="", description="Google Gemini AI Vision & Planning API Key")
+    GEMINI_MODEL: str = Field(
+        default=DEFAULT_GEMINI_MODEL,
+        description="Tên mô hình Google Gemini sử dụng cho AI Planning & Memory"
+    )
     GOOGLE_MAPS_API_KEY: str = Field(default="", description="Google Maps Platform API Key")
+    TOMTOM_API_KEY: str = Field(default="", description="TomTom Routing & Traffic API Key")
     OPENWEATHER_API_KEY: str = Field(default="", description="OpenWeatherMap API Key")
 
     # Security & Auth Settings (JWT)
@@ -60,8 +165,20 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
-        """Chặn cấu hình không an toàn (secret mặc định, CORS wildcard) khi chạy production."""
+        """Chặn cấu hình không an toàn (secret mặc định, CORS wildcard, SQLite) khi chạy production."""
+        self.GEMINI_MODEL = self.GEMINI_MODEL.strip()
+        if not self.GEMINI_MODEL:
+            raise ValueError("GEMINI_MODEL không được để trống.")
+
+        db_url = (self.DATABASE_URL or "").strip()
+        if not db_url:
+            raise ValueError("DATABASE_URL không được để trống.")
+
         if self.APP_ENV.strip().lower() == "production":
+            if not db_url.lower().startswith(("postgresql://", "postgresql+", "postgres://")):
+                raise ValueError(
+                    "Môi trường production yêu cầu DATABASE_URL sử dụng PostgreSQL, không được fallback sang SQLite."
+                )
             if self.JWT_SECRET_KEY == DEFAULT_DEV_JWT_SECRET or len(self.JWT_SECRET_KEY) < 32:
                 raise ValueError(
                     "JWT_SECRET_KEY trong môi trường production phải được cấu hình riêng và dài tối thiểu 32 ký tự."
@@ -74,27 +191,165 @@ class Settings(BaseSettings):
                 raise ValueError("Không được bật DEBUG=True trong môi trường production.")
         return self
 
+    def _database_backend(self) -> str:
+        url = (self.DATABASE_URL or "").strip().lower()
+        if url.startswith("sqlite"):
+            return "sqlite"
+        if url.startswith(("postgresql://", "postgresql+", "postgres://")):
+            return "postgresql"
+        return "other"
+
     def masked_summary(self) -> Dict[str, object]:
         """Trả về tóm tắt cấu hình đã ẩn toàn bộ khóa nhạy cảm để phục vụ kiểm tra/log an toàn."""
         return {
             "app_name": self.APP_NAME,
             "app_env": self.APP_ENV,
             "debug": self.DEBUG,
+            "database_backend": self._database_backend(),
+            "gemini_model": self.GEMINI_MODEL,
             "jwt_algorithm": self.JWT_ALGORITHM,
             "access_token_expire_minutes": self.ACCESS_TOKEN_EXPIRE_MINUTES,
             "default_rate_limit": self.DEFAULT_RATE_LIMIT,
             "ai_rate_limit": self.AI_RATE_LIMIT,
-            "has_gemini_key": bool(self.GEMINI_API_KEY),
-            "has_maps_key": bool(self.GOOGLE_MAPS_API_KEY),
-            "has_weather_key": bool(self.OPENWEATHER_API_KEY),
+            "has_supabase_url": bool(self.SUPABASE_URL.strip()),
+            "has_supabase_anon_key": bool(self.SUPABASE_ANON_KEY.strip()),
+            "has_supabase_service_role_key": bool(self.SUPABASE_SERVICE_ROLE_KEY.strip()),
+            "has_gemini_key": bool(self.GEMINI_API_KEY.strip()),
+            "has_maps_key": bool(self.GOOGLE_MAPS_API_KEY.strip() or self.TOMTOM_API_KEY.strip()),
+            "has_google_maps_key": bool(self.GOOGLE_MAPS_API_KEY.strip()),
+            "has_tomtom_key": bool(self.TOMTOM_API_KEY.strip()),
+            "has_weather_key": bool(self.OPENWEATHER_API_KEY.strip()),
             "using_default_jwt_secret": self.JWT_SECRET_KEY == DEFAULT_DEV_JWT_SECRET,
         }
 
+    def __repr_args__(self):
+        """Redact sensitive credentials from repr() and str() to prevent traceback/log leakage."""
+        for key, value in super().__repr_args__():
+            if key == "DATABASE_URL":
+                masked = f"{self._database_backend()}://{REDACTED_VALUE}" if str(value or "").strip() else ""
+                yield key, masked
+            elif key in SENSITIVE_SETTING_FIELDS:
+                yield key, (REDACTED_VALUE if str(value or "").strip() else "")
+            else:
+                yield key, value
+
+    # Note: In Pydantic v2, hide_input_in_errors=True suppresses input_value in formatted
+    # str(ValidationError) tracebacks, but ValidationError.errors() / .json() still include
+    # raw "input" unless callers explicitly pass include_input=False (and model_dump() is
+    # unredacted). Use masked_summary() for safe diagnostic serialization.
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(ENV_FILE_PATH),
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
+        hide_input_in_errors=True,
     )
 
 
 settings = Settings()
+
+
+def _active_secret_values() -> tuple[str, ...]:
+    values: list[str] = []
+    for field_name in SENSITIVE_SETTING_FIELDS:
+        raw = str(getattr(settings, field_name, "") or "").strip()
+        if not raw:
+            continue
+        if field_name == "DATABASE_URL":
+            match = _URI_CREDENTIALS_RE.search(raw)
+            if match and len(match.group(2)) >= 6:
+                values.append(match.group(2))
+            continue
+        if len(raw) >= 6 and raw != DEFAULT_DEV_JWT_SECRET:
+            values.append(raw)
+    return tuple(values)
+
+
+def _redact_log_record(record: logging.LogRecord) -> None:
+    """Sanitize a LogRecord's formatted message, exception traceback, and stack info in place."""
+    active_secrets = _active_secret_values()
+    try:
+        rendered = record.getMessage()
+    except Exception:
+        rendered = str(record.msg)
+    redacted_msg = redact_secrets(rendered, extra_secrets=active_secrets)
+    if redacted_msg != rendered:
+        record.msg = redacted_msg
+        record.args = ()
+
+    if record.exc_text:
+        record.exc_text = redact_secrets(record.exc_text, extra_secrets=active_secrets)
+    elif (
+        isinstance(record.exc_info, tuple)
+        and len(record.exc_info) == 3
+        and record.exc_info[0] is not None
+    ):
+        try:
+            formatted_exc = "".join(traceback.format_exception(*record.exc_info)).rstrip("\n")
+        except Exception:
+            formatted_exc = ""
+        if formatted_exc:
+            redacted_exc = redact_secrets(formatted_exc, extra_secrets=active_secrets)
+            if redacted_exc != formatted_exc:
+                record.exc_text = redacted_exc
+
+    if isinstance(record.stack_info, str) and record.stack_info:
+        record.stack_info = redact_secrets(record.stack_info, extra_secrets=active_secrets)
+
+
+class SecretRedactingFilter(logging.Filter):
+    """Logging filter that scrubs secrets from messages, args, and tracebacks before emission."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        _redact_log_record(record)
+        return True
+
+
+_LOG_RECORD_FACTORY_INSTALLED = False
+_PREVIOUS_LOG_RECORD_FACTORY = None
+
+
+def _attach_filter_idempotent(target: logging.Filterer) -> None:
+    if not any(isinstance(flt, SecretRedactingFilter) for flt in target.filters):
+        target.addFilter(SecretRedactingFilter())
+
+
+def install_secret_log_filters(handler: logging.Handler | None = None) -> None:
+    """Install secret redaction across propagated child loggers, handlers, and LogRecord creation.
+
+    Python's logging module does not invoke ancestor logger filters when child loggers
+    (such as ``httpcore.http11`` or ``app.modules.planning.planning_service``) propagate
+    records to root or parent handlers. Wrapping the LogRecord factory guarantees every
+    emitted record is sanitized before reaching any existing or future handler, while
+    handler-level filters provide defense-in-depth for manually constructed records.
+    """
+    global _LOG_RECORD_FACTORY_INSTALLED, _PREVIOUS_LOG_RECORD_FACTORY
+
+    if not getattr(logging.getLogRecordFactory(), "_tripwise_secret_redacting", False):
+        prev_factory = logging.getLogRecordFactory()
+        _PREVIOUS_LOG_RECORD_FACTORY = prev_factory
+
+        def _secret_redacting_record_factory(*args, **kwargs):
+            record = prev_factory(*args, **kwargs)
+            _redact_log_record(record)
+            return record
+
+        _secret_redacting_record_factory._tripwise_secret_redacting = True  # type: ignore[attr-defined]
+        logging.setLogRecordFactory(_secret_redacting_record_factory)
+        _LOG_RECORD_FACTORY_INSTALLED = True
+
+    if handler is not None:
+        _attach_filter_idempotent(handler)
+        return
+
+    root_logger = logging.getLogger()
+    for root_handler in root_logger.handlers:
+        _attach_filter_idempotent(root_handler)
+
+    for logger_name in ("httpx", "httpcore", "app"):
+        target_logger = logging.getLogger(logger_name)
+        _attach_filter_idempotent(target_logger)
+        for logger_handler in target_logger.handlers:
+            _attach_filter_idempotent(logger_handler)
+
+
+install_secret_log_filters()

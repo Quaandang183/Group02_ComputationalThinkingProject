@@ -6,6 +6,7 @@
 import { authService } from '../../services/auth.service.js';
 import {
   setButtonLoading,
+  showToast,
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
 
@@ -241,8 +242,8 @@ function initRegisterPage() {
         bio
       });
       clearRegisterDraft();
-      showBanner(banner, 'Đăng ký thành công! Đang chuyển tới Trang chủ...', true);
-      window.location.href = '../trip/home.html';
+      showBanner(banner, 'Đăng ký thành công! Đang chuyển tới bước chọn gu du lịch...', true);
+      window.location.href = 'my_style.html';
     } catch (error) {
       const msg = error?.message || 'Đăng ký tài khoản thất bại. Vui lòng thử lại.';
       showBanner(banner, msg, false);
@@ -256,6 +257,13 @@ function initRegisterPage() {
   if (submitBtn.type !== 'submit') {
     submitBtn.addEventListener('click', handleRegisterSubmit);
   }
+
+  ['btnRegisterGoogle', 'btnRegisterApple'].forEach((btnId) => {
+    const socialBtn = document.getElementById(btnId);
+    socialBtn?.addEventListener('click', () => {
+      showToast('Đăng ký nhanh bằng Google/Apple đang được hoàn thiện. Vui lòng điền Email bên trên.', 'info', 3000);
+    });
+  });
 }
 
 if (document.readyState === 'loading') {

@@ -5,6 +5,8 @@
  */
 
 import QRCode from 'qrcode';
+import { isMockApiEnabled } from '../../core/config.js';
+import { escapeHtml, sanitizeImageUrl } from '../../core/auth-storage.js';
 import { groupService } from '../../services/group.service.js';
 import { tripsService } from '../../services/trips.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
@@ -14,7 +16,7 @@ import { setButtonLoading } from '../../components/ui-state.js';
 const FALLBACK_AVATAR = '../../images/avatars/avatar.png';
 const QR_PLACEHOLDER_SRC =
   'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22168%22 height=%22168%22 viewBox=%220 0 168 168%22%3E%3Crect width=%22168%22 height=%22168%22 fill=%22%23f5f8f3%22 rx=%228%22/%3E%3C/svg%3E';
-const AVATAR_TONES = ['#0B8457', '#CD7958', '#1E3F20', '#6799AD', '#B46D4D'];
+const AVATAR_TONES = ['#D85A2B', '#162844', '#EC7B46', '#2E5077', '#8B6038'];
 
 function getMemberInitials(fullName) {
   const parts = String(fullName || 'TW').trim().split(/\s+/).filter(Boolean);
@@ -33,21 +35,13 @@ function renderMemberAvatarHtml(member, className, index = 0) {
   return `<span class="${className} ${className}-initials" style="background:${tone};" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}">${escapeHtml(getMemberInitials(name))}</span>`;
 }
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function getActiveTripContext() {
   const params = new URLSearchParams(window.location.search);
   const urlTripId = params.get('trip_id') || '';
-  const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+  const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
   return {
-    tripId: urlTripId || active.trip_id || MOCK_APPLIED_TRIP_ACTIVE.trip_id,
-    title: active.title || 'Chuyến đi Đà Lạt TripWise'
+    tripId: urlTripId || active?.trip_id || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE.trip_id : ''),
+    title: active?.title || 'Chuyến đi TripWise'
   };
 }
 
@@ -143,7 +137,8 @@ function ensureGroupModalDom() {
     </div>
   `;
 
-  document.body.appendChild(modal);
+  const host = document.querySelector('.app-container') || document.body;
+  host.appendChild(modal);
   return modal;
 }
 
@@ -259,7 +254,7 @@ function initGroupInviteFeature() {
         const dataUrl = await QRCode.toDataURL(qrPayload, {
           width: 220,
           margin: 1,
-          color: { dark: '#1E3F20', light: '#FFFFFF' }
+          color: { dark: '#162844', light: '#FFFFFF' }
         });
         qrImgEl.src = dataUrl;
       }
@@ -394,17 +389,33 @@ function initGroupInviteFeature() {
     }
   });
 
-  // Initial render of inline member avatars on itinerary.html / budget.html
-  const { tripId } = getActiveTripContext();
-  const initialMembers = groupService.getTripMembers(tripId);
-  renderMemberAvatarsBar(initialMembers);
+  function syncMembersFromTrip(trip) {
+    if (Array.isArray(trip?.members) && trip.members.length > 0) {
+      renderMemberAvatarsBar(trip.members);
+      return;
+    }
+    const targetTripId = trip?.trip_id || getActiveTripContext().tripId;
+    if (!targetTripId) {
+      renderMemberAvatarsBar([]);
+      return;
+    }
+    const members = groupService.getTripMembers(targetTripId);
+    renderMemberAvatarsBar(members);
+  }
 
-  // Sync member avatars immediately when user switches trips ("Chọn chuyến đi:")
+  // Initial render of inline member avatars on itinerary.html / budget.html
+  const activeTripOnInit = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
+  syncMembersFromTrip(activeTripOnInit);
+
+  // Sync member avatars immediately when itinerary renders or user switches trips
+  document.addEventListener('tripwise:itinerary-rendered', (e) => {
+    if (e.detail?.trip) {
+      syncMembersFromTrip(e.detail.trip);
+    }
+  });
+
   document.addEventListener('tripwise:trip-updated', (e) => {
-    const nextTripId = e.detail?.trip?.trip_id || getActiveTripContext().tripId;
-    if (!nextTripId) return;
-    const nextMembers = groupService.getTripMembers(nextTripId);
-    renderMemberAvatarsBar(nextMembers);
+    syncMembersFromTrip(e.detail?.trip);
   });
 
   // Auto-detect ?join_code=... deep link on home.html / itinerary.html

@@ -21,36 +21,35 @@
       <!-- Scrollable Main Content -->
       <main class="edit-plan-scroll-content">
 
-        <!-- Top Header Row -->
-        <header class="edit-header-row">
-          <a href="proposal.html" class="btn-edit-back" id="btnBackToOrigin" title="Quay lại" aria-label="Quay lại">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 12H5"></path>
-              <path d="M12 19l-7-7 7-7"></path>
-            </svg>
-          </a>
+        <!-- Curved Midnight Navy Header -->
+        <header class="edit-hero-header">
+          <div class="edit-hero-top-row">
+            <a href="proposal.html" class="btn-edit-back" id="btnBackToOrigin" title="Quay lại" aria-label="Quay lại">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 12H5"></path>
+                <path d="M12 19l-7-7 7-7"></path>
+              </svg>
+            </a>
+            <h1 class="edit-plan-title">Tinh chỉnh kế hoạch</h1>
+          </div>
+
+          <!-- Segmented Tab Switch: AI Tinh chỉnh vs Tự chỉnh sửa -->
+          <div class="edit-tab-switch" role="tablist" aria-label="Phương thức tinh chỉnh">
+            <button type="button" class="edit-tab-btn" id="tabSmartBtn" role="tab" aria-selected="false" aria-controls="smartPanel">
+              AI Tinh chỉnh
+            </button>
+            <button type="button" class="edit-tab-btn active" id="tabManualBtn" role="tab" aria-selected="true" aria-controls="manualPanel">
+              Tự chỉnh sửa
+            </button>
+          </div>
         </header>
 
-        <!-- Tiêu đề trang -->
-        <h1 class="edit-plan-title">Tinh chỉnh kế hoạch</h1>
-
-        <!-- Segmented Tab Switch: Tinh chỉnh thông minh vs Tự chỉnh sửa -->
-        <div class="edit-tab-switch" role="tablist" aria-label="Phương thức tinh chỉnh">
-          <button type="button" class="edit-tab-btn active" id="tabSmartBtn" role="tab" aria-selected="true" aria-controls="smartPanel">
-            Tinh chỉnh thông minh
-          </button>
-          <button type="button" class="edit-tab-btn" id="tabManualBtn" role="tab" aria-selected="false" aria-controls="manualPanel">
-            Tự chỉnh sửa
-          </button>
-        </div>
-
-        <!-- Center Accent Bar (Figma Node) -->
-        <div class="edit-accent-bar"></div>
+        <div class="edit-body-pad">
 
         <!-- ===================================================================
              TAB 1: TINH CHỈNH THÔNG MINH (AI REPLANNING)
              =================================================================== -->
-        <section class="edit-tab-panel active" id="smartPanel" role="tabpanel" aria-labelledby="tabSmartBtn">
+        <section class="edit-tab-panel" id="smartPanel" role="tabpanel" aria-labelledby="tabSmartBtn">
 
           <!-- Phụ đề hướng dẫn -->
           <div class="edit-section-subhead">
@@ -145,9 +144,23 @@
               </div>
             </div>
 
-            <!-- Input thêm ý kiến -->
+            <!-- Chọn điểm cụ thể muốn AI thay thế (rejected_item_ids) -->
+            <div class="feedback-group" id="smartRejectStopsGroup" style="display: none;">
+              <div class="feedback-group-label">Chọn điểm cụ thể muốn AI thay thế (tùy chọn)</div>
+              <div class="edit-reject-stops-list" id="smartRejectStopsList"></div>
+            </div>
+
+            <!-- Input thêm ý kiến + nút micro -->
             <div class="feedback-input-box">
               <textarea class="feedback-textarea" id="customFeedbackInput" placeholder="Nhập thêm mong muốn khác của bạn..." rows="2"></textarea>
+              <button type="button" class="btn-feedback-mic" id="btnFeedbackMic" title="Nhập bằng giọng nói" aria-label="Nhập bằng giọng nói">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="11" rx="3"></rect>
+                  <path d="M5 10a7 7 0 0 0 14 0"></path>
+                  <line x1="12" y1="17" x2="12" y2="21"></line>
+                  <line x1="8" y1="21" x2="16" y2="21"></line>
+                </svg>
+              </button>
             </div>
           </div>
 
@@ -156,23 +169,26 @@
         <!-- ===================================================================
              TAB 2: TỰ CHỈNH SỬA (MANUAL REORDER & EDIT)
              =================================================================== -->
-        <section class="edit-tab-panel" id="manualPanel" role="tabpanel" aria-labelledby="tabManualBtn">
+        <section class="edit-tab-panel active" id="manualPanel" role="tabpanel" aria-labelledby="tabManualBtn">
 
-          <!-- Tiêu đề & Thanh chọn ngày -->
-          <div class="manual-section-title">Lịch trình của bạn</div>
+          <!-- Tiêu đề, Ngày tháng & Thanh chọn ngày -->
+          <div class="manual-section-header">
+            <div class="manual-section-title">Lịch trình của bạn</div>
+            <div class="manual-section-date" id="manualActiveDayDate"></div>
+          </div>
           <div class="manual-day-tabs" id="manualDayTabs" role="tablist" aria-label="Chọn ngày chỉnh sửa"></div>
           <div class="edit-feedback-banner" id="editPlanFeedbackBanner" role="status" aria-live="polite" style="display: none;"></div>
 
           <!-- Danh sách các thẻ điểm đến (Render động từ tripsService) -->
           <div class="manual-stops-list" id="manualStopsList"></div>
 
-          <!-- Nút + Thêm / Thay thế từ Explore -->
+          <!-- Nút + Thêm điểm đến mới -->
           <button type="button" class="btn-add-new-stop" id="btnAddStop">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
-            <span>Thêm / Thay thế từ Explore</span>
+            <span>Thêm điểm đến mới</span>
           </button>
 
           <!-- Dòng ghi chú trợ giúp -->
@@ -187,17 +203,21 @@
 
         </section>
 
+        </div><!-- /.edit-body-pad -->
+
       </main>
 
       <!-- Fixed Bottom Action Bar -->
       <footer class="edit-bottom-bar" role="toolbar">
+        <a href="itinerary.html" class="btn-edit-cancel" id="btnEditCancel">Hủy</a>
+
         <!-- Nút cho Tab Tinh chỉnh thông minh -->
-        <button type="button" class="btn-edit-submit" id="btnSmartSubmit">
+        <button type="button" class="btn-edit-submit" id="btnSmartSubmit" style="display: none;">
           <span>Tạo lại kế hoạch mới</span>
         </button>
 
         <!-- Nút cho Tab Tự chỉnh sửa -->
-        <button type="button" class="btn-edit-submit" id="btnManualSubmit" style="display: none;">
+        <button type="button" class="btn-edit-submit" id="btnManualSubmit">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>

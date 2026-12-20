@@ -14,7 +14,6 @@ export const ROUTES = {
   SUGGESTION: '/src/screens/trip/suggestion.html',
   MAP: '/src/screens/trip/map.html',
   BUDGET: '/src/screens/finance/budget.html',
-  SPENDING: '/src/screens/finance/spending.html',
   PROFILE: '/src/screens/account/profile.html',
   DELETE_ACCOUNT: '/src/screens/account/delete_account.html'
 };

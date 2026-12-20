@@ -5,14 +5,10 @@
  * Toast, Button Loading Lock, Offline/Online Banner & Mobile Keyboard Overlap Guard.
  */
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { escapeHtml, sanitizeImageUrl } from '../core/auth-storage.js';
+import { lovedPlacesService, LOVED_PLACES_STORAGE_KEY } from '../services/loved-places.service.js';
+
+export { escapeHtml, sanitizeImageUrl };
 
 const ICONS = {
   compass:
@@ -330,43 +326,72 @@ function ensureOfflineBanner() {
   return banner;
 }
 
-function bindLovedPlacesHeartButtons() {
+function syncLovedModalFromStore() {
+  const modalLoved = document.getElementById('modalLovedPlaces');
   const lovedGrid = document.getElementById('lovedCardsGrid');
-  if (!lovedGrid || lovedGrid.dataset.twLovedBound === 'true') return;
+  if (!modalLoved || !lovedGrid) return;
+
+  const allPlaces = lovedPlacesService.getAll();
+  const activeFilterBtn = modalLoved.querySelector('.btn-loved-filter.active');
+  const activeFilter = activeFilterBtn?.getAttribute('data-filter') || 'all';
+  const visiblePlaces = lovedPlacesService.filterAndSearch(allPlaces, { category: activeFilter });
+
+  modalLoved.querySelectorAll('.loved-header-count').forEach((countEl) => {
+    countEl.textContent = String(allPlaces.length);
+  });
+
+  if (visiblePlaces.length === 0) {
+    renderEmptyState(lovedGrid, {
+      title: 'Chưa có địa điểm yêu thích',
+      description: 'Hãy khám phá thêm các điểm đến văn hóa & ẩm thực để lưu lại cho chuyến đi của bạn.',
+      icon: 'compass',
+      compact: true
+    });
+    return;
+  }
+
+  lovedGrid.innerHTML = lovedPlacesService.buildCardsHtml(visiblePlaces);
+}
+
+function bindLovedPlacesHeartButtons() {
+  const modalLoved = document.getElementById('modalLovedPlaces');
+  const lovedGrid = document.getElementById('lovedCardsGrid');
+  if (!modalLoved || !lovedGrid || lovedGrid.dataset.twLovedBound === 'true') return;
   lovedGrid.dataset.twLovedBound = 'true';
 
-  const badges = lovedGrid.querySelectorAll('.btn-loved-heart-badge');
-  // Bỏ qua nếu trang (như profile.html) đã có handler gắn riêng -> vẫn hỗ trợ empty state an toàn
-  badges.forEach((badge) => {
-    if (badge.dataset.twHeartBound === 'true') return;
-    badge.dataset.twHeartBound = 'true';
+  syncLovedModalFromStore();
 
-    badge.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const card = badge.closest('.loved-card-item');
-      if (!card || card.dataset.twRemoving === 'true') return;
-      card.dataset.twRemoving = 'true';
-      const placeName = card.querySelector('.loved-card-title')?.textContent?.trim() || 'địa điểm';
-      card.style.opacity = '0.3';
-
-      setTimeout(() => {
-        card.remove();
-        const remaining = lovedGrid.querySelectorAll('.loved-card-item').length;
-        document.querySelectorAll('.loved-header-count').forEach((countEl) => {
-          countEl.textContent = String(remaining);
-        });
-        showToast(`Đã bỏ "${placeName}" khỏi danh sách yêu thích.`, 'info', 2200);
-
-        if (remaining === 0) {
-          renderEmptyState(lovedGrid, {
-            title: 'Chưa có địa điểm yêu thích',
-            description: 'Hãy khám phá thêm các điểm đến văn hóa & ẩm thực để lưu lại cho chuyến đi của bạn.',
-            icon: 'compass',
-            compact: true
-          });
-        }
-      }, 180);
+  modalLoved.querySelectorAll('.btn-loved-filter').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      modalLoved.querySelectorAll('.btn-loved-filter').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      syncLovedModalFromStore();
     });
+  });
+
+  lovedGrid.addEventListener('click', (e) => {
+    const badge = e.target.closest('.btn-loved-heart-badge');
+    if (!badge) return;
+    e.stopPropagation();
+    const card = badge.closest('.loved-card-item');
+    if (!card || card.dataset.twRemoving === 'true') return;
+    card.dataset.twRemoving = 'true';
+    const placeId = badge.dataset.lovedId || card.dataset.lovedId || '';
+    const placeName = card.querySelector('.loved-card-title')?.textContent?.trim() || 'địa điểm';
+    card.style.opacity = '0.3';
+
+    setTimeout(() => {
+      lovedPlacesService.remove(placeId || placeName);
+      syncLovedModalFromStore();
+      showToast(`Đã bỏ "${placeName}" khỏi danh sách yêu thích.`, 'info', 2200);
+    }, 180);
+  });
+
+  window.addEventListener('tripwise:loved-updated', syncLovedModalFromStore);
+  window.addEventListener('storage', (e) => {
+    if (e.key === LOVED_PLACES_STORAGE_KEY) {
+      syncLovedModalFromStore();
+    }
   });
 }
 

@@ -7,6 +7,7 @@
 
 import { isMockApiEnabled } from '../core/config.js';
 import { apiRequest, ApiError } from '../core/api-client.js';
+import { resolvePlaceImageUrl } from '../core/place-image-mapper.js';
 import { MOCK_NOTIFICATIONS, MOCK_APPLIED_TRIP_ACTIVE } from './mock-data.js';
 import { tripsService } from './trips.service.js';
 
@@ -63,6 +64,46 @@ function computeUnreadCount(list) {
   return (list || []).filter((n) => !n.is_read).length;
 }
 
+const REASON_LABELS = {
+  WEATHER_RAIN: 'Dự báo mưa lớn / Thời tiết xấu',
+  TRAFFIC_DELAY: 'Ùn tắc giao thông trên tuyến',
+  PLACE_UNVERIFIED: 'Địa điểm cần xác minh lại trạng thái hoạt động',
+  SCHEDULE_DELAY: 'Trễ lịch trình so với dự kiến'
+};
+
+function normalizeNotificationItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const resolvedId = String(raw.notification_id ?? raw.id ?? '').trim();
+  const conflict = raw.conflict_payload && typeof raw.conflict_payload === 'object' ? { ...raw.conflict_payload } : null;
+
+  if (conflict) {
+    if (!conflict.reason_label) {
+      conflict.reason_label = REASON_LABELS[conflict.reason] || conflict.reason || 'Cảnh báo lịch trình';
+    }
+    if (conflict.suggested_place && typeof conflict.suggested_place === 'object') {
+      conflict.suggested_place = {
+        ...conflict.suggested_place,
+        image_url: resolvePlaceImageUrl(
+          conflict.suggested_place.image_url || conflict.suggested_place.cover_image_url,
+          conflict.suggested_place.place_name || conflict.suggested_place.name,
+          'Đà Lạt'
+        )
+      };
+    }
+  }
+
+  return {
+    ...raw,
+    notification_id: resolvedId,
+    id: resolvedId,
+    is_read: Boolean(raw.is_read),
+    resolved: Boolean(raw.resolved),
+    dismissed: Boolean(raw.dismissed),
+    action_required: Boolean(raw.action_required),
+    conflict_payload: conflict
+  };
+}
+
 function replaceStopInTrip(trip, targetItemId, suggestedPlace) {
   const updated = deepClone(trip || MOCK_APPLIED_TRIP_ACTIVE);
   let replacedId = null;
@@ -78,7 +119,11 @@ function replaceStopInTrip(trip, targetItemId, suggestedPlace) {
     cultural_note:
       suggestedPlace.cultural_note ||
       'Địa điểm trong nhà được TripWise Smart Notice đề xuất thay thế để tránh thời tiết xấu / ùn tắc.',
-    image_url: suggestedPlace.image_url || '../../images/destinations/place_bao_tang.png'
+    image_url: resolvePlaceImageUrl(
+      suggestedPlace.image_url || suggestedPlace.cover_image_url,
+      suggestedPlace.place_name || suggestedPlace.name,
+      trip?.destination || 'Đà Lạt'
+    )
   };
 
   for (const day of updated.days || []) {
@@ -123,28 +168,33 @@ function replaceStopInTrip(trip, targetItemId, suggestedPlace) {
 
 export const notificationsService = {
   /**
-   * Lấy danh sách thông báo thông minh (GET /api/v1/notifications?trip_id=...)
+   * Lấy danh sách thông báo thông minh (GET /api/v1/notifications?trip_id=...&refresh=...)
    */
-  async fetchNotifications(tripId = '') {
-    const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
+  async fetchNotifications(tripId = '', options = {}) {
+    const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
     const resolvedTripId = tripId || active?.trip_id || '';
 
     if (isMockApiEnabled()) {
-      const list = ensureMockNotifications(resolvedTripId);
+      const list = ensureMockNotifications(resolvedTripId).map(normalizeNotificationItem).filter(Boolean);
       return {
         unread_count: computeUnreadCount(list),
         notifications: deepClone(list)
       };
     }
 
-    const qs = resolvedTripId ? `?trip_id=${encodeURIComponent(resolvedTripId)}` : '';
-    const res = await apiRequest(`/api/v1/notifications${qs}`, { method: 'GET' });
-    if (Array.isArray(res?.notifications)) {
-      writeStoredNotifications(res.notifications);
+    const params = new URLSearchParams();
+    if (resolvedTripId) params.set('trip_id', resolvedTripId);
+    if (options?.refresh && resolvedTripId && String(active?.status || '').toUpperCase() === 'ACTIVE') {
+      params.set('refresh', 'true');
     }
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/v1/notifications${qs}`, { method: 'GET' });
+    const rawList = Array.isArray(res?.notifications) ? res.notifications : Array.isArray(res) ? res : [];
+    const normalizedList = rawList.map(normalizeNotificationItem).filter(Boolean);
+    writeStoredNotifications(normalizedList);
     return {
-      unread_count: typeof res?.unread_count === 'number' ? res.unread_count : computeUnreadCount(res?.notifications),
-      notifications: res?.notifications || []
+      unread_count: typeof res?.unread_count === 'number' ? res.unread_count : computeUnreadCount(normalizedList),
+      notifications: normalizedList
     };
   },
 
@@ -152,36 +202,37 @@ export const notificationsService = {
    * Đánh dấu 1 thông báo đã đọc (PATCH /api/v1/notifications/{notification_id}/read)
    */
   async markAsRead(notificationId) {
-    if (!notificationId) return null;
+    const cleanId = String(notificationId ?? '').trim();
+    if (!cleanId || cleanId === 'undefined' || cleanId === 'null') return null;
 
     if (isMockApiEnabled()) {
-      const list = ensureMockNotifications();
-      const target = list.find((n) => n.notification_id === notificationId);
+      const list = ensureMockNotifications().map(normalizeNotificationItem).filter(Boolean);
+      const target = list.find((n) => String(n.notification_id) === cleanId);
       if (target) {
         target.is_read = true;
         target.read_at = new Date().toISOString();
         writeStoredNotifications(list);
       }
       return {
-        notification_id: notificationId,
+        notification_id: cleanId,
         is_read: true,
         unread_count: computeUnreadCount(list),
         notifications: deepClone(list)
       };
     }
 
-    const res = await apiRequest(`/api/v1/notifications/${encodeURIComponent(notificationId)}/read`, {
+    const res = await apiRequest(`/api/v1/notifications/${encodeURIComponent(cleanId)}/read`, {
       method: 'PATCH',
       body: {}
     });
-    const list = readStoredNotifications() || [];
-    const target = list.find((n) => n.notification_id === notificationId);
+    const list = (readStoredNotifications() || []).map(normalizeNotificationItem).filter(Boolean);
+    const target = list.find((n) => String(n.notification_id) === cleanId);
     if (target) {
       target.is_read = true;
       writeStoredNotifications(list);
     }
     return {
-      notification_id: notificationId,
+      notification_id: cleanId,
       is_read: true,
       unread_count: typeof res?.unread_count === 'number' ? res.unread_count : computeUnreadCount(list),
       notifications: deepClone(list)
@@ -214,14 +265,23 @@ export const notificationsService = {
   },
 
   /**
-   * Chấp nhận đổi điểm đến khi gặp xung đột thời tiết / tắc đường
-   * (POST /api/v1/trips/{trip_id}/resolve-conflict)
+   * Chấp nhận hoặc từ chối đổi điểm đến khi gặp xung đột thời tiết / tắc đường / đóng cửa
+   * (POST /api/v1/trips/{trip_id}/resolve-conflict) — luôn truyền expected_revision khi có.
    */
-  async resolveScheduleConflict({ trip_id, notification_id, item_id, accept_alternative = true } = {}) {
-    const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || MOCK_APPLIED_TRIP_ACTIVE;
-    const resolvedTripId = trip_id || active?.trip_id || MOCK_APPLIED_TRIP_ACTIVE.trip_id;
+  async resolveScheduleConflict({ trip_id, notification_id, item_id, accept_alternative = true, expected_revision } = {}) {
+    const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+    const resolvedTripId = trip_id || active?.trip_id || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE.trip_id : '');
+    const resolvedRevision =
+      Number.isInteger(expected_revision) && expected_revision >= 1
+        ? expected_revision
+        : active && active.trip_id === resolvedTripId && Number.isInteger(active.revision) && active.revision >= 1
+          ? active.revision
+          : undefined;
 
     if (!isMockApiEnabled()) {
+      if (!resolvedTripId) {
+        throw new ApiError({ status: 404, code: 'NOT_FOUND', message: 'Không tìm thấy chuyến đi tương ứng.' });
+      }
       const parsedNotifId = Number(notification_id);
       const requestBody = {
         notification_id: Number.isInteger(parsedNotifId) && parsedNotifId > 0 ? parsedNotifId : notification_id,
@@ -230,22 +290,26 @@ export const notificationsService = {
       if (item_id && String(item_id).trim()) {
         requestBody.item_id = String(item_id).trim();
       }
+      if (resolvedRevision) {
+        requestBody.expected_revision = resolvedRevision;
+      }
 
       const res = await apiRequest(`/api/v1/trips/${encodeURIComponent(resolvedTripId)}/resolve-conflict`, {
         method: 'POST',
         body: requestBody
       });
 
-      if (res?.updated_trip) {
+      if (res?.updated_trip && accept_alternative) {
         res.updated_trip = tripsService.saveActiveTrip(res.updated_trip);
         tripsService.syncTripIntoHistory(res.updated_trip);
       }
-      const list = readStoredNotifications() || [];
+      const list = (readStoredNotifications() || []).map(normalizeNotificationItem).filter(Boolean);
       const target = list.find((n) => String(n.notification_id) === String(notification_id));
       if (target) {
         target.is_read = true;
         target.action_required = false;
         target.resolved = Boolean(res?.resolved ?? accept_alternative);
+        target.dismissed = Boolean(res?.dismissed ?? !accept_alternative);
         writeStoredNotifications(list);
       }
       return {
@@ -255,14 +319,31 @@ export const notificationsService = {
       };
     }
 
-    const list = ensureMockNotifications(resolvedTripId);
-    const notif = list.find((n) => n.notification_id === notification_id);
+    const list = ensureMockNotifications(resolvedTripId).map(normalizeNotificationItem).filter(Boolean);
+    const notif = list.find((n) => String(n.notification_id) === String(notification_id));
     if (!notif) {
       throw new ApiError({
         status: 404,
         code: 'NOT_FOUND',
         message: 'Không tìm thấy thông báo xung đột cần xử lý.'
       });
+    }
+
+    if (!accept_alternative) {
+      notif.is_read = true;
+      notif.action_required = false;
+      notif.resolved = false;
+      notif.dismissed = true;
+      writeStoredNotifications(list);
+      return {
+        resolved: false,
+        dismissed: true,
+        notification_id: String(notification_id),
+        summary: 'Đã từ chối đề xuất đổi điểm đến. Lịch trình giữ nguyên.',
+        updated_trip: active,
+        unread_count: computeUnreadCount(list),
+        notifications: deepClone(list)
+      };
     }
 
     const suggestedPlace = notif.conflict_payload?.suggested_place;

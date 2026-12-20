@@ -21,86 +21,93 @@
       <!-- Scrollable Main Content -->
       <main class="proposal-scroll-content">
 
-        <!-- Header Row: Back Button & % Match Badge + Status Pill -->
-        <header class="proposal-header-row">
-          <a href="plan.html" class="btn-proposal-back" title="Quay lại lên kế hoạch" aria-label="Quay lại">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E3F20" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 12H5"></path>
-              <path d="M12 19l-7-7 7-7"></path>
-            </svg>
-          </a>
-
-          <div class="proposal-header-badges">
-            <span class="proposal-status-pill" id="proposalStatusPill">DRAFT</span>
-            <div class="proposal-match-badge" id="proposalMatchBadge" title="Mức độ phù hợp với sở thích của bạn">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#0B8457" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
+        <!-- Curved Midnight Navy Header + Summary Ticket Bar -->
+        <div class="proposal-hero-header">
+          <!-- Header Row: Back Button & % Match Badge + Status Pill -->
+          <header class="proposal-header-row">
+            <a href="plan.html" class="btn-proposal-back" title="Quay lại lên kế hoạch" aria-label="Quay lại">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 12H5"></path>
+                <path d="M12 19l-7-7 7-7"></path>
               </svg>
-              <span id="proposalMatchText">91% Hợp gu bạn</span>
-            </div>
-          </div>
-        </header>
+            </a>
 
-        <!-- Tiêu đề & phụ đề chuyến đi (Render động) -->
-        <h1 class="proposal-page-title" id="proposalPageTitle">Lịch trình đề xuất</h1>
-        <p class="proposal-meta-subtitle" id="proposalMetaSubtitle">Đang tải thông tin đề xuất...</p>
-
-        <!-- Toast thông báo cập nhật phương án mới / chế độ Demo -->
-        <div class="proposal-status-toast" id="proposalStatusToast" role="status" aria-live="polite"></div>
-
-        <!-- Thẻ Tổng quan Chuyến đi (Dark Green Ticket Card) -->
-        <section class="proposal-summary-card ticket-shape" aria-label="Thông tin tóm tắt chuyến đi">
-          <!-- Cột 1: Địa điểm & Ngày đêm -->
-          <div class="prop-summary-col">
-            <div class="prop-summary-icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E5C158" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path>
-                <circle cx="12" cy="10" r="3"></circle>
-              </svg>
+            <div class="proposal-header-badges">
+              <span class="proposal-status-pill" id="proposalStatusPill">DRAFT</span>
+              <div class="proposal-match-badge" id="proposalMatchBadge" title="Mức độ phù hợp với sở thích của bạn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
+                </svg>
+                <span id="proposalMatchText">Đang tải...</span>
+              </div>
             </div>
-            <div class="prop-summary-text">
-              <span class="prop-summary-line1" id="propSummaryDest">Đà Lạt</span>
-              <span class="prop-summary-line2" id="propSummaryDuration">3N2Đ</span>
-            </div>
-          </div>
+          </header>
 
-          <div class="prop-summary-divider"></div>
+          <!-- Tiêu đề & phụ đề chuyến đi (Render động) -->
+          <h1 class="proposal-page-title" id="proposalPageTitle">Lịch trình đề xuất</h1>
+          <p class="proposal-meta-subtitle" id="proposalMetaSubtitle">Đang tải thông tin đề xuất...</p>
 
-          <!-- Cột 2: Lưu trú & Số điểm đến -->
-          <div class="prop-summary-col">
-            <div class="prop-summary-icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E5C158" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="4" y="2" width="16" height="20" rx="2"></rect>
-                <line x1="9" y1="6" x2="9" y2="8"></line>
-                <line x1="15" y1="6" x2="15" y2="8"></line>
-                <line x1="9" y1="11" x2="9" y2="13"></line>
-                <line x1="15" y1="11" x2="15" y2="13"></line>
-                <path d="M10 22v-4h4v4"></path>
-              </svg>
+          <!-- Thẻ Tổng quan Chuyến đi -->
+          <section class="proposal-summary-card ticket-shape" aria-label="Thông tin tóm tắt chuyến đi">
+            <!-- Cột 1: Địa điểm & Ngày đêm -->
+            <div class="prop-summary-col">
+              <div class="prop-summary-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F6C88F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path>
+                  <circle cx="12" cy="10" r="3"></circle>
+                </svg>
+              </div>
+              <div class="prop-summary-text">
+                <span class="prop-summary-line1" id="propSummaryDest">—</span>
+                <span class="prop-summary-line2" id="propSummaryDuration">—</span>
+              </div>
             </div>
-            <div class="prop-summary-text">
-              <span class="prop-summary-line1">1 Lưu trú</span>
-              <span class="prop-summary-line2" id="propSummaryPlaces">8 Điểm đến</span>
-            </div>
-          </div>
 
-          <div class="prop-summary-divider"></div>
+            <div class="prop-summary-divider"></div>
 
-          <!-- Cột 3: Chi phí / người -->
-          <div class="prop-summary-col">
-            <div class="prop-summary-icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E5C158" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="20" height="14" x="2" y="5" rx="3"></rect>
-                <line x1="2" x2="22" y1="10" y2="10"></line>
-                <circle cx="17" cy="14" r="1.5" fill="#E5C158"></circle>
-              </svg>
+            <!-- Cột 2: Lưu trú & Số điểm đến -->
+            <div class="prop-summary-col">
+              <div class="prop-summary-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F6C88F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="2" width="16" height="20" rx="2"></rect>
+                  <line x1="9" y1="6" x2="9" y2="8"></line>
+                  <line x1="15" y1="6" x2="15" y2="8"></line>
+                  <line x1="9" y1="11" x2="9" y2="13"></line>
+                  <line x1="15" y1="11" x2="15" y2="13"></line>
+                  <path d="M10 22v-4h4v4"></path>
+                </svg>
+              </div>
+              <div class="prop-summary-text">
+                <span class="prop-summary-line1" id="propSummaryStay">Lưu trú</span>
+                <span class="prop-summary-line2" id="propSummaryPlaces">—</span>
+              </div>
             </div>
-            <div class="prop-summary-text">
-              <span class="prop-summary-line1" id="propSummaryPerPerson">~2.790.000đ</span>
-              <span class="prop-summary-line2">/ người</span>
+
+            <div class="prop-summary-divider"></div>
+
+            <!-- Cột 3: Chi phí / người -->
+            <div class="prop-summary-col">
+              <div class="prop-summary-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F6C88F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="20" height="14" x="2" y="5" rx="3"></rect>
+                  <line x1="2" x2="22" y1="10" y2="10"></line>
+                  <circle cx="17" cy="14" r="1.5" fill="#F6C88F"></circle>
+                </svg>
+              </div>
+              <div class="prop-summary-text">
+                <span class="prop-summary-line1" id="propSummaryPerPerson">—</span>
+                <span class="prop-summary-line2">/ người</span>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
+
+        <div class="proposal-body-inner">
+          <!-- Toast thông báo cập nhật phương án mới / chế độ Demo -->
+          <div class="proposal-status-toast" id="proposalStatusToast" role="status" aria-live="polite"></div>
+
+        <!-- Thông tin toàn chuyến đi: Điểm tập trung, Chặng đi/về, Lưu trú, Booking & Chi phí nhóm -->
+        <section class="tw-logistics-card" id="proposalLogisticsSection" style="display: none;" aria-label="Hành trình toàn chuyến đi"></section>
 
         <!-- Cảnh báo tính khả thi (Feasibility Warnings - ẩn tự động nếu mảng rỗng) -->
         <section class="proposal-warnings-section" id="proposalWarningsSection" aria-label="Cảnh báo tính khả thi">
@@ -127,7 +134,7 @@
                 <path d="m6.34 17.66-1.41 1.41"></path>
                 <path d="m19.07 4.93-1.41 1.41"></path>
               </svg>
-              <span id="weatherText">24°C</span>
+              <span id="weatherText">Chưa có dự báo</span>
             </div>
           </div>
         </div>
@@ -167,13 +174,14 @@
           </div>
           <div class="prop-checklist-list" id="proposalChecklistList"></div>
         </section>
+        </div><!-- /.proposal-body-inner -->
 
       </main>
 
       <!-- Thanh Thao Tác Cố Định Dưới Cùng (Dual Sticky Action Bar) -->
       <footer class="proposal-bottom-bar" role="toolbar" aria-label="Thao tác kế hoạch">
-        <!-- Nút 1: Tạo kế hoạch khác (Mở Re-plan Feedback Modal) -->
-        <button type="button" class="btn-proposal-adjust" id="btnOpenReplanModal" title="Phản hồi để AI tạo phương án lịch trình khác" aria-label="Tạo kế hoạch khác">
+        <!-- Nút 1: Tinh chỉnh / Đổi ý (Mở Re-plan Feedback Modal) -->
+        <button type="button" class="btn-proposal-adjust" id="btnOpenReplanModal" title="Phản hồi để AI tạo phương án lịch trình khác" aria-label="Tinh chỉnh / Đổi ý">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
             <path d="M5 3v4"></path>
@@ -181,7 +189,7 @@
             <path d="M3 5h4"></path>
             <path d="M17 19h4"></path>
           </svg>
-          <span>Tạo kế hoạch khác</span>
+          <span>Tinh chỉnh / Đổi ý</span>
         </button>
 
         <!-- Nút 2: Áp dụng lịch trình -->

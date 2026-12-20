@@ -182,7 +182,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
           duration_minutes: 120,
           travel_time_minutes: 15,
           cultural_note: 'Biệt điện mùa hè của vị hoàng đế cuối cùng triều Nguyễn, mang đậm phong cách kiến trúc Art Deco Pháp thập niên 1930.',
-          image_url: '../../images/destinations/dest_temple.png',
+          image_url: '../../images/destinations/dinh_iii_bao_dai.png',
           latitude: 11.9304,
           longitude: 108.4297
         },
@@ -198,7 +198,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
           duration_minutes: 90,
           travel_time_minutes: 12,
           cultural_note: 'Món đặc sản kết hợp vị ngọt gà ta với mùi thơm the nhẹ của lá é Phú Yên, rất hợp tiết trời se lạnh cao nguyên.',
-          image_url: '../../images/destinations/place_cafe.png',
+          image_url: '../../images/destinations/lau_ga_la_e.png',
           latitude: 11.9331,
           longitude: 108.4455
         },
@@ -214,7 +214,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
           duration_minutes: 120,
           travel_time_minutes: 10,
           cultural_note: 'Trái tim xanh giữa lòng thành phố sương mù, hình thành từ năm 1919 và gắn liền với nhịp sống chậm của người Đà Lạt.',
-          image_url: '../../images/destinations/dest_mountains.png',
+          image_url: '../../images/destinations/ho_xuan_huong.png',
           latitude: 11.9404,
           longitude: 108.4446
         }
@@ -244,7 +244,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
           duration_minutes: 150,
           travel_time_minutes: 20,
           cultural_note: 'Ngọn thác bắt nguồn từ thượng nguồn suối Tiên với truyền thuyết gắn liền với người K’Ho bản địa.',
-          image_url: '../../images/destinations/place_waterfall.png',
+          image_url: '../../images/destinations/thac_datanla.jpg',
           latitude: 11.9032,
           longitude: 108.4496
         },
@@ -260,7 +260,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
           duration_minutes: 90,
           travel_time_minutes: 15,
           cultural_note: 'Món ăn sáng và trưa biểu tượng của Đà Lạt, kết hợp bánh ướt nóng dẻo cùng thịt gà xé phay và nước mắm chua ngọt.',
-          image_url: '../../images/destinations/dest_dalat.png',
+          image_url: '../../images/destinations/banh-uot-long-ga.jpg',
           latitude: 11.9438,
           longitude: 108.4368
         },
@@ -276,7 +276,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
           duration_minutes: 120,
           travel_time_minutes: 22,
           cultural_note: 'Công trình khảm sành sứ độc đáo nổi tiếng với tượng rồng dài 49m làm từ 12.000 vỏ chai bia và đại hồng chung lớn nhất Tây Nguyên.',
-          image_url: '../../images/destinations/dest_temple.png',
+          image_url: '../../images/destinations/chua_linh_phuoc.jpg',
           latitude: 11.9445,
           longitude: 108.4998
         }
@@ -306,7 +306,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
           duration_minutes: 135,
           travel_time_minutes: 25,
           cultural_note: 'Không gian đồi thông thoáng đãng nhìn toàn cảnh thung lũng sương sớm, phù hợp nạp năng lượng nhẹ nhàng trước khi về.',
-          image_url: '../../images/destinations/place_camp.png',
+          image_url: '../../images/destinations/doi_da_phu.jpg',
           latitude: 11.9951,
           longitude: 108.4142
         },
@@ -322,7 +322,7 @@ export const MOCK_GENERATED_TRIP_DRAFT = {
           duration_minutes: 120,
           travel_time_minutes: 18,
           cultural_note: 'Khu chợ trung tâm xây dựng từ năm 1958, nơi hội tụ nông sản ôn đới đặc trưng của cao nguyên Lâm Viên.',
-          image_url: '../../images/destinations/dest_dalat.png',
+          image_url: '../../images/destinations/cho_da_lat.jpg',
           latitude: 11.9421,
           longitude: 108.4375
         }
@@ -421,7 +421,7 @@ export const MOCK_REPLANNED_TRIP_DRAFT = {
           duration_minutes: 120,
           travel_time_minutes: 10,
           cultural_note: 'Nhà ga xe lửa cổ nhất Đông Dương (1938) với 3 mái chóp mô phỏng đỉnh núi Langbiang và đầu máy hơi nước lịch sử.',
-          image_url: '../../images/destinations/place_ga_dalat.png',
+          image_url: '../../images/destinations/ga_dalat.png',
           latitude: 11.9415,
           longitude: 108.4547
         }
@@ -443,7 +443,7 @@ export const MOCK_REPLANNED_TRIP_DRAFT = {
           duration_minutes: 120,
           travel_time_minutes: 12,
           cultural_note: 'Lưu giữ hơn 15.000 hiện vật văn hóa các dân tộc Tây Nguyên và dinh thự thanh lịch của Nam Phương Hoàng Hậu.',
-          image_url: '../../images/destinations/place_bao_tang.png',
+          image_url: '../../images/destinations/bao_tang_lam_dong.png',
           latitude: 11.9462,
           longitude: 108.4593
         },
@@ -460,7 +460,7 @@ export const MOCK_REPLANNED_TRIP_DRAFT = {
           duration_minutes: 150,
           travel_time_minutes: 15,
           cultural_note: 'Quán cà phê vườn cúc họa mi nhìn thẳng xuống thung lũng nhà kính rực sáng đèn khi hoàng hôn buông xuống.',
-          image_url: '../../images/destinations/place_cafe.png',
+          image_url: '../../images/destinations/place_camp.png',
           latitude: 11.9519,
           longitude: 108.4776
         }
@@ -501,7 +501,7 @@ export const MOCK_TRIPS_LIST = {
       status: 'COMPLETED',
       title: 'Cắm trại rừng thông',
       destination: 'Đà Lạt, Lâm Đồng',
-      cover_image_url: '../../images/destinations/place_camp.png',
+      cover_image_url: '../../images/destinations/camping.png',
       start_date: '2026-02-18',
       end_date: '2026-02-21',
       num_people: 3,
@@ -517,7 +517,7 @@ export const MOCK_TRIPS_LIST = {
       status: 'COMPLETED',
       title: 'Du lịch đông',
       destination: 'Đà Lạt, Lâm Đồng',
-      cover_image_url: '../../images/destinations/dest_mountains.png',
+      cover_image_url: '../../images/destinations/nui_non_song_nuoc.png',
       start_date: '2025-12-28',
       end_date: '2025-12-31',
       num_people: 2,
@@ -549,7 +549,7 @@ export const MOCK_TRIPS_LIST = {
       status: 'COMPLETED',
       title: 'Chuyến đi ngắm hoa dã quỳ',
       destination: 'Đà Lạt, Lâm Đồng',
-      cover_image_url: '../../images/destinations/place_cafe.png',
+      cover_image_url: '../../images/destinations/hoa_da_quy.jpg',
       start_date: '2024-11-10',
       end_date: '2024-11-12',
       num_people: 2,
@@ -736,7 +736,7 @@ export const MOCK_NOTIFICATIONS = {
           opening_hours: '07:30 - 17:00',
           is_indoor: true,
           cultural_note: 'Lưu giữ hơn 15.000 hiện vật văn hóa các dân tộc Tây Nguyên và dinh thự thanh lịch của Nam Phương Hoàng Hậu.',
-          image_url: '../../images/destinations/place_bao_tang.png'
+          image_url: '../../images/destinations/bao_tang_lam_dong.png'
         }
       }
     },
@@ -763,7 +763,7 @@ export const MOCK_NOTIFICATIONS = {
           opening_hours: '07:30 - 17:30',
           is_indoor: true,
           cultural_note: 'Nhà ga xe lửa cổ nhất Đông Dương (1938) với 3 mái chóp mô phỏng đỉnh núi Langbiang và đầu máy hơi nước lịch sử.',
-          image_url: '../../images/destinations/place_ga_dalat.png'
+          image_url: '../../images/destinations/ga_dalat.png'
         }
       }
     },
@@ -808,7 +808,7 @@ export const MOCK_EXPLORE_PLACES = {
       rating: 4.6,
       is_indoor: true,
       cultural_note: 'Biệt điện mùa hè của vị hoàng đế cuối cùng triều Nguyễn, mang đậm phong cách kiến trúc Art Deco Pháp thập niên 1930.',
-      image_url: '../../images/destinations/dest_temple.png'
+      image_url: '../../images/destinations/dinh_iii_bao_dai.png'
     },
     {
       place_id: 'plc_ga_dalat',
@@ -822,7 +822,7 @@ export const MOCK_EXPLORE_PLACES = {
       rating: 4.7,
       is_indoor: true,
       cultural_note: 'Nhà ga xe lửa cổ nhất Đông Dương (1938) với 3 mái chóp mô phỏng đỉnh núi Langbiang và đầu máy hơi nước lịch sử.',
-      image_url: '../../images/destinations/place_ga_dalat.png'
+      image_url: '../../images/destinations/ga_dalat.png'
     },
     {
       place_id: 'plc_bao_tang_lam_dong',
@@ -836,7 +836,7 @@ export const MOCK_EXPLORE_PLACES = {
       rating: 4.5,
       is_indoor: true,
       cultural_note: 'Lưu giữ hơn 15.000 hiện vật văn hóa các dân tộc Tây Nguyên và dinh thự thanh lịch của Nam Phương Hoàng Hậu.',
-      image_url: '../../images/destinations/place_bao_tang.png'
+      image_url: '../../images/destinations/bao_tang_lam_dong.png'
     },
     {
       place_id: 'plc_tui_mo_to',
@@ -850,7 +850,7 @@ export const MOCK_EXPLORE_PLACES = {
       rating: 4.7,
       is_indoor: false,
       cultural_note: 'Quán cà phê vườn cúc họa mi nhìn thẳng xuống thung lũng nhà kính rực sáng đèn khi hoàng hôn buông xuống.',
-      image_url: '../../images/destinations/place_cafe.png'
+      image_url: '../../images/destinations/place_camp.png'
     },
     {
       place_id: 'plc_thac_datanla',
@@ -864,7 +864,7 @@ export const MOCK_EXPLORE_PLACES = {
       rating: 4.5,
       is_indoor: false,
       cultural_note: 'Ngọn thác bắt nguồn từ thượng nguồn suối Tiên với truyền thuyết gắn liền với cộng đồng người K’Ho bản địa.',
-      image_url: '../../images/destinations/place_waterfall.png'
+      image_url: '../../images/destinations/thac_datanla.jpg'
     },
     {
       place_id: 'plc_doi_da_phu',
@@ -878,7 +878,7 @@ export const MOCK_EXPLORE_PLACES = {
       rating: 4.8,
       is_indoor: false,
       cultural_note: 'Không gian đồi thông thoáng đãng nhìn toàn cảnh thung lũng sương sớm đặc trưng của cao nguyên Lâm Viên.',
-      image_url: '../../images/destinations/place_camp.png'
+      image_url: '../../images/destinations/doi_da_phu.jpg'
     },
     {
       place_id: 'plc_lau_ga_tao_ngo',
@@ -892,7 +892,7 @@ export const MOCK_EXPLORE_PLACES = {
       rating: 4.4,
       is_indoor: true,
       cultural_note: 'Món đặc sản kết hợp vị ngọt gà ta với hương thơm the nhẹ của lá é Phú Yên, rất hợp tiết trời se lạnh Đà Lạt.',
-      image_url: '../../images/destinations/dest_dalat.png'
+      image_url: '../../images/destinations/lau_ga_la_e.png'
     },
     {
       place_id: 'plc_ho_xuan_huong',
@@ -906,7 +906,7 @@ export const MOCK_EXPLORE_PLACES = {
       rating: 4.7,
       is_indoor: false,
       cultural_note: 'Trái tim xanh giữa lòng thành phố sương mù, hình thành từ năm 1919 và gắn liền với nhịp sống chậm của người Đà Lạt.',
-      image_url: '../../images/destinations/dest_mountains.png'
+      image_url: '../../images/destinations/ho_xuan_huong.png'
     }
   ]
 };

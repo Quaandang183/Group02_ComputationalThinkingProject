@@ -90,7 +90,7 @@
   padding: 8px 16px;
   font-size: 10px;
   font-weight: 500;
-  color: #40533f;
+  color: #5B6472;
   text-decoration: none;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
 }
@@ -105,20 +105,27 @@
   border-color: var(--c-forest-deep);
 }
 
-/* Hero Feature Card (Khớp 100% Hình 2) */
 .hero-feature-card {
   width: 100%;
   border-radius: 24px;
   background: var(--c-forest-deep);
   position: relative;
   overflow: hidden;
-  padding: 20px 20px 22px 20px;
+  padding: 26px 20px 32px 20px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
   min-height: 306px;
   box-shadow: 0 10px 30px rgba(18, 38, 24, 0.12);
+}
+
+.hero-feature-inner {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
 }
 
 .hero-feature-bg-img {
@@ -137,17 +144,8 @@
 .hero-feature-overlay {
   position: absolute;
   inset: 0;
-  /* Lớp phủ chuyển sắc mờ nhẹ ở trên và đậm dần về đáy để chữ nổi bật chuẩn Hình 2 */
-  background: linear-gradient(180deg, rgba(20, 36, 24, 0.22) 0%, rgba(18, 38, 22, 0.45) 45%, rgba(11, 28, 17, 0.94) 85%, #0b1f13 100%);
+  background: linear-gradient(180deg, rgba(20, 36, 24, 0.22) 0%, rgba(18, 38, 22, 0.45) 45%, rgba(11, 28, 17, 0.94) 85%, #0F1C30 100%);
   z-index: 2;
-}
-
-.hero-feature-inner {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 
 .badge-tag-assistant {
@@ -162,7 +160,7 @@
   font-family: var(--font-main);
   font-size: 9.5px;
   font-weight: 700;
-  color: #1e3f20;
+  color: #162844;
   letter-spacing: 0.6px;
   width: fit-content;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
@@ -174,29 +172,29 @@
 
 .hero-feature-title {
   font-family: var(--font-serif);
-  font-size: 33px;
+  font-size: 31px;
   font-weight: 500;
   line-height: 40px;
   color: #ffffff;
   letter-spacing: -0.3px;
-  margin: 4px 0 0 0;
+  margin: auto 0 0 0;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
 .hero-feature-desc {
   font-family: var(--font-main);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 400;
   color: rgba(255, 255, 255, 0.92);
   line-height: 17px;
   max-width: 95%;
-  margin: 0;
+  margin: 10px 0 auto 0;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
 .hero-action-container {
   width: 100%;
-  margin-top: 6px;
+  margin-top: 18px;
 }
 
 /* Nút Lập kế hoạch chuyến đi (Oval Pill chuẩn Hình 2) */
@@ -216,7 +214,7 @@
   justify-content: center;
   gap: 10px;
   cursor: pointer;
-  box-shadow: 0 4px 16px rgba(11, 132, 87, 0.4);
+  box-shadow: 0 4px 16px rgba(216, 90, 43, 0.4);
   transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   padding: 0 20px;
   text-decoration: none !important;
@@ -234,13 +232,13 @@
 
 .btn-hero-action:hover {
   background: var(--c-emerald-hover);
-  box-shadow: 0 6px 22px rgba(11, 132, 87, 0.55);
+  box-shadow: 0 6px 22px rgba(216, 90, 43, 0.55);
   transform: translateY(-1px);
 }
 
 .btn-hero-action:active {
   transform: translateY(1px);
-  box-shadow: 0 2px 8px rgba(11, 132, 87, 0.3);
+  box-shadow: 0 2px 8px rgba(216, 90, 43, 0.3);
 }
 
 .btn-star-icon {
@@ -260,7 +258,7 @@
   border-radius: 22px;
   background: #ffffff;
   border: 1px solid var(--c-border-light);
-  box-shadow: 0 4px 18px rgba(30, 63, 32, 0.05);
+  box-shadow: 0 4px 18px rgba(15, 28, 48, 0.05);
   display: flex;
   align-items: center;
   padding: 10px 16px;
@@ -273,7 +271,7 @@
 .upcoming-trip-card:hover {
   background: #ffffff;
   transform: translateY(-1px);
-  box-shadow: 0 6px 22px rgba(30, 63, 32, 0.08);
+  box-shadow: 0 6px 22px rgba(15, 28, 48, 0.08);
 }
 
 /* Ô ngày 24 TH10 nền xanh ngọc đậm chữ trắng chuẩn Hình 2 */
@@ -287,7 +285,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(11, 132, 87, 0.25);
+  box-shadow: 0 2px 8px rgba(216, 90, 43, 0.25);
 }
 
 .upcoming-day-num {
@@ -317,13 +315,13 @@
 .upcoming-label {
   font-size: 10px;
   font-weight: 400;
-  color: #728172;
+  color: #64707D;
 }
 
 .upcoming-title {
   font-size: 13.5px;
   font-weight: 700;
-  color: #1e3f20;
+  color: #162844;
 }
 
 .upcoming-stats-col {
@@ -340,7 +338,7 @@
   gap: 4px;
   font-size: 12px;
   font-weight: 700;
-  color: #485c49;
+  color: #5B6472;
 }
 
 /* Badge màu xanh lá đậm chuẩn Hình 2 */
@@ -370,7 +368,7 @@
 .btn-see-more {
   font-size: 10px;
   font-weight: 600;
-  color: #586a55;
+  color: #5B6472;
   text-decoration: none;
   display: flex;
   align-items: center;
@@ -512,7 +510,7 @@
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--c-border-light);
-  box-shadow: 0 6px 16px rgba(30, 63, 32, 0.05);
+  box-shadow: 0 6px 16px rgba(15, 28, 48, 0.05);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -522,7 +520,7 @@
 .quick-action-unit:hover .quick-unit-iconbox {
   background: #ffffff;
   transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(30, 63, 32, 0.1);
+  box-shadow: 0 8px 20px rgba(15, 28, 48, 0.1);
 }
 
 .quick-action-unit:active .quick-unit-iconbox {
@@ -537,7 +535,7 @@
 .quick-unit-label {
   font-size: 11px;
   font-weight: 500;
-  color: #40533f;
+  color: #5B6472;
   text-align: center;
 }
 
@@ -571,13 +569,13 @@
   gap: 4px;
   font-size: 12px;
   font-weight: 700;
-  color: #2e4d34;
+  color: #162844;
 }
 
 .upcoming-duration-text {
   font-size: 10px;
   font-weight: 500;
-  color: #637562;
+  color: #64707D;
 }
 
 /* Thẻ bài viết Điểm đến phổ biến (Article Cards - Figma 1376:4283) */
@@ -603,7 +601,7 @@
   width: 100%;
   height: 126px;
   overflow: hidden;
-  background: #d8decb;
+  background: #ECE7DF;
 }
 
 .dest-thumb-img {
@@ -640,7 +638,7 @@
 
 .dest-card-desc {
   font-size: 11px;
-  color: #556653;
+  color: #5B6472;
   margin: 0;
   font-weight: 400;
 }
@@ -715,24 +713,220 @@
 }
 
 .hero-feature-card {
-  background: #1E6B47 !important;
-  box-shadow: 0 8px 24px rgba(30, 107, 71, 0.16) !important;
+  background: #162844 !important;
+  box-shadow: 0 12px 28px rgba(15, 28, 48, 0.2) !important;
 }
 
 .hero-feature-overlay {
-  background: linear-gradient(
-    180deg,
-    rgba(24, 78, 52, 0.14) 0%,
-    rgba(22, 74, 49, 0.36) 45%,
-    rgba(22, 82, 54, 0.84) 85%,
-    #1A6241 100%
-  ) !important;
+  background: linear-gradient(180deg,
+      rgba(15, 28, 48, 0.18) 0%,
+      rgba(15, 28, 48, 0.42) 48%,
+      rgba(22, 40, 68, 0.88) 84%,
+      #162844 100%) !important;
 }
 
 .dest-scroll-overlay {
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 40%, rgba(22, 78, 52, 0.78) 100%) !important;
+  background: linear-gradient(180deg, rgba(15, 28, 48, 0) 40%, rgba(15, 28, 48, 0.78) 100%) !important;
 }
 
 .btn-quick-pill.active {
-  background: #1E6B47 !important;
+  background: #162844 !important;
+  color: #ffffff !important;
+}
+
+
+/* ==========================================================================
+   TDTT DESIGN SYSTEM OVERRIDES (HOME SCREEN SYNC WITH trip.html + header.html)
+   ========================================================================== */
+.home-app-container {
+  background-color: var(--c-bg-cream, #faf8f4) !important;
+}
+
+.home-app-container>.bg-botanical-art {
+  display: none !important;
+}
+
+.btn-hero-action {
+  background: linear-gradient(90deg, #ec7b46 0%, #d85a2b 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(216, 90, 43, 0.34) !important;
+}
+
+.upcoming-trip-card {
+  background: #ffffff !important;
+  border: 1px solid #ece7df !important;
+  border-radius: 20px !important;
+  box-shadow: 0 8px 22px rgba(15, 39, 68, 0.06) !important;
+}
+
+.upcoming-date-box {
+  background: linear-gradient(118.42deg, #0f1c30 3.65%, #162844 45.99%, #1f3659 76.64%) !important;
+  color: #ffffff !important;
+  border-radius: 14px !important;
+}
+
+.upcoming-month-lbl {
+  color: #f6c88f !important;
+}
+
+.upcoming-duration-badge {
+  background: #fef0e8 !important;
+  border: 1px solid #f7cbb4 !important;
+  color: #d85a2b !important;
+  border-radius: 999px !important;
+}
+
+.btn-home-join-group {
+  background: #fef0e8 !important;
+  color: #d85a2b !important;
+  border: 1px solid #f7cbb4 !important;
+}
+
+.btn-dest-explore-round {
+  background: #162844 !important;
+  color: #ffffff !important;
+}
+
+.btn-dest-explore-round:hover {
+  background: #d85a2b !important;
+  color: #ffffff !important;
+}
+
+.destination-article-card {
+  background: #ffffff !important;
+  border: 1px solid #ece7df !important;
+  border-radius: 20px !important;
+  box-shadow: 0 8px 20px rgba(15, 39, 68, 0.06) !important;
+}
+
+/* ==========================================================================
+   HOME TOP NAVY HERO + OVERLAPPING FEATURE BANNER (SINGLE SEAMLESS BACKDROP)
+   ========================================================================== */
+.home-navy-top-hero {
+  position: relative !important;
+  z-index: 10 !important;
+  padding-bottom: 118px;
+}
+
+.home-hero-search-row {
+  position: relative;
+  z-index: 2;
+  padding: 6px 16px 0 16px;
+  margin-top: 0;
+  gap: 10px;
+}
+
+.home-hero-search-row .search-pill-input {
+  height: 46px;
+  border: none !important;
+  background: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(10, 18, 32, 0.2) !important;
+}
+
+.home-hero-search-row .btn-search-filter {
+  width: 46px;
+  height: 46px;
+  border: none !important;
+  background: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(10, 18, 32, 0.2) !important;
+  flex-shrink: 0;
+}
+
+.home-scroll-content.home-scroll-overlap {
+  position: relative;
+  z-index: 20 !important;
+  margin-top: -104px;
+  padding-top: 0;
+  padding-bottom: 68px;
+}
+
+.home-scroll-overlap .hero-feature-card {
+  min-height: 292px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.home-scroll-overlap .hero-feature-title {
+  font-family: var(--font-main);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.22;
+}
+
+/* ==========================================================================
+   FIX: KHÓA HEADER, CHẶN KÉO TỤT/SCROLL CHAINING & CHỐNG CẮT MÉP TRÊN
+   ========================================================================== */
+
+html,
+body.phone-screen-body {
+  overscroll-behavior-y: none;
+}
+
+/* 1. Khung ngoài không tự cuộn để tránh kéo/cắt cả header và khung viền */
+.home-app-container {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0px !important;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+/* 2. Giữ cố định cụm Navy Hero (Header + Search) ở phía trên */
+.home-navy-top-hero {
+  position: relative !important;
+  z-index: 10 !important;
+  flex-shrink: 0;
+  padding-bottom: 118px;
+  overscroll-behavior: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* Chặn thao tác kéo ảnh/link (ghost drag) ở nửa trên */
+.home-navy-top-hero a,
+.home-navy-top-hero img,
+.hero-feature-bg-img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.home-hero-search-row input {
+  user-select: text;
+}
+
+/* Tắt backdrop-filter thừa vì nền nút/ô tìm kiếm đã ép đặc #ffffff */
+.home-hero-search-row .search-pill-input,
+.home-hero-search-row .btn-search-filter {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 3. Chuyển vùng cuộn xuống đúng <main>, giữ nguyên vị trí chồng -104px */
+.home-scroll-content.home-scroll-overlap {
+  position: relative;
+  z-index: 20 !important;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  margin-top: -108px;
+  padding-top: 4px;
+  padding-bottom: 68px;
+  /* tăng lên ~92px nếu app-bottom-bar nổi đè lên nội dung */
+}
+
+.home-scroll-content.home-scroll-overlap::-webkit-scrollbar {
+  display: none;
+}
+
+/* Ngăn Flexbox nén chiều cao các thẻ khi nội dung dài hơn khung */
+.home-scroll-content.home-scroll-overlap>* {
+  flex-shrink: 0;
+}
+
+/* Ngăn vuốt ngang danh sách điểm đến kéo theo điều hướng trang */
+.destinations-scroll-track {
+  overscroll-behavior-x: contain;
 }
