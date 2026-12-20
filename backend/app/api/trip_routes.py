@@ -1670,9 +1670,9 @@ def _load_generation_candidates(
         for pid, p in _get_verified_places(db, required_ids, destination_city).items():
             known[pid] = _PlaceSnapshot.from_orm(p)
     if not known:
-        _error(422, "Không có địa điểm đã xác minh cho điểm đến")
+        _error(422, "Không có địa điểm đã xác minh cho điểm đến", reason_code="EMPTY_CATALOG")
     if (required_ids or set()) - known.keys():
-        _error(422, "Điểm bắt buộc không còn hợp lệ")
+        _error(422, "Điểm bắt buộc không còn hợp lệ", reason_code="REQUIRED_PLACE_INVALID")
     try:
         clusters = db.query(RouteCluster).all()
     except SQLAlchemyError:
@@ -1854,7 +1854,36 @@ async def _generate_plan_and_validate(
                 req_min = req_non_food_min + req_food_min
                 req_strict_lb = req_non_food_strict_lb or req_food_strict_lb
             if req_min > cap_dec or (req_strict_lb and req_min >= cap_dec):
-                _error(422, "Ngân sách hoạt động còn lại không đủ cho các địa điểm bắt buộc đã chọn.")
+                _error(
+                    422,
+                    "Ngân sách hoạt động còn lại không đủ cho các địa điểm bắt buộc đã chọn.",
+                    reason_code="REQUIRED_PLACES_OVER_BUDGET",
+                )
+
+    # Deterministic pre-Gemini logistics budget gate: when mandatory logistics alone exceed total_budget_vnd
+    # AND there are fewer distinct verified zero-cost non-lodging places than active days (so not even a BE06.2
+    # free-activity DRAFT can satisfy every day without repeating places), fail fast with HTTP 422 and 0 Gemini calls.
+    if isinstance(activity_budget_vnd, dict) and activity_budget_vnd.get("logistics_exceeds_budget"):
+        transport_only_cnt = len(schedule.transport_only_days) if (schedule is not None and schedule.has_constraints) else 0
+        active_day_cnt = max(0, days_count - transport_only_cnt)
+        if active_day_cnt > 0:
+            managed_ids_check = {str(x) for x in (activity_budget_vnd.get("managed_accommodation_place_ids") or ()) if x}
+            from app.modules.recommendation.reranker import can_repeat_across_days as _can_repeat_place
+
+            excluded_set = excluded_ids or set()
+            free_places = [
+                p for pid, p in known_places.items()
+                if pid not in excluded_set
+                and pid not in managed_ids_check
+                and not _can_repeat_place(p)
+                and estimate_place_cost(p, party_size=party_size).is_free
+            ]
+            if len(free_places) < active_day_cnt:
+                budget_msg = (
+                    str(activity_budget_vnd.get("budget_status_message") or "").strip()
+                    or "Ngân sách chưa đủ cho chi phí lưu trú và di chuyển tối thiểu của chuyến đi."
+                )
+                _error(422, budget_msg, reason_code="BUDGET_EXCEEDED_LOGISTICS")
 
     ai_messages = {
         "GEMINI_API_KEY is not configured": "Dịch vụ AI chưa được cấu hình trên máy chủ.",
@@ -1974,7 +2003,8 @@ async def _generate_plan_and_validate(
         raise
 
     if reliable.response.status == "no_plan":
-        _error(422, reliable.response.failure.reason)
+        inf_code = reliable.diagnostics.get("infeasible_reason_code") or "INFEASIBLE_MULTI_CONSTRAINT"
+        _error(422, reliable.response.failure.reason, reason_code=inf_code)
 
     plan = reliable.response.plan
     if validated_cache.get("plan") is plan and "report" in validated_cache:

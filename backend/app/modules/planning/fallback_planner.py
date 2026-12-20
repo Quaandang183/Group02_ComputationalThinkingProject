@@ -1441,6 +1441,7 @@ async def generate_reliable_plan(
         repair_attempts: int,
         validation_outcome: str,
         template_id: str | None = None,
+        infeasible_reason_code: str | None = None,
     ) -> dict[str, Any]:
         diag: dict[str, Any] = {
             "generation_source": source,
@@ -1453,7 +1454,24 @@ async def generate_reliable_plan(
         }
         if template_id:
             diag["template_id"] = template_id
+        if infeasible_reason_code:
+            diag["infeasible_reason_code"] = infeasible_reason_code
         return diag
+
+    def _infer_infeasible_reason_code(reason_text: str | None) -> str:
+        ab = context.get("activity_budget_vnd")
+        if isinstance(ab, Mapping) and ab.get("logistics_exceeds_budget"):
+            return "BUDGET_EXCEEDED_LOGISTICS"
+        low = str(reason_text or "").casefold()
+        if outcome.cutoff_empty_days or "giới hạn kết thúc ngày" in low:
+            return "DAILY_CUTOFF_EXCEEDED"
+        if not outcome.catalog:
+            return "EMPTY_CATALOG"
+        if required - outcome.catalog.keys():
+            return "REQUIRED_PLACE_INVALID"
+        if "ngân sách" in low or "chi phí" in low:
+            return "BUDGET_INSUFFICIENT"
+        return "INFEASIBLE_MULTI_CONSTRAINT"
 
     # Stage A returned a structurally valid PlanningResponse (either 'draft' or 'no_plan')
     stage_a_post_failure_reason: str | None = None
@@ -1490,6 +1508,7 @@ async def generate_reliable_plan(
             # Distinguish deterministic pre-Gemini infeasibility (provider_attempts == 0)
             # from provider-returned no_plan (provider_attempts > 0).
             if outcome.provider_attempts == 0 or not fallback_on:
+                pre_reason = outcome.response.failure.reason if outcome.response.failure else None
                 return ReliablePlanResult(
                     response=outcome.response,
                     generation_source="NONE",
@@ -1498,6 +1517,7 @@ async def generate_reliable_plan(
                         fallback_reason=None,
                         repair_attempts=0,
                         validation_outcome="INFEASIBLE",
+                        infeasible_reason_code=_infer_infeasible_reason_code(pre_reason),
                     ),
                 )
             # Provider returned no_plan while pre-Gemini checks found feasible catalog/windows:
@@ -1635,11 +1655,19 @@ async def generate_reliable_plan(
             )
 
     # All 4 stages exhausted -> genuine infeasibility (never claim success!)
+    ab_ctx = context.get("activity_budget_vnd")
+    logistics_budget_msg = (
+        str(ab_ctx.get("budget_status_message") or "").strip()
+        if isinstance(ab_ctx, Mapping) and ab_ctx.get("logistics_exceeds_budget")
+        else ""
+    )
     reason_vi = (
-        local_err
+        logistics_budget_msg
+        or local_err
         or tmpl_err
         or "Không thể tạo lịch trình hợp lệ phù hợp đồng thời với ngày đi, khung giờ di chuyển, giờ mở cửa và ngân sách hiện tại. Vui lòng điều chỉnh ngân sách hoặc thời gian chuyến đi."
     )
+    inf_code = _infer_infeasible_reason_code(reason_vi)
     return ReliablePlanResult(
         response=PlanningResponse.model_validate({
             "status": "no_plan",
@@ -1652,5 +1680,6 @@ async def generate_reliable_plan(
             fallback_reason=fallback_reason,
             repair_attempts=repair_attempts,
             validation_outcome="INFEASIBLE",
+            infeasible_reason_code=inf_code,
         ),
     )

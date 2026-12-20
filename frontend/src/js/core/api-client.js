@@ -17,8 +17,10 @@ export class ApiError extends Error {
   constructor({
     status = 0,
     code = 'UNKNOWN_ERROR',
+    reasonCode = null,
     message = 'Đã xảy ra lỗi không xác định.',
     details = [],
+    issues = null,
     retryAfter = null,
     conflictData = null
   } = {}) {
@@ -26,10 +28,45 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.reason_code = reasonCode || null;
     this.details = details;
+    this.issues = Array.isArray(issues) ? issues : null;
     this.retryAfter = retryAfter;
     this.conflictData = conflictData;
   }
+}
+
+function extractReasonCode(payload, details = []) {
+  const detailObj =
+    payload?.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)
+      ? payload.detail
+      : null;
+  if (typeof detailObj?.reason_code === 'string' && detailObj.reason_code.trim()) {
+    return detailObj.reason_code.trim();
+  }
+  if (typeof payload?.error?.reason_code === 'string' && payload.error.reason_code.trim()) {
+    return payload.error.reason_code.trim();
+  }
+  if (Array.isArray(details)) {
+    const found = details.find((d) => d?.field === 'reason_code' && typeof d?.actual === 'string' && d.actual.trim());
+    if (found) return found.actual.trim();
+  }
+  return null;
+}
+
+function extractIssuesList(payload, details = []) {
+  const detailObj =
+    payload?.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)
+      ? payload.detail
+      : null;
+  if (Array.isArray(detailObj?.issues)) {
+    return detailObj.issues.map((x) => String(x || '').trim()).filter(Boolean);
+  }
+  if (Array.isArray(details)) {
+    const found = details.find((d) => d?.field === 'issues' && Array.isArray(d?.actual));
+    if (found) return found.actual.map((x) => String(x || '').trim()).filter(Boolean);
+  }
+  return null;
 }
 
 function getLoginRedirectPath() {
@@ -132,6 +169,8 @@ function normalizeHttpError(status, payload, responseHeaders = null) {
     (payload?.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)
       ? payload.detail.code
       : null);
+  const reasonCode = extractReasonCode(payload, details);
+  const issues = extractIssuesList(payload, details);
 
   if (status === 401) {
     clearAuthSession();
@@ -152,11 +191,13 @@ function normalizeHttpError(status, payload, responseHeaders = null) {
     const err = new ApiError({
       status,
       code: serverCode || (status === 422 ? 'VALIDATION_ERROR' : 'BAD_REQUEST'),
+      reasonCode,
       message: sanitizeServerErrorMessage(
         rawValMsg,
         'Không thể tạo lịch trình phù hợp với các ràng buộc hiện tại. Vui lòng điều chỉnh ngân sách, ngày đi hoặc ghi chú rồi thử lại.'
       ),
-      details
+      details,
+      issues
     });
     const dist =
       payload?.detail?.distance_meters ??
@@ -213,8 +254,10 @@ function normalizeHttpError(status, payload, responseHeaders = null) {
     const err = new ApiError({
       status: 409,
       code: conflictCode,
+      reasonCode,
       message: serverMessage || fallbackMsg,
       details,
+      issues,
       conflictData
     });
     if (conflictData?.budget_summary) {
@@ -232,8 +275,10 @@ function normalizeHttpError(status, payload, responseHeaders = null) {
     return new ApiError({
       status: 429,
       code: serverCode || 'RATE_LIMIT_EXCEEDED',
+      reasonCode,
       message: serverMessage || `Bạn thao tác quá nhanh, vui lòng thử lại sau${suffix}`,
       details,
+      issues,
       retryAfter
     });
   }
@@ -244,8 +289,10 @@ function normalizeHttpError(status, payload, responseHeaders = null) {
     return new ApiError({
       status: 503,
       code: serverCode || 'SERVICE_UNAVAILABLE',
+      reasonCode,
       message: sanitizeServerErrorMessage(serverMessage, fallback503),
       details,
+      issues,
       retryAfter
     });
   }
@@ -267,12 +314,11 @@ function normalizeHttpError(status, payload, responseHeaders = null) {
     const err = new ApiError({
       status,
       code: serverCode || 'INTERNAL_SERVER_ERROR',
+      reasonCode,
       message: fullMsg,
-      details
+      details,
+      issues
     });
-    if (reasonCode) {
-      err.reason_code = reasonCode;
-    }
     return err;
   }
 

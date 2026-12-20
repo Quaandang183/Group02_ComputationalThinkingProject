@@ -13,6 +13,9 @@ import {
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
 import { enhanceSelectWithMapsDropdown } from '../../components/custom-select.js';
+import { formatFriendlyPlanError } from './plan-error.js';
+
+export { formatFriendlyPlanError };
 
 const MIN_BUDGET_VND = 200000;
 
@@ -788,29 +791,6 @@ function initPlanPage() {
       loadingOverlay.classList.toggle('active', loading);
       loadingOverlay.setAttribute('aria-hidden', loading ? 'false' : 'true');
     }
-  }
-
-  function formatFriendlyPlanError(error) {
-    const raw = String(error?.message || '').trim();
-    const cleaned = raw
-      .replace(/\b(?:HTTP_\d{3}|GEMINI_[A-Z0-9_]+|FEASIBILITY_CONFLICT|VALIDATION_ERROR|DISALLOWED_OR_EXCLUDED_PLACE|OUTSIDE_ACTIVITY_WINDOW|PROVIDER_UNAVAILABLE)\b[:\-\s]*/gi, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const low = cleaned.toLowerCase();
-
-    if (/ngân sách|vượt|chi phí|shortfall|budget/.test(low)) {
-      return 'Ngân sách hiện tại chưa đủ cho số ngày và lưu trú đã chọn. Bạn hãy tăng ngân sách hoặc giảm số ngày / chọn lưu trú tiết kiệm hơn.';
-    }
-    if (/khung giờ|kết thúc ngày|mở cửa|quá ngắn|di chuyển|xuất phát|trả phòng/.test(low)) {
-      return 'Khung giờ di chuyển hoặc giờ kết thúc ngày hiện tại chưa đủ thời gian tham quan. Bạn hãy điều chỉnh giờ xuất phát, ghi chú giờ kết thúc hoặc tăng số ngày đi.';
-    }
-    if (/chưa đủ điểm|điểm đến|danh mục/.test(low)) {
-      return 'Điểm đến này hiện chưa đủ địa điểm phù hợp cho số ngày đã chọn. Bạn hãy chọn điểm đến khác hoặc rút ngắn thời gian chuyến đi.';
-    }
-    if (!cleaned || /gemini|503|502|500|429|timeout|failed to fetch|network|internal|traceback/i.test(low)) {
-      return 'Hiện chưa thể tạo lịch trình phù hợp cho yêu cầu này. Bạn hãy kiểm tra lại ngân sách, ngày đi hoặc khung giờ rồi thử lại.';
-    }
-    return cleaned;
   }
 
   async function executeGenerateTrip() {
