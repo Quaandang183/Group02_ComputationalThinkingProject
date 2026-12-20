@@ -585,12 +585,7 @@ function initProposalPage() {
   function getFallbackInfoNotice(trip) {
     const src = String(trip?.generation_source || trip?.generation_diagnostics?.generation_source || '').toUpperCase();
     if (!src || src === 'GEMINI' || src === 'NONE') return '';
-    const serverNotice = String(trip?.generation_diagnostics?.fallback_notice_vi || '').trim();
-    if (serverNotice) return serverNotice;
-    if (src === 'GEMINI_REPAIRED') {
-      return 'TripWise đã tự động điều chỉnh một số điểm dừng để khớp khung giờ và danh mục xác minh.';
-    }
-    return 'TripWise đã tạo lịch trình đề xuất từ danh mục địa điểm phù hợp.';
+    return 'TripWise đã dùng lịch trình gợi ý phù hợp với chuyến đi của bạn.';
   }
 
   function renderFullProposal(trip) {

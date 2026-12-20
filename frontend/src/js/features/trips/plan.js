@@ -13,6 +13,9 @@ import {
   initGlobalNetworkAndKeyboardGuard
 } from '../../components/ui-state.js';
 import { enhanceSelectWithMapsDropdown } from '../../components/custom-select.js';
+import { formatFriendlyPlanError } from './plan-error.js';
+
+export { formatFriendlyPlanError };
 
 const MIN_BUDGET_VND = 200000;
 
@@ -804,8 +807,7 @@ function initPlanPage() {
       window.location.href = `./proposal.html?trip_id=${encodeURIComponent(tripDraft.trip_id)}`;
     } catch (error) {
       setLoadingState(false);
-      const errMsg = error?.message || 'Không thể tạo lịch trình phù hợp lúc này. Bạn có thể điều chỉnh ngân sách, khung giờ hoặc ngày đi rồi thử lại.';
-      showSubmitError(errMsg);
+      showSubmitError(formatFriendlyPlanError(error));
     }
   }
 
