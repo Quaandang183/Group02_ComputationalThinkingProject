@@ -228,35 +228,56 @@ function initProposalPage() {
       return;
     }
 
-    warningsSection.style.display = 'flex';
-    warningsListEl.innerHTML = warnings.map((w) => {
-      const isBlocking = Boolean(w.is_blocking) || String(w.severity || '').toUpperCase() === 'HIGH';
-      const sevClass = isBlocking ? 'high' : String(w.severity || 'MEDIUM').toLowerCase();
-      const badgeLabel = isBlocking ? 'Cần xử lý' : 'Lưu ý';
-      const detailsList = Array.isArray(w.details) ? w.details.filter((d) => String(d || '').trim()) : [];
-      const detailsHtml =
-        detailsList.length > 1
-          ? `
-            <details class="prop-warning-details" data-warning-details="true">
-              <summary class="prop-warning-details-summary">Xem chi tiết (${detailsList.length} mục)</summary>
-              <ul class="prop-warning-details-list">
-                ${detailsList.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
-              </ul>
-            </details>
-          `
-          : '';
+    // Keep blocking issues visible even when the travel notes are collapsed.
+    const urgent = [];
+    const notes = [];
+    for (const w of warnings) {
+      if (w.is_blocking || String(w.severity).toUpperCase() === 'HIGH') urgent.push(w);
+      else notes.push(w);
+    }
+
+    const renderWarning = (w, blocking) => {
+      const details = Array.isArray(w.details) ? w.details.filter((d) => String(d || '').trim()) : [];
+      const body = details.length > 1
+        ? `<ul class="prop-warning-details-list">${details.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul>`
+        : `<p class="prop-warning-msg">${escapeHtml(w.message || details[0])}</p>`;
       return `
-        <div class="prop-warning-card sev-${escapeHtml(sevClass)}">
+        <div class="${blocking ? 'prop-warning-card sev-high' : 'prop-note'}">
           <div class="prop-warning-head">
-            <span class="prop-warning-type">${escapeHtml(badgeLabel)}</span>
+            ${blocking ? '<span class="prop-warning-type">Cần xử lý</span>' : ''}
             <strong class="prop-warning-title">${escapeHtml(w.title)}</strong>
           </div>
-          <p class="prop-warning-msg">${escapeHtml(w.message)}</p>
-          ${w.suggestion ? `<p class="prop-warning-tip">Gợi ý: ${escapeHtml(w.suggestion)}</p>` : ''}
-          ${detailsHtml}
+          ${body}
+          ${w.suggestion ? `<p class="prop-warning-tip">${escapeHtml(w.suggestion)}</p>` : ''}
         </div>
       `;
-    }).join('');
+    };
+
+    let panel = '';
+    if (notes.length) {
+      const hasMismatch = notes.some((w) => w.category === 'transport_schedule_mismatch');
+      const legs = Array.isArray(trip.transport_legs) ? trip.transport_legs : [];
+      const times = hasMismatch ? legs.filter((leg) =>
+        leg.schedule_time_mismatch && !['CANCELLED', 'NOT_REQUIRED'].includes(leg.booking_status)
+        && leg.requested_departure_time && leg.catalog_departure_time
+      ).map((leg) => {
+        const direction = leg.direction === 'RETURN' ? 'Chiều về' : 'Chiều đi';
+        return `${direction} · Bạn chọn ${leg.requested_departure_time}, giờ tham khảo ${leg.catalog_departure_time}`;
+      }) : [];
+      if (hasMismatch && !times.length) times.push('Giờ xe tham khảo khác giờ bạn chọn');
+      panel = `
+        <details class="prop-notes" data-warning-details="true">
+          <summary>
+            <span class="prop-notes-label">Lưu ý chuyến đi (${notes.length})
+              ${times.map((line) => `<span class="prop-notes-time">${escapeHtml(line)}</span>`).join('')}
+            </span>
+          </summary>
+          ${notes.map((w) => renderWarning(w, false)).join('')}
+        </details>
+      `;
+    }
+    warningsListEl.innerHTML = urgent.map((w) => renderWarning(w, true)).join('') + panel;
+    warningsSection.style.display = 'flex';
   }
 
   // ---------------------------------------------------------------------------
