@@ -32,6 +32,8 @@ SENSITIVE_SETTING_FIELDS = frozenset({
     "TOMTOM_API_KEY",
     "OPENWEATHER_API_KEY",
     "JWT_SECRET_KEY",
+    "SMTP_PASSWORD",
+    "PASSWORD_RESET_SECRET",
 })
 
 _SENSITIVE_KEY_NAMES = (
@@ -39,6 +41,7 @@ _SENSITIVE_KEY_NAMES = (
     r"api[_-]?key|jwt[_-]?secret[_-]?key|service[_-]?role[_-]?key|"
     r"supabase[_-]?(?:service[_-]?role[_-]?key|anon[_-]?key|key)|"
     r"(?:gemini|google[_-]?maps|tomtom|openweather)[_-]?api[_-]?key|"
+    r"smtp[_-]?password|password[_-]?reset[_-]?secret|reset[_-]?token|"
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret)"
 )
 _AUTH_SCHEME = r"(?:(?:Bearer|Basic|Token|ApiKey)\s+)?"
@@ -173,6 +176,25 @@ class Settings(BaseSettings):
         description="Bật cơ chế tự sửa cục bộ + lập lịch từ danh mục xác minh + template khi Gemini gặp lỗi",
     )
 
+    # Optional SMTP & Password Recovery Settings (BUG-03)
+    SMTP_HOST: str = Field(default="", description="Máy chủ SMTP gửi email OTP khôi phục mật khẩu")
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535, description="Cổng máy chủ SMTP (thường là 587 STARTTLS hoặc 465 SSL)")
+    SMTP_USERNAME: str = Field(default="", description="Tên đăng nhập SMTP")
+    SMTP_PASSWORD: str = Field(default="", description="Mật khẩu hoặc App Password SMTP")
+    SMTP_FROM_EMAIL: str = Field(default="", description="Địa chỉ email người gửi (From)")
+    SMTP_USE_TLS: bool = Field(default=True, description="Bật STARTTLS khi kết nối SMTP cổng 587")
+    SMTP_TIMEOUT_SECONDS: int = Field(default=10, ge=2, le=30, description="Thời gian chờ kết nối SMTP (giây)")
+
+    PASSWORD_RESET_SECRET: str = Field(
+        default="",
+        description="Khóa bí mật HMAC riêng cho băm OTP/reset token (để trống sẽ dẫn xuất từ JWT_SECRET_KEY)",
+    )
+    PASSWORD_RESET_OTP_TTL_SECONDS: int = Field(default=300, ge=60, le=900, description="Thời hạn OTP (giây, mặc định 5 phút)")
+    PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: int = Field(default=60, ge=10, le=300, description="Thời gian chờ gửi lại OTP (giây)")
+    PASSWORD_RESET_MAX_ATTEMPTS: int = Field(default=5, ge=1, le=10, description="Số lần nhập sai OTP tối đa")
+    PASSWORD_RESET_TOKEN_TTL_SECONDS: int = Field(default=600, ge=60, le=1800, description="Thời hạn mã đặt lại mật khẩu dùng một lần (giây)")
+    PASSWORD_RESET_IP_LIMIT: str = Field(default="10/10minute", description="Giới hạn yêu cầu khôi phục mật khẩu theo IP")
+
     @property
     def cors_origins(self) -> List[str]:
         return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
@@ -233,6 +255,7 @@ class Settings(BaseSettings):
             "has_google_maps_key": bool(self.GOOGLE_MAPS_API_KEY.strip()),
             "has_tomtom_key": bool(self.TOMTOM_API_KEY.strip()),
             "has_weather_key": bool(self.OPENWEATHER_API_KEY.strip()),
+            "has_smtp_configured": bool(self.SMTP_HOST.strip() and self.SMTP_FROM_EMAIL.strip()),
             "using_default_jwt_secret": self.JWT_SECRET_KEY == DEFAULT_DEV_JWT_SECRET,
         }
 

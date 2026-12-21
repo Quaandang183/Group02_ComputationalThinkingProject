@@ -4,7 +4,7 @@
  */
 
 import { authService } from '../../services/auth.service.js';
-import { isAuthenticated } from '../../core/auth-storage.js';
+import { isAuthenticated, clearAuthSession } from '../../core/auth-storage.js';
 import { setButtonLoading, initGlobalNetworkAndKeyboardGuard } from '../../components/ui-state.js';
 
 const STEP_META = {
@@ -98,8 +98,9 @@ function initResetPasswordPage() {
   let currentMethod = 'email';
   let targetContact = '';
   let verifiedOtp = '';
+  let resetToken = '';
   let countdownTimer = null;
-  let remainingSeconds = 45;
+  let remainingSeconds = 60;
 
   function showStep(stepKey) {
     currentStep = stepKey;
@@ -257,7 +258,7 @@ function initResetPasswordPage() {
       }
 
       showStep('otp');
-      startCountdown(res?.expires_in || 45);
+      startCountdown(res?.resend_after ?? res?.expires_in ?? 60);
       otpInputs[0]?.focus();
     } catch (err) {
       setBanner(requestBanner, err?.message || 'Không thể gửi mã xác thực. Vui lòng thử lại.');
@@ -314,7 +315,7 @@ function initResetPasswordPage() {
         otpDemoHint.hidden = false;
         otpDemoHint.textContent = `Mã xác thực thử nghiệm mới: ${res.demo_otp}`;
       }
-      startCountdown(res?.expires_in || 45);
+      startCountdown(res?.resend_after ?? res?.expires_in ?? 60);
       setBanner(otpBanner, 'Đã gửi lại mã xác thực mới.', true);
     } catch (err) {
       setBanner(otpBanner, err?.message || 'Không thể gửi lại mã.');
@@ -339,8 +340,9 @@ function initResetPasswordPage() {
 
     setButtonLoading(btnVerifyOtp, true, 'Đang xác nhận...');
     try {
-      await authService.verifyPasswordResetOtp({ contact: targetContact, otp: code });
+      const verifyRes = await authService.verifyPasswordResetOtp({ contact: targetContact, otp: code });
       verifiedOtp = code;
+      resetToken = String(verifyRes?.reset_token || '');
       stopCountdown();
       newPwdInput.value = '';
       confirmPwdInput.value = '';
@@ -395,8 +397,14 @@ function initResetPasswordPage() {
       await authService.confirmPasswordReset({
         contact: targetContact,
         otp: verifiedOtp,
-        new_password: pwd
+        reset_token: resetToken,
+        new_password: pwd,
+        confirm_password: confirmPwd
       });
+      resetToken = '';
+      verifiedOtp = '';
+      // Clear any stale local session since server revoked all previous tokens.
+      clearAuthSession();
 
       if (btnGoLogin) {
         btnGoLogin.href = targetContact

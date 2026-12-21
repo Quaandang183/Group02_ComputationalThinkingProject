@@ -61,6 +61,7 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     full_name = Column(String(100), nullable=True)
     avatar_url = Column(Text, nullable=True)
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime, default=utcnow)
 
     # Relationships
@@ -331,6 +332,33 @@ class BenchmarkItinerary(Base):
     title = Column(String(255), nullable=False)
     raw_json = Column(get_json_type(), default=dict)
     created_at = Column(DateTime, default=utcnow)
+
+
+class PasswordResetChallenge(Base):
+    """Lưu trữ thử thách khôi phục mật khẩu OTP (chỉ lưu hash keyed HMAC, không lưu OTP/token thô)."""
+    __tablename__ = "password_reset_challenges"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    email_hash = Column(String(64), nullable=False, index=True)
+    otp_hash = Column(String(64), nullable=False)
+    reset_token_hash = Column(String(64), nullable=True, unique=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    reset_token_expires_at = Column(DateTime(timezone=True), nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    invalidated_at = Column(DateTime(timezone=True), nullable=True)
+    attempt_count = Column(Integer, nullable=False, default=0, server_default="0")
+    max_attempts = Column(Integer, nullable=False, default=5, server_default="5")
+    request_ip = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("attempt_count >= 0", name="chk_pw_reset_attempt_non_negative"),
+        CheckConstraint("max_attempts >= 1", name="chk_pw_reset_max_attempts_positive"),
+        Index("idx_pw_reset_email_created", "email_hash", "created_at"),
+        Index("idx_pw_reset_expires_at", "expires_at"),
+    )
 
 
 class UserFavorite(Base):

@@ -122,7 +122,7 @@ export function getApiBaseUrl() {
     return normalizeBaseUrl(envUrl);
   }
 
-  return isAndroidNativeRuntime() ? 'http://10.0.2.2:8000' : 'http://localhost:8000';
+  return isAndroidNativeRuntime() ? 'http://10.0.2.2:8000' : 'http://127.0.0.1:8000';
 }
 
 export function setApiBaseUrl(url) {
@@ -139,15 +139,22 @@ export function setApiBaseUrl(url) {
  * Xác định có đang bật chế độ Mock API hay không.
  * - Khi build/chạy với VITE_USE_MOCK_API=false (hoặc '0'): ép chạy Real API Mode,
  *   KHÔNG cho phép localStorage('tripwise_use_mock_api'='true') cũ ghi đè nhầm sang Mock.
- * - Ngược lại: ưu tiên localStorage('tripwise_use_mock_api') > VITE_USE_MOCK_API > VITE_ENABLE_MOCK > mặc định true.
+ * - Khi build production mà không đặt rõ VITE_USE_MOCK_API=true: luôn chạy Real API Mode.
+ * - Mặc định toàn hệ thống là Real API Mode (false); chỉ bật Mock khi cấu hình tường minh.
  */
 export function isMockApiEnabled() {
   const envFlag = readEnv('VITE_USE_MOCK_API') ?? readEnv('VITE_ENABLE_MOCK');
-  const envExplicitFalse =
-    envFlag !== undefined &&
-    envFlag !== '' &&
-    (String(envFlag).toLowerCase() === 'false' || String(envFlag) === '0');
+  const envStr = envFlag !== undefined && envFlag !== null ? String(envFlag).trim().toLowerCase() : '';
+  const envExplicitFalse = envStr === 'false' || envStr === '0';
+  const envExplicitTrue = envStr === 'true' || envStr === '1';
+
   if (envExplicitFalse) {
+    return false;
+  }
+
+  // Production builds never accidentally fall back to mock data via stale localStorage.
+  const isProdBuild = Boolean(readEnv('PROD')) || String(readEnv('VITE_APP_ENV') || '').trim().toLowerCase() === 'production';
+  if (isProdBuild && !envExplicitTrue) {
     return false;
   }
 
@@ -161,11 +168,11 @@ export function isMockApiEnabled() {
     // Ignore storage errors
   }
 
-  if (envFlag !== undefined && envFlag !== '') {
-    return String(envFlag).toLowerCase() !== 'false' && String(envFlag) !== '0';
+  if (envExplicitTrue) {
+    return true;
   }
 
-  return true;
+  return false;
 }
 
 export function setMockApiEnabled(enabled) {
