@@ -21,12 +21,20 @@ from app.api.auth_routes import (
     GoogleAuthRequest,
     UpdateProfileRequest,
     DeleteAccountRequest,
+    ChangePasswordRequest,
+    ForgotPasswordRequest,
+    VerifyResetOtpRequest,
+    ResetPasswordRequest,
     register,
     login,
     get_google_auth_config_impl,
     google_login_impl,
     update_me_impl,
     delete_me_impl,
+    change_password_impl,
+    forgot_password_impl,
+    verify_reset_otp_impl,
+    reset_password_impl,
     UserPublic,
 )
 from app.api.dependencies import get_current_user
@@ -57,7 +65,12 @@ async def custom_rate_limit_handler(request:Request,exc:RateLimitExceeded):
 _SENSITIVE_VALIDATION_FIELDS = (
     "password",
     "current_password",
+    "new_password",
+    "confirm_password",
     "hashed_password",
+    "smtp_password",
+    "otp",
+    "reset_token",
     "token",
     "access_token",
     "refresh_token",
@@ -165,7 +178,7 @@ def _auth_json(token:str,user:UserPublic):
 @auth_v1.post("/register",status_code=201)
 def register_v1(payload:RegisterRequest,db:Session=Depends(get_db)):
     user=register(payload,db)
-    return _auth_json(create_access_token({"sub":user.id}),user)
+    return _auth_json(create_access_token({"sub":user.id,"tv":0}),user)
 
 @auth_v1.post("/login")
 def login_v1(payload:LoginRequest,db:Session=Depends(get_db)):
@@ -192,6 +205,22 @@ def update_me_v1(payload:UpdateProfileRequest,db:Session=Depends(get_db),user:mo
 @auth_v1.delete("/me")
 def delete_me_v1(payload:DeleteAccountRequest|None=Body(default=None),db:Session=Depends(get_db),user:models.User=Depends(get_current_user)):
     return delete_me_impl(payload,db,user)
+
+@auth_v1.post("/change-password")
+def change_password_v1(payload:ChangePasswordRequest,db:Session=Depends(get_db),user:models.User=Depends(get_current_user)):
+    return change_password_impl(payload,db,user)
+
+@auth_v1.post("/forgot-password")
+def forgot_password_v1(payload:ForgotPasswordRequest,request:Request,db:Session=Depends(get_db)):
+    return forgot_password_impl(payload,request,db)
+
+@auth_v1.post("/verify-reset-otp")
+def verify_reset_otp_v1(payload:VerifyResetOtpRequest,request:Request,db:Session=Depends(get_db)):
+    return verify_reset_otp_impl(payload,request,db)
+
+@auth_v1.post("/reset-password")
+def reset_password_v1(payload:ResetPasswordRequest,db:Session=Depends(get_db)):
+    return reset_password_impl(payload,db)
 
 app.include_router(auth_v1,prefix="/api/v1/auth",tags=["Authentication v1"])
 

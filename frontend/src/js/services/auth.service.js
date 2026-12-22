@@ -670,15 +670,23 @@ export const authService = {
   /**
    * Bước 3: Cập nhật mật khẩu mới sau khi xác thực OTP
    */
-  async confirmPasswordReset({ contact = '', otp = '', new_password = '' } = {}) {
+  async confirmPasswordReset({ contact = '', otp = '', reset_token = '', new_password = '', confirm_password } = {}) {
     const cleanPwd = String(new_password || '');
     const cleanOtp = String(otp || '').replace(/\D/g, '');
+    const cleanResetToken = String(reset_token || '').trim();
 
     if (cleanPwd.length < 8 || !/[A-Z]/.test(cleanPwd) || !/[0-9]/.test(cleanPwd)) {
       throw new ApiError({
         status: 422,
         code: 'VALIDATION_ERROR',
         message: 'Mật khẩu mới cần ít nhất 8 ký tự, gồm chữ hoa và chữ số.'
+      });
+    }
+    if (confirm_password !== undefined && cleanPwd !== String(confirm_password || '')) {
+      throw new ApiError({
+        status: 422,
+        code: 'PASSWORD_CONFIRM_MISMATCH',
+        message: 'Mật khẩu xác nhận không khớp. Vui lòng kiểm tra lại.'
       });
     }
 
@@ -713,14 +721,22 @@ export const authService = {
       return { updated: true, contact: targetContact };
     }
 
+    const body = {
+      contact: String(contact || '').trim(),
+      reset_token: cleanResetToken,
+      new_password: cleanPwd
+    };
+    if (cleanOtp) {
+      body.otp = cleanOtp;
+    }
+    if (confirm_password !== undefined) {
+      body.confirm_password = String(confirm_password || '');
+    }
+
     try {
       return await apiRequest('/api/v1/auth/reset-password', {
         method: 'POST',
-        body: {
-          contact: String(contact || '').trim(),
-          otp: cleanOtp,
-          new_password: cleanPwd
-        },
+        body,
         auth: false
       });
     } catch (err) {
@@ -738,7 +754,7 @@ export const authService = {
   /**
    * Đổi mật khẩu từ Hồ sơ cá nhân
    */
-  async changePassword({ current_password = '', new_password = '' } = {}) {
+  async changePassword({ current_password = '', new_password = '', confirm_password } = {}) {
     const cleanCurrent = String(current_password || '');
     const cleanNew = String(new_password || '');
 
@@ -763,6 +779,13 @@ export const authService = {
         message: 'Mật khẩu mới phải khác mật khẩu hiện tại.'
       });
     }
+    if (confirm_password !== undefined && cleanNew !== String(confirm_password || '')) {
+      throw new ApiError({
+        status: 422,
+        code: 'PASSWORD_CONFIRM_MISMATCH',
+        message: 'Xác nhận mật khẩu mới chưa khớp.'
+      });
+    }
 
     if (isMockApiEnabled()) {
       await simulateDelay(240);
@@ -776,7 +799,7 @@ export const authService = {
 
       if (isCurrentInvalid) {
         throw new ApiError({
-          status: 401,
+          status: 403,
           code: 'INVALID_CURRENT_PASSWORD',
           message: 'Mật khẩu hiện tại không đúng. Vui lòng thử lại.'
         });
@@ -794,15 +817,29 @@ export const authService = {
       });
     }
 
+    const body = {
+      current_password: cleanCurrent,
+      new_password: cleanNew
+    };
+    if (confirm_password !== undefined) {
+      body.confirm_password = String(confirm_password || '');
+    }
+
     try {
-      return await apiRequest('/api/v1/auth/change-password', {
+      const res = await apiRequest('/api/v1/auth/change-password', {
         method: 'POST',
-        body: {
-          current_password: cleanCurrent,
-          new_password: cleanNew
-        },
+        body,
         auth: true
       });
+      // Backend revokes all old JWT sessions by incrementing token_version and returns a fresh token.
+      if (res?.access_token && typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem('tripwise_token', String(res.access_token).trim());
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return res;
     } catch (err) {
       if (err?.status === 404 || err?.status === 405) {
         throw new ApiError({

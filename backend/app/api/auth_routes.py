@@ -1,14 +1,20 @@
 """Registration, login, profile management and safe account deletion endpoints."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import re
-from datetime import datetime, timezone
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -23,6 +29,7 @@ from app.database.models import (
     Expense,
     ExpenseSplit,
     Notification,
+    PasswordResetChallenge,
     Trip,
     TripMember,
     TripSettlement,
@@ -31,6 +38,12 @@ from app.database.models import (
     UserProfile,
 )
 from app.database.queries import create_user, get_user_by_email
+from app.utils.email_service import (
+    EmailDeliveryError,
+    EmailNotConfiguredError,
+    is_email_configured,
+    send_password_reset_otp_email,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -206,6 +219,42 @@ class DeleteAccountRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reason: str | None = Field(default=None, max_length=255)
     password: str | None = Field(default=None, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    """Authenticated password change payload."""
+
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str | None = Field(default=None, max_length=128)
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Step 1 OTP request payload (matches Frontend auth.service.js)."""
+
+    model_config = ConfigDict(extra="forbid")
+    method: Literal["email", "phone"] = "email"
+    contact: str = Field(..., min_length=1, max_length=255)
+
+
+class VerifyResetOtpRequest(BaseModel):
+    """Step 2 6-digit OTP verification payload."""
+
+    model_config = ConfigDict(extra="forbid")
+    contact: str = Field(..., min_length=1, max_length=255)
+    otp: str = Field(..., min_length=6, max_length=12)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Step 3 single-use password reset completion payload."""
+
+    model_config = ConfigDict(extra="forbid")
+    contact: str = Field(..., min_length=1, max_length=255)
+    reset_token: str | None = Field(default=None, max_length=512)
+    otp: str | None = Field(default=None, max_length=12)
+    new_password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str | None = Field(default=None, max_length=128)
 
 
 class UserPublic(BaseModel):
@@ -518,7 +567,7 @@ def google_login_impl(payload: GoogleAuthRequest, db: Session) -> TokenResponse:
                 },
             ) from exc
 
-    token = create_access_token({"sub": user.id})
+    token = create_access_token({"sub": user.id, "tv": int(getattr(user, "token_version", 0) or 0)})
     return TokenResponse(access_token=token, user=UserPublic.from_user(user))
 
 
@@ -781,6 +830,621 @@ def delete_me_impl(payload: DeleteAccountRequest | None, db: Session, current_us
     return {"deleted": True}
 
 
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _derive_reset_hmac_key() -> bytes:
+    custom_secret = str(getattr(settings, "PASSWORD_RESET_SECRET", "") or "").strip()
+    if custom_secret:
+        return custom_secret.encode("utf-8")
+    base_key = str(getattr(settings, "JWT_SECRET_KEY", "") or "").encode("utf-8")
+    return hmac.new(base_key, b"tripwise:password-reset:v1", hashlib.sha256).digest()
+
+
+def _reset_hmac_hex(purpose: str, value: str) -> str:
+    key = _derive_reset_hmac_key()
+    msg = f"{purpose}:{value}".encode("utf-8")
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def _normalize_email_strict(raw_contact: str) -> str:
+    cleaned = str(raw_contact or "").strip().lower()
+    if not cleaned or "@" not in cleaned or "." not in cleaned.split("@", 1)[-1]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "VALIDATION_ERROR", "message": "Vui lòng nhập địa chỉ email hợp lệ."},
+        )
+    if len(cleaned) > 255 or any(ch.isspace() for ch in cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "VALIDATION_ERROR", "message": "Vui lòng nhập địa chỉ email hợp lệ."},
+        )
+    return cleaned
+
+
+_RESET_IP_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_RESET_IP_LOCK = threading.Lock()
+_RESET_IP_WINDOW_SECONDS = 600
+_RESET_IP_MAX_REQUESTS = 10
+
+
+def _reset_client_ip(request: Request | None) -> str:
+    if request is None:
+        return "unknown"
+    client = getattr(request, "client", None)
+    host = getattr(client, "host", None)
+    return str(host or "unknown")[:64]
+
+
+def _enforce_reset_ip_rate_limit(request: Request | None, scope: str = "request", max_requests: int = _RESET_IP_MAX_REQUESTS) -> str:
+    ip = _reset_client_ip(request)
+    bucket_key = f"{scope}:{ip}"
+    now_mono = time.monotonic()
+    with _RESET_IP_LOCK:
+        dq = _RESET_IP_BUCKETS[bucket_key]
+        while dq and now_mono - dq[0] >= _RESET_IP_WINDOW_SECONDS:
+            dq.popleft()
+        if len(dq) >= max_requests:
+            retry_after = max(1, int(_RESET_IP_WINDOW_SECONDS - (now_mono - dq[0])))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "code": "RATE_LIMIT_EXCEEDED",
+                    "message": "Bạn đang thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
+                    "retry_after": retry_after,
+                },
+                headers={"Retry-After": str(retry_after)},
+            )
+        dq.append(now_mono)
+    return ip
+
+
+def _lock_user_row(db: Session, user_id: str) -> User | None:
+    if db.get_bind().dialect.name == "sqlite":
+        db.query(User).filter(User.id == user_id).update({User.id: User.id}, synchronize_session=False)
+    return db.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
+
+
+def _lock_challenge_row(db: Session, challenge_id: str) -> PasswordResetChallenge | None:
+    if db.get_bind().dialect.name == "sqlite":
+        db.query(PasswordResetChallenge).filter(PasswordResetChallenge.id == challenge_id).update(
+            {PasswordResetChallenge.id: PasswordResetChallenge.id}, synchronize_session=False
+        )
+    return (
+        db.query(PasswordResetChallenge)
+        .filter(PasswordResetChallenge.id == challenge_id)
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+
+
+def _invalidate_open_challenges(db: Session, *, email_hash: str | None = None, user_id: str | None = None, now: datetime) -> None:
+    query = db.query(PasswordResetChallenge).filter(
+        PasswordResetChallenge.consumed_at.is_(None),
+        PasswordResetChallenge.invalidated_at.is_(None),
+    )
+    if email_hash and user_id:
+        query = query.filter(or_(PasswordResetChallenge.email_hash == email_hash, PasswordResetChallenge.user_id == user_id))
+    elif email_hash:
+        query = query.filter(PasswordResetChallenge.email_hash == email_hash)
+    elif user_id:
+        query = query.filter(PasswordResetChallenge.user_id == user_id)
+    else:
+        return
+    query.update({PasswordResetChallenge.invalidated_at: now}, synchronize_session=False)
+
+
+def change_password_impl(payload: ChangePasswordRequest, db: Session, current_user: User) -> dict[str, Any]:
+    """Change authenticated user's password securely and revoke all previous JWT sessions."""
+    if not _has_usable_local_password(current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "OAUTH_PASSWORD_UNSUPPORTED",
+                "message": "Tài khoản đăng nhập qua Google chưa có mật khẩu nội bộ để thay đổi.",
+            },
+        )
+
+    if payload.confirm_password is not None and payload.new_password != payload.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "PASSWORD_CONFIRM_MISMATCH",
+                "message": "Xác nhận mật khẩu mới chưa khớp.",
+            },
+        )
+
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "NEW_PASSWORD_SAME",
+                "message": "Mật khẩu mới phải khác mật khẩu hiện tại.",
+            },
+        )
+
+    # Verify current password outside write lock (use 403 so Frontend api-client does not force logout on typo).
+    try:
+        current_ok = verify_password(payload.current_password, current_user.hashed_password)
+    except (ValueError, TypeError):
+        current_ok = False
+    if not current_ok:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "INVALID_CURRENT_PASSWORD",
+                "message": "Mật khẩu hiện tại không chính xác. Vui lòng thử lại.",
+            },
+        )
+
+    uid = current_user.id
+    expected_hash = current_user.hashed_password
+    new_hash = get_password_hash(payload.new_password)
+    now = datetime.now(timezone.utc)
+
+    try:
+        locked_user = _lock_user_row(db, uid)
+        if locked_user is None:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Tài khoản không còn tồn tại hoặc đã bị vô hiệu hóa.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if locked_user.hashed_password != expected_hash:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "CONCURRENT_MODIFICATION",
+                    "message": "Thông tin bảo mật tài khoản vừa thay đổi. Vui lòng thử lại.",
+                },
+            )
+        locked_user.hashed_password = new_hash
+        locked_user.token_version = int(getattr(locked_user, "token_version", 0) or 0) + 1
+        _invalidate_open_challenges(db, user_id=uid, now=now)
+        db.commit()
+        new_token_version = int(locked_user.token_version)
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Failed to change password (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"code": "INTERNAL_ERROR", "message": "Không thể cập nhật mật khẩu lúc này."},
+        ) from exc
+
+    new_token = create_access_token({"sub": uid, "tv": new_token_version})
+    return {
+        "updated": True,
+        "message": "Đã cập nhật mật khẩu thành công.",
+        "access_token": new_token,
+        "token_type": "bearer",
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    }
+
+
+def forgot_password_impl(payload: ForgotPasswordRequest, request: Request, db: Session) -> dict[str, Any]:
+    """Step 1: Issue a 6-digit OTP over SMTP with anti-enumeration, cooldown, and keyed HMAC storage."""
+    if payload.method != "email":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "PHONE_RECOVERY_UNSUPPORTED",
+                "message": "Hệ thống hiện chỉ hỗ trợ khôi phục mật khẩu qua email.",
+            },
+        )
+
+    email = _normalize_email_strict(payload.contact)
+
+    # Check SMTP configuration before querying user existence (prevents enumeration & never fakes success).
+    if not is_email_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "EMAIL_NOT_CONFIGURED",
+                "message": "Dịch vụ gửi email khôi phục mật khẩu chưa được cấu hình trên máy chủ. Vui lòng liên hệ quản trị viên.",
+            },
+        )
+
+    client_ip = _enforce_reset_ip_rate_limit(request, scope="forgot")
+    now = datetime.now(timezone.utc)
+    ttl_seconds = int(getattr(settings, "PASSWORD_RESET_OTP_TTL_SECONDS", 300) or 300)
+    cooldown_seconds = int(getattr(settings, "PASSWORD_RESET_RESEND_COOLDOWN_SECONDS", 60) or 60)
+    max_attempts = int(getattr(settings, "PASSWORD_RESET_MAX_ATTEMPTS", 5) or 5)
+    email_hash = _reset_hmac_hex("email", email)
+
+    # Enforce per-account resend cooldown uniformly for BOTH existing and unknown emails.
+    latest_challenge = (
+        db.query(PasswordResetChallenge)
+        .filter(PasswordResetChallenge.email_hash == email_hash)
+        .order_by(PasswordResetChallenge.created_at.desc())
+        .first()
+    )
+    if latest_challenge is not None:
+        created_utc = _as_utc(latest_challenge.created_at)
+        if created_utc is not None:
+            elapsed = (now - created_utc).total_seconds()
+            if elapsed < cooldown_seconds:
+                retry_after = max(1, int(cooldown_seconds - elapsed + 0.999))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail={
+                        "code": "OTP_RESEND_COOLDOWN",
+                        "message": f"Vui lòng đợi {retry_after} giây trước khi yêu cầu mã xác thực mới.",
+                        "retry_after": retry_after,
+                    },
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+    user = get_user_by_email(db, email)
+    eligible_user = user if (user is not None and _has_usable_local_password(user.hashed_password)) else None
+
+    challenge_id = str(secrets.token_hex(16))
+    otp_code = f"{secrets.randbelow(1_000_000):06d}"
+    if eligible_user is not None:
+        otp_hash = _reset_hmac_hex("otp", f"{challenge_id}:{otp_code}")
+    else:
+        # Random unreachable digest so unknown/Google-only rows still track cooldown without valid OTP.
+        otp_hash = _reset_hmac_hex("otp_dummy", secrets.token_hex(24))
+
+    if eligible_user is not None:
+        try:
+            send_password_reset_otp_email(email, otp_code, expires_minutes=max(1, ttl_seconds // 60))
+        except EmailNotConfiguredError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "code": "EMAIL_NOT_CONFIGURED",
+                    "message": "Dịch vụ gửi email khôi phục mật khẩu chưa được cấu hình trên máy chủ. Vui lòng liên hệ quản trị viên.",
+                },
+            ) from None
+        except EmailDeliveryError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "code": "EMAIL_DELIVERY_FAILED",
+                    "message": "Không thể gửi email xác thực lúc này. Vui lòng thử lại sau ít phút.",
+                },
+            ) from None
+
+    try:
+        # Invalidate all prior open OTP challenges for this email before saving the new one.
+        _invalidate_open_challenges(db, email_hash=email_hash, now=now)
+        db.add(
+            PasswordResetChallenge(
+                id=challenge_id,
+                user_id=eligible_user.id if eligible_user is not None else None,
+                email_hash=email_hash,
+                otp_hash=otp_hash,
+                expires_at=now + timedelta(seconds=ttl_seconds),
+                invalidated_at=None if eligible_user is not None else now,
+                attempt_count=0,
+                max_attempts=max_attempts,
+                request_ip=client_ip,
+                created_at=now,
+            )
+        )
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Failed to persist password reset challenge (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"code": "INTERNAL_ERROR", "message": "Không thể khởi tạo yêu cầu khôi phục mật khẩu lúc này."},
+        ) from exc
+
+    # Identical generic response for existing, Google-only, and unknown emails (anti-enumeration; NEVER includes OTP).
+    return {
+        "sent": True,
+        "method": "email",
+        "contact": email,
+        "expires_in": ttl_seconds,
+        "resend_after": cooldown_seconds,
+        "message": "Nếu email đã được đăng ký với mật khẩu nội bộ, mã xác thực gồm 6 chữ số đã được gửi tới hộp thư của bạn.",
+    }
+
+
+def verify_reset_otp_impl(payload: VerifyResetOtpRequest, request: Request, db: Session) -> dict[str, Any]:
+    """Step 2: Verify 6-digit OTP atomically with attempt limit and issue single-use reset_token."""
+    email = _normalize_email_strict(payload.contact)
+    clean_otp = re.sub(r"\D", "", str(payload.otp or ""))
+    if not re.fullmatch(r"\d{6}", clean_otp):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "VALIDATION_ERROR", "message": "Vui lòng nhập đủ 6 chữ số mã xác thực OTP."},
+        )
+
+    _enforce_reset_ip_rate_limit(request, scope="verify", max_requests=20)
+    now = datetime.now(timezone.utc)
+    email_hash = _reset_hmac_hex("email", email)
+    token_ttl = int(getattr(settings, "PASSWORD_RESET_TOKEN_TTL_SECONDS", 600) or 600)
+
+    candidate = (
+        db.query(PasswordResetChallenge)
+        .filter(
+            PasswordResetChallenge.email_hash == email_hash,
+            PasswordResetChallenge.consumed_at.is_(None),
+            PasswordResetChallenge.invalidated_at.is_(None),
+        )
+        .order_by(PasswordResetChallenge.created_at.desc())
+        .first()
+    )
+    if candidate is None:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail={"code": "OTP_EXPIRED", "message": "Mã xác thực đã hết hạn hoặc không tồn tại. Vui lòng gửi lại mã mới."},
+        )
+
+    challenge = _lock_challenge_row(db, candidate.id)
+    if challenge is None or challenge.consumed_at is not None or challenge.invalidated_at is not None:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail={"code": "OTP_EXPIRED", "message": "Mã xác thực đã hết hạn hoặc đã được sử dụng. Vui lòng gửi lại mã mới."},
+        )
+
+    if challenge.verified_at is not None:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail={"code": "OTP_ALREADY_USED", "message": "Mã xác thực đã được sử dụng. Vui lòng gửi lại mã mới nếu cần."},
+        )
+
+    expires_utc = _as_utc(challenge.expires_at)
+    if expires_utc is None or now > expires_utc:
+        challenge.invalidated_at = now
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail={"code": "OTP_EXPIRED", "message": "Mã xác thực đã hết hạn. Vui lòng gửi lại mã mới."},
+        )
+
+    if int(challenge.attempt_count or 0) >= int(challenge.max_attempts or 5):
+        challenge.invalidated_at = now
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "OTP_MAX_ATTEMPTS", "message": "Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã OTP mới."},
+        )
+
+    challenge.attempt_count = int(challenge.attempt_count or 0) + 1
+    expected_hash = _reset_hmac_hex("otp", f"{challenge.id}:{clean_otp}")
+    is_valid = bool(challenge.user_id) and hmac.compare_digest(expected_hash, str(challenge.otp_hash or ""))
+
+    if not is_valid:
+        if challenge.attempt_count >= int(challenge.max_attempts or 5):
+            challenge.invalidated_at = now
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={"code": "OTP_MAX_ATTEMPTS", "message": "Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã OTP mới."},
+            )
+        remaining = max(0, int(challenge.max_attempts or 5) - challenge.attempt_count)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "INVALID_OTP",
+                "message": f"Mã xác thực chưa đúng. Bạn còn {remaining} lần thử.",
+            },
+        )
+
+    reset_token = secrets.token_urlsafe(32)
+    challenge.reset_token_hash = _reset_hmac_hex("reset_token", f"{challenge.id}:{reset_token}")
+    challenge.verified_at = now
+    challenge.reset_token_expires_at = now + timedelta(seconds=token_ttl)
+    db.commit()
+
+    return {
+        "verified": True,
+        "contact": email,
+        "reset_token": reset_token,
+        "expires_in": token_ttl,
+    }
+
+
+def reset_password_impl(payload: ResetPasswordRequest, db: Session) -> dict[str, Any]:
+    """Step 3: Atomically consume single-use reset_token, update password, and revoke all old sessions."""
+    email = _normalize_email_strict(payload.contact)
+    raw_token = str(payload.reset_token or "").strip()
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "INVALID_RESET_TOKEN",
+                "message": "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng thực hiện lại.",
+            },
+        )
+
+    if payload.confirm_password is not None and payload.new_password != payload.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "PASSWORD_CONFIRM_MISMATCH",
+                "message": "Xác nhận mật khẩu mới chưa khớp.",
+            },
+        )
+
+    now = datetime.now(timezone.utc)
+    email_hash = _reset_hmac_hex("email", email)
+
+    candidate = (
+        db.query(PasswordResetChallenge)
+        .filter(
+            PasswordResetChallenge.email_hash == email_hash,
+            PasswordResetChallenge.verified_at.is_not(None),
+            PasswordResetChallenge.consumed_at.is_(None),
+            PasswordResetChallenge.invalidated_at.is_(None),
+        )
+        .order_by(PasswordResetChallenge.verified_at.desc())
+        .first()
+    )
+    if candidate is None or not candidate.user_id or not candidate.reset_token_hash:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "INVALID_RESET_TOKEN",
+                "message": "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng thực hiện lại.",
+            },
+        )
+
+    expected_token_hash = _reset_hmac_hex("reset_token", f"{candidate.id}:{raw_token}")
+    if not hmac.compare_digest(expected_token_hash, str(candidate.reset_token_hash)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "INVALID_RESET_TOKEN",
+                "message": "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng thực hiện lại.",
+            },
+        )
+
+    token_exp = _as_utc(candidate.reset_token_expires_at)
+    if token_exp is None or now > token_exp:
+        locked_expired = _lock_challenge_row(db, candidate.id)
+        if locked_expired is not None and locked_expired.consumed_at is None:
+            locked_expired.invalidated_at = now
+            db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "RESET_TOKEN_EXPIRED",
+                "message": "Phiên đặt lại mật khẩu đã hết hạn. Vui lòng yêu cầu mã OTP mới.",
+            },
+        )
+
+    user_check = db.query(User).filter(User.id == candidate.user_id).first()
+    if user_check is None or _reset_hmac_hex("email", user_check.email.strip().lower()) != email_hash:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "INVALID_RESET_TOKEN",
+                "message": "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng thực hiện lại.",
+            },
+        )
+
+    if not _has_usable_local_password(user_check.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "OAUTH_PASSWORD_UNSUPPORTED",
+                "message": "Tài khoản đăng nhập qua Google chưa hỗ trợ đặt lại mật khẩu nội bộ.",
+            },
+        )
+
+    try:
+        is_same = verify_password(payload.new_password, user_check.hashed_password)
+    except (ValueError, TypeError):
+        is_same = False
+    if is_same:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "NEW_PASSWORD_SAME",
+                "message": "Mật khẩu mới phải khác mật khẩu hiện tại.",
+            },
+        )
+
+    new_hash = get_password_hash(payload.new_password)
+
+    try:
+        locked_challenge = _lock_challenge_row(db, candidate.id)
+        if (
+            locked_challenge is None
+            or locked_challenge.consumed_at is not None
+            or locked_challenge.invalidated_at is not None
+            or locked_challenge.verified_at is None
+            or not locked_challenge.reset_token_hash
+        ):
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "RESET_TOKEN_ALREADY_USED",
+                    "message": "Phiên đặt lại mật khẩu đã được sử dụng hoặc hết hiệu lực. Vui lòng thực hiện lại.",
+                },
+            )
+
+        locked_exp = _as_utc(locked_challenge.reset_token_expires_at)
+        if locked_exp is None or now > locked_exp:
+            locked_challenge.invalidated_at = now
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "RESET_TOKEN_EXPIRED",
+                    "message": "Phiên đặt lại mật khẩu đã hết hạn. Vui lòng yêu cầu mã OTP mới.",
+                },
+            )
+
+        if not hmac.compare_digest(expected_token_hash, str(locked_challenge.reset_token_hash)):
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "INVALID_RESET_TOKEN",
+                    "message": "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng thực hiện lại.",
+                },
+            )
+
+        claimed = (
+            db.query(PasswordResetChallenge)
+            .filter(
+                PasswordResetChallenge.id == locked_challenge.id,
+                PasswordResetChallenge.consumed_at.is_(None),
+                PasswordResetChallenge.invalidated_at.is_(None),
+            )
+            .update({PasswordResetChallenge.consumed_at: now}, synchronize_session=False)
+        )
+        if claimed != 1:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "RESET_TOKEN_ALREADY_USED",
+                    "message": "Phiên đặt lại mật khẩu đã được sử dụng. Vui lòng thực hiện lại.",
+                },
+            )
+
+        locked_user = _lock_user_row(db, locked_challenge.user_id)
+        if locked_user is None:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "INVALID_RESET_TOKEN",
+                    "message": "Tài khoản không còn tồn tại.",
+                },
+            )
+
+        locked_user.hashed_password = new_hash
+        locked_user.token_version = int(getattr(locked_user, "token_version", 0) or 0) + 1
+        _invalidate_open_challenges(db, email_hash=email_hash, user_id=locked_user.id, now=now)
+        db.commit()
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Failed to reset password (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"code": "INTERNAL_ERROR", "message": "Không thể đặt lại mật khẩu lúc này."},
+        ) from exc
+
+    return {
+        "updated": True,
+        "contact": email,
+        "message": "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới.",
+    }
+
+
 @router.post("/register", response_model=UserPublic, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     email = str(payload.email).strip().lower()
@@ -809,7 +1473,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail="Email hoặc mật khẩu không chính xác.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    token = create_access_token({"sub": user.id})
+    token = create_access_token({"sub": user.id, "tv": int(getattr(user, "token_version", 0) or 0)})
     return TokenResponse(access_token=token, user=UserPublic.from_user(user))
 
 
@@ -844,3 +1508,38 @@ def delete_me(
     current_user: User = Depends(get_current_user),
 ):
     return delete_me_impl(payload, db, current_user)
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return change_password_impl(payload, db, current_user)
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    return forgot_password_impl(payload, request, db)
+
+
+@router.post("/verify-reset-otp")
+def verify_reset_otp(
+    payload: VerifyResetOtpRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    return verify_reset_otp_impl(payload, request, db)
+
+
+@router.post("/reset-password")
+def reset_password(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    return reset_password_impl(payload, db)

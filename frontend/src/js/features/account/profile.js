@@ -733,8 +733,11 @@ function initProfilePage() {
   inputNewPwd?.addEventListener('input', () => setPwdFieldError(newPwdWrap, newPwdErr, ''));
   inputConfirmNewPwd?.addEventListener('input', () => setPwdFieldError(confirmPwdWrap, confirmPwdErr, ''));
 
+  let isSubmittingChangePwd = false;
+
   changePwdForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (isSubmittingChangePwd) return;
     clearChangePwdErrors();
 
     const currentPassword = inputCurrentPwd?.value || '';
@@ -751,23 +754,34 @@ function initProfilePage() {
       inputNewPwd?.focus();
       return;
     }
+    if (newPassword === currentPassword) {
+      setPwdFieldError(newPwdWrap, newPwdErr, 'Mật khẩu mới phải khác mật khẩu hiện tại.');
+      inputNewPwd?.focus();
+      return;
+    }
     if (newPassword !== confirmPassword) {
       setPwdFieldError(confirmPwdWrap, confirmPwdErr, 'Xác nhận mật khẩu mới chưa khớp.');
       inputConfirmNewPwd?.focus();
       return;
     }
 
+    isSubmittingChangePwd = true;
     setButtonLoading(btnSubmitChangePwd, true, 'Đang cập nhật...');
     try {
       await authService.changePassword({
         current_password: currentPassword,
-        new_password: newPassword
+        new_password: newPassword,
+        confirm_password: confirmPassword
       });
+      changePwdForm?.reset();
       closeModal('modalChangePasswordSheet');
       showToast('Đã cập nhật mật khẩu thành công!', 'success');
     } catch (err) {
       const msg = err?.message || 'Mật khẩu hiện tại không đúng. Vui lòng thử lại.';
-      if (err?.code === 'NEW_PASSWORD_TOO_SHORT' || err?.code === 'NEW_PASSWORD_SAME') {
+      if (err?.code === 'PASSWORD_CONFIRM_MISMATCH') {
+        setPwdFieldError(confirmPwdWrap, confirmPwdErr, msg);
+        inputConfirmNewPwd?.focus();
+      } else if (err?.code === 'NEW_PASSWORD_TOO_SHORT' || err?.code === 'NEW_PASSWORD_SAME') {
         setPwdFieldError(newPwdWrap, newPwdErr, msg);
         inputNewPwd?.focus();
       } else {
@@ -775,6 +789,7 @@ function initProfilePage() {
         inputCurrentPwd?.focus();
       }
     } finally {
+      isSubmittingChangePwd = false;
       setButtonLoading(btnSubmitChangePwd, false, 'Cập nhật mật khẩu');
     }
   });
