@@ -7,8 +7,8 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
-    "cap:sync": "npx cap sync android",
-    "android:build": "npm run build && npx cap sync android"
+    "cap:sync": "node --experimental-strip-types ./node_modules/@capacitor/cli/bin/capacitor sync android",
+    "android:build": "npm run build && npm run cap:sync"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.2",

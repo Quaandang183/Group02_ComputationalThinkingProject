@@ -684,6 +684,10 @@ function initBudgetPage() {
     const tidQs = trip.trip_id ? `?trip_id=${encodeURIComponent(trip.trip_id)}` : '';
     if (tabItineraryLink) tabItineraryLink.href = `../trip/itinerary.html${tidQs}`;
     if (tabBudgetLink) tabBudgetLink.href = `budget.html${tidQs}`;
+    const navBottomItineraryLink = document.querySelector('.dock-btn-row[data-tab="itinerary"]');
+    const navMapLink = document.getElementById('navMapLink');
+    if (navBottomItineraryLink) navBottomItineraryLink.href = `../trip/itinerary.html${tidQs}`;
+    if (navMapLink) navMapLink.href = `../trip/map.html${tidQs}`;
 
     // Meta Strip & Main Card
     if (elParticipantsText) elParticipantsText.textContent = `${data.numPeople} người`;
@@ -1179,6 +1183,10 @@ function initBudgetPage() {
       renderBudgetView(trip, syncedExpenses);
       expensesController.setTripAndSummary(trip.trip_id, expSummary);
     } catch (err) {
+      currentTrip = null;
+      if (tripNameEl) tripNameEl.textContent = 'Không thể tải ngân sách';
+      if (tripSwitcherWrap) tripSwitcherWrap.style.display = 'none';
+      showContentSections(false);
       const msg = err?.message || 'Không thể tải dữ liệu ngân sách lúc này. Vui lòng thử lại.';
       showToast(msg, 'error');
       renderErrorState(budgetStateSlot, {

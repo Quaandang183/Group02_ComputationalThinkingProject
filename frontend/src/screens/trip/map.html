@@ -39,9 +39,9 @@
                 </svg>
               </span>
               <div class="trip-selector-info">
-                <span class="trip-name" id="currentTripName">Trốn phố về rừng Đà Lạt</span>
+                <span class="trip-name" id="currentTripName">Đang tải chuyến đi...</span>
                 <span class="trip-dot">•</span>
-                <span class="trip-dates" id="currentTripDates">24/10/2026 – 26/10/2026</span>
+                <span class="trip-dates" id="currentTripDates"></span>
               </div>
             </div>
             <span class="trip-chevron-icon" id="tripChevronIcon" aria-hidden="true">
@@ -81,17 +81,17 @@
         <div class="map-day-filter-bar" id="mapDayFilterBar" role="tablist" aria-label="Lọc lộ trình theo ngày"></div>
 
         <!-- Selected Place Detail Card (updates on marker/stop tap) -->
-        <article class="map-place-detail-card" id="mapSelectedPlaceCard" aria-label="Thông tin điểm đến đang chọn">
+        <article class="map-place-detail-card" id="mapSelectedPlaceCard" style="display: none;" aria-label="Thông tin điểm đến đang chọn">
           <img src="../../images/destinations/dinh_iii_bao_dai.png" alt="Địa điểm" class="map-place-thumb" id="mapCardImg">
           <div class="map-place-info">
             <div class="map-place-top-row">
-              <span class="map-place-badge" id="mapCardBadge">Điểm #1 · Ngày 1</span>
+              <span class="map-place-badge" id="mapCardBadge"></span>
             </div>
-            <h2 class="map-place-title" id="mapCardTitle">Dinh III Bảo Đại</h2>
+            <h2 class="map-place-title" id="mapCardTitle"></h2>
             <div class="map-place-meta-row">
-              <span class="map-place-time" id="mapCardTime">08:30 - 10:30</span>
+              <span class="map-place-time" id="mapCardTime">--:-- - --:--</span>
               <span class="map-place-sep">•</span>
-              <span class="map-place-cost" id="mapCardCost">80.000 đ</span>
+              <span class="map-place-cost" id="mapCardCost"></span>
             </div>
             <div class="map-place-distance" id="mapCardDistance">Chạm Định vị để tính khoảng cách</div>
           </div>
@@ -101,7 +101,7 @@
         <div class="map-stops-track" id="mapStopsTrack" aria-label="Danh sách các điểm dừng trong ngày"></div>
 
         <!-- Primary TDTT Orange CTA -->
-        <button type="button" class="map-btn-gmaps-full" id="btnSelectedPlaceDirections" title="Mở chỉ đường Google Maps">
+        <button type="button" class="map-btn-gmaps-full" id="btnSelectedPlaceDirections" style="display: none;" title="Mở chỉ đường Google Maps">
           <span>Mở trong Google Maps</span>
           <img src="../../images/icons/icon_external_link.svg" alt="" width="14" height="14" style="filter: brightness(0) invert(1);">
         </button>

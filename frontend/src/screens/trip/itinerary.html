@@ -209,7 +209,7 @@
 
         <!-- Month Selector -->
         <div class="month-selector-bar">
-          <span class="current-month-txt">Tháng 10, 2026</span>
+          <span class="current-month-txt">Đang tải...</span>
           <div class="month-nav-btns">
             <button type="button" class="btn-month-arrow" id="btnItineraryPrevDay" aria-label="Ngày trước">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
@@ -221,33 +221,12 @@
         </div>
 
         <!-- Week Dates Track (Render động theo số ngày chuyến đi ACTIVE) -->
-        <div class="week-dates-track" id="itineraryWeekDatesTrack">
-          <button type="button" class="date-pill-item" onclick="selectDate(this)">
-            <span class="dow">T6</span>
-            <span class="num">23</span>
-            <span class="indicator-dot"></span>
-          </button>
-          <button type="button" class="date-pill-item active" onclick="selectDate(this)">
-            <span class="dow">T7</span>
-            <span class="num">24</span>
-            <span class="indicator-dot"></span>
-          </button>
-          <button type="button" class="date-pill-item" onclick="selectDate(this)">
-            <span class="dow">CN</span>
-            <span class="num">25</span>
-            <span class="indicator-dot"></span>
-          </button>
-          <button type="button" class="date-pill-item" onclick="selectDate(this)">
-            <span class="dow">T2</span>
-            <span class="num">26</span>
-            <span class="indicator-dot"></span>
-          </button>
-        </div>
+        <div class="week-dates-track" id="itineraryWeekDatesTrack"></div>
 
         <!-- Day Overview & Weather -->
         <div class="day-weather-bar">
           <div class="day-heading-wrap">
-            <span class="day-heading-txt">Thứ Bảy - 24 Tháng 10, 2026</span>
+            <span class="day-heading-txt">Đang tải lịch trình...</span>
           </div>
           <div class="weather-badge-box">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -262,80 +241,7 @@
         <div id="itineraryCheckinToast" class="itin-checkin-toast" role="status" aria-live="polite"></div>
 
         <!-- Vertical Timeline Track (Render động theo ngày) -->
-        <div class="timeline-track-container" id="itineraryTimelineContainer">
-          <!-- Continuous Itinerary Axis Line -->
-          <div class="timeline-axis-line" aria-hidden="true"></div>
-
-          <!-- Stop 1 (Current Active Stop) -->
-          <div class="timeline-stop-row">
-            <div class="timeline-marker-col">
-              <div class="stop-marker-active">
-                <div class="stop-marker-active-inner"></div>
-              </div>
-            </div>
-            <article class="timeline-card-main card-active">
-              <div class="timeline-card-time-row time-active">
-                <span>08:30 - 10:30</span>
-              </div>
-              <div class="timeline-card-dest-row">
-                <h2 class="timeline-card-title-lg">Dinh III Bảo Đại</h2>
-                <img src="../../images/destinations/dinh_iii_bao_dai.png" alt="Dinh III Bảo Đại" class="timeline-card-photo">
-              </div>
-              <div class="timeline-card-bottom-info">
-                <div class="timeline-info-chip">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1B3B2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"></path>
-                    <path d="M13 5v2"></path><path d="M13 17v2"></path><path d="M13 11v2"></path>
-                  </svg>
-                  <span>40.000đ / người</span>
-                </div>
-                <a href="map.html" class="timeline-directions-link">
-                  <span>Chỉ đường</span>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
-                </a>
-              </div>
-            </article>
-          </div>
-
-          <!-- Stop 2 (Upcoming Stop) -->
-          <div class="timeline-stop-row">
-            <div class="timeline-marker-col">
-              <div class="stop-marker-circle"></div>
-            </div>
-            <article class="timeline-card-main">
-              <div class="timeline-card-time-row">
-                <span>11:30 - 13:00</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#777C72" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2"></path>
-                  <path d="M15 11v11"></path>
-                  <path d="M6 2v20"></path>
-                  <path d="M3 2v4a3 3 0 0 0 6 0V2"></path>
-                </svg>
-              </div>
-              <h3 class="timeline-card-title-md">Lẩu gà lá é Tao Ngộ</h3>
-            </article>
-          </div>
-
-          <!-- Stop 3 (Upcoming Stop with weather notice) -->
-          <div class="timeline-stop-row" id="timelineStop3Row">
-            <div class="timeline-marker-col">
-              <div class="stop-marker-circle" id="stop3MarkerCircle"></div>
-            </div>
-            <article class="timeline-card-main" id="stop3Card">
-              <div class="timeline-card-time-row" id="stop3TimeRow">
-                <span id="stop3TimeText">14:30 - 16:30</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#777C72" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="stop3WeatherIcon">
-                  <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path>
-                  <path d="M16 14v6"></path><path d="M8 14v6"></path><path d="M12 16v6"></path>
-                </svg>
-              </div>
-              <h3 class="timeline-card-title-md" id="stop3Title">Dạo quanh Hồ Xuân Hương</h3>
-              <div class="timeline-card-alert-txt" id="stop3AlertTxt">
-                Có mưa sau 15:00 · Có 2 phương án thay thế
-              </div>
-            </article>
-          </div>
-        </div>
+        <div class="timeline-track-container" id="itineraryTimelineContainer"></div>
 
         <!-- Smart Re-planning Suggestions Box (Khớp mẫu khung vàng) -->
         <section class="ai-replanning-box" id="aiReplanningBox">
@@ -552,7 +458,7 @@
         </button>
 
         <h3 class="share-title">Chia sẻ chuyến đi</h3>
-        <p class="share-subtitle">Trốn phố về rừng Đà Lạt</p>
+        <p class="share-subtitle">TripWise</p>
 
         <form class="share-input-wrap" onsubmit="event.preventDefault(); handleInviteFriend();">
           <span class="share-input-icon">

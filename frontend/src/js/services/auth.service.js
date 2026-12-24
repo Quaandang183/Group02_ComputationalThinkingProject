@@ -17,6 +17,8 @@ import {
 } from '../core/auth-storage.js';
 import { MOCK_USER, MOCK_AUTH_RESPONSE } from './mock-data.js';
 import { groupService } from './group.service.js';
+import { isNativeAndroid } from '../native/platform.js';
+import { OAUTH_DEEP_LINK_CALLBACK_URI } from '../native/capacitor-bridge.js';
 
 const DEFAULT_AVATAR_URL = '../../images/avatars/avatar.png';
 
@@ -905,11 +907,32 @@ export const authService = {
     const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
     const codeChallenge = toBase64Url(new Uint8Array(digest));
 
+    const createdAtStr = String(Date.now());
+    const nativeAndroid = isNativeAndroid();
+    let savedToStorage = false;
     try {
-      sessionStorage.setItem('tripwise_google_pkce_verifier', codeVerifier);
-      sessionStorage.setItem('tripwise_google_oauth_state', state);
-      sessionStorage.setItem('tripwise_google_pkce_created_at', String(Date.now()));
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('tripwise_google_pkce_verifier', codeVerifier);
+        sessionStorage.setItem('tripwise_google_oauth_state', state);
+        sessionStorage.setItem('tripwise_google_pkce_created_at', createdAtStr);
+        savedToStorage = true;
+      }
     } catch {
+      // Fallback checked below
+    }
+    if (nativeAndroid) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('tripwise_google_pkce_verifier', codeVerifier);
+          localStorage.setItem('tripwise_google_oauth_state', state);
+          localStorage.setItem('tripwise_google_pkce_created_at', createdAtStr);
+          savedToStorage = true;
+        }
+      } catch {
+        // Ignore if sessionStorage succeeded
+      }
+    }
+    if (!savedToStorage) {
       throw new ApiError({
         status: 400,
         code: 'STORAGE_UNAVAILABLE',
@@ -917,19 +940,31 @@ export const authService = {
       });
     }
 
-    const targetPath = redirectPath || window.location.pathname;
-    const callbackUrl = new URL(targetPath, window.location.origin);
-    callbackUrl.searchParams.set('oauth_state', state);
+    let redirectToUrl = '';
+    if (nativeAndroid && !redirectPath?.startsWith('tripwise://')) {
+      const deepLinkUrl = new URL(OAUTH_DEEP_LINK_CALLBACK_URI);
+      deepLinkUrl.searchParams.set('oauth_state', state);
+      redirectToUrl = deepLinkUrl.toString();
+    } else if (redirectPath && /^tripwise:\/\//i.test(redirectPath)) {
+      const deepLinkUrl = new URL(redirectPath);
+      deepLinkUrl.searchParams.set('oauth_state', state);
+      redirectToUrl = deepLinkUrl.toString();
+    } else {
+      const targetPath = redirectPath || window.location.pathname;
+      const callbackUrl = new URL(targetPath, window.location.origin);
+      callbackUrl.searchParams.set('oauth_state', state);
+      redirectToUrl = callbackUrl.toString();
+    }
 
     const url = new URL(cfg.authorize_url);
     url.searchParams.set('provider', 'google');
-    url.searchParams.set('redirect_to', callbackUrl.toString());
+    url.searchParams.set('redirect_to', redirectToUrl);
     url.searchParams.set('code_challenge', codeChallenge);
     url.searchParams.set('code_challenge_method', 's256');
     url.searchParams.set('prompt', 'select_account');
 
     window.location.assign(url.toString());
-    return { redirected: true };
+    return { redirected: true, redirect_to: redirectToUrl };
   },
 
   /**
@@ -951,14 +986,30 @@ export const authService = {
     let codeVerifier = '';
     let rawCreatedAt = '';
     try {
-      expectedState = sessionStorage.getItem('tripwise_google_oauth_state') || '';
-      codeVerifier = sessionStorage.getItem('tripwise_google_pkce_verifier') || '';
-      rawCreatedAt = sessionStorage.getItem('tripwise_google_pkce_created_at') || '';
-      sessionStorage.removeItem('tripwise_google_oauth_state');
-      sessionStorage.removeItem('tripwise_google_pkce_verifier');
-      sessionStorage.removeItem('tripwise_google_pkce_created_at');
+      if (typeof sessionStorage !== 'undefined') {
+        expectedState = sessionStorage.getItem('tripwise_google_oauth_state') || '';
+        codeVerifier = sessionStorage.getItem('tripwise_google_pkce_verifier') || '';
+        rawCreatedAt = sessionStorage.getItem('tripwise_google_pkce_created_at') || '';
+        sessionStorage.removeItem('tripwise_google_oauth_state');
+        sessionStorage.removeItem('tripwise_google_pkce_verifier');
+        sessionStorage.removeItem('tripwise_google_pkce_created_at');
+      }
     } catch {
-      // Ignore storage cleanup errors
+      // Ignore sessionStorage cleanup errors
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (isNativeAndroid() && (!expectedState || !codeVerifier || !rawCreatedAt)) {
+          expectedState = expectedState || localStorage.getItem('tripwise_google_oauth_state') || '';
+          codeVerifier = codeVerifier || localStorage.getItem('tripwise_google_pkce_verifier') || '';
+          rawCreatedAt = rawCreatedAt || localStorage.getItem('tripwise_google_pkce_created_at') || '';
+        }
+        localStorage.removeItem('tripwise_google_oauth_state');
+        localStorage.removeItem('tripwise_google_pkce_verifier');
+        localStorage.removeItem('tripwise_google_pkce_created_at');
+      }
+    } catch {
+      // Ignore localStorage cleanup errors
     }
 
     if (oauthError) {
@@ -1030,6 +1081,11 @@ export const authService = {
         sessionStorage.removeItem('tripwise_google_oauth_state');
         sessionStorage.removeItem('tripwise_google_pkce_verifier');
         sessionStorage.removeItem('tripwise_google_pkce_created_at');
+      }
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('tripwise_google_oauth_state');
+        localStorage.removeItem('tripwise_google_pkce_verifier');
+        localStorage.removeItem('tripwise_google_pkce_created_at');
       }
     } catch {
       // Ignore storage errors
