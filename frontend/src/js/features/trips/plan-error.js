@@ -16,6 +16,8 @@ const MESSAGES = Object.freeze({
     'Thời gian tham quan chưa kịp giờ khởi hành chuyến về. Bạn hãy điều chỉnh giờ về hoặc giảm bớt điểm dừng.',
   CHECKIN_CHECKOUT:
     'Khung giờ nhận hoặc trả phòng chưa phù hợp với lịch di chuyển. Bạn hãy điều chỉnh giờ khởi hành hoặc ngày đi.',
+  ACCOMMODATION_CAPACITY:
+    'Số phòng hoặc nơi lưu trú đã chọn chưa đủ chỗ cho số khách của chuyến đi. Bạn hãy tăng số phòng hoặc đổi nơi lưu trú khác.',
   PLACE_CLOSED:
     'Địa điểm hiện đóng cửa trong khung giờ đã chọn. Bạn hãy điều chỉnh thời gian tham quan hoặc đổi địa điểm khác.',
   BUDGET:
@@ -43,7 +45,7 @@ const MESSAGES = Object.freeze({
 });
 
 const INTERNAL_CODE_RE =
-  /\b(?:HTTP_\d{3}|GEMINI_[A-Z0-9_]+|PROVIDER_[A-Z0-9_]+|FEASIBILITY_CONFLICT|VALIDATION_ERROR|DISALLOWED_OR_EXCLUDED_PLACE|OUTSIDE_ACTIVITY_WINDOW|OUTSIDE_OPENING_HOURS|BUDGET_EXCEEDED[A-Z0-9_]*|REQUIRED_PLACES_OVER_BUDGET|DAILY_CUTOFF_EXCEEDED|INFEASIBLE_MULTI_CONSTRAINT|EMPTY_CATALOG|REQUIRED_PLACE_INVALID|SERVICE_UNAVAILABLE|INTERNAL_SERVER_ERROR)\b[:\-\s]*/gi;
+  /\b(?:HTTP_\d{3}|GEMINI_[A-Z0-9_]+|PROVIDER_[A-Z0-9_]+|FEASIBILITY_CONFLICT|VALIDATION_ERROR|DISALLOWED_OR_EXCLUDED_PLACE|OUTSIDE_ACTIVITY_WINDOW|OUTSIDE_OPENING_HOURS|BUDGET_EXCEEDED[A-Z0-9_]*|REQUIRED_PLACES_OVER_BUDGET|DAILY_CUTOFF_EXCEEDED|ACCOMMODATION_CAPACITY_INSUFFICIENT|INSUFFICIENT_ACCOMMODATION_CAPACITY|INFEASIBLE_MULTI_CONSTRAINT|EMPTY_CATALOG|REQUIRED_PLACE_INVALID|SERVICE_UNAVAILABLE|INTERNAL_SERVER_ERROR)\b[:\-\s]*/gi;
 
 const REASON_CODE_MAP = Object.freeze({
   // Daily cutoff
@@ -52,9 +54,13 @@ const REASON_CODE_MAP = Object.freeze({
   // Return transport
   RETURN_TRANSPORT_CONFLICT: MESSAGES.RETURN_TRANSPORT,
   EXCEEDS_RETURN_DEPARTURE: MESSAGES.RETURN_TRANSPORT,
-  // Check-in / check-out
+  // Check-in / check-out & accommodation capacity
   CHECKIN_CHECKOUT_CONFLICT: MESSAGES.CHECKIN_CHECKOUT,
   STAY_WINDOW_CONFLICT: MESSAGES.CHECKIN_CHECKOUT,
+  LOGISTICS_TIME_CONFLICT: MESSAGES.CHECKIN_CHECKOUT,
+  CONFIRMED_BOOKING_TIME_CONFLICT: MESSAGES.CHECKIN_CHECKOUT,
+  ACCOMMODATION_CAPACITY_INSUFFICIENT: MESSAGES.ACCOMMODATION_CAPACITY,
+  INSUFFICIENT_ACCOMMODATION_CAPACITY: MESSAGES.ACCOMMODATION_CAPACITY,
   // Opening hours / closed
   OUTSIDE_OPENING_HOURS: MESSAGES.PLACE_CLOSED,
   PLACE_CLOSED: MESSAGES.PLACE_CLOSED,
@@ -133,6 +139,34 @@ function collectCleanedText(error) {
     .trim();
 }
 
+function extractRecommendedRooms(error) {
+  if (!error || typeof error !== 'object') return null;
+  if (Number.isInteger(error.recommended_rooms) && error.recommended_rooms >= 2) {
+    return error.recommended_rooms;
+  }
+  if (Array.isArray(error.details)) {
+    const found = error.details.find(
+      (d) => d?.field === 'recommended_rooms' && Number.isInteger(Number(d?.actual)) && Number(d.actual) >= 2
+    );
+    if (found) return Number(found.actual);
+  }
+  const msg = typeof error.message === 'string' ? error.message : '';
+  const m = msg.match(/chọn\s+(?:từ\s+)?(\d+)\s+phòng/i);
+  if (m) {
+    const parsed = parseInt(m[1], 10);
+    if (Number.isInteger(parsed) && parsed >= 2 && parsed <= 50) return parsed;
+  }
+  return null;
+}
+
+function formatAccommodationCapacityMessage(error) {
+  const recRooms = extractRecommendedRooms(error);
+  if (recRooms) {
+    return `Số phòng đã chọn chưa đủ chỗ cho số khách của chuyến đi. Bạn hãy chọn ${recRooms} phòng hoặc đổi nơi lưu trú khác.`;
+  }
+  return MESSAGES.ACCOMMODATION_CAPACITY;
+}
+
 function hasFieldValidationDetails(error) {
   if (!Array.isArray(error?.details) || error.details.length === 0) return false;
   return error.details.some(
@@ -178,6 +212,14 @@ export function formatFriendlyPlanError(error) {
   }
 
   // 2. Deterministic backend reason_code / error code mapping
+  if (
+    reasonCode === 'ACCOMMODATION_CAPACITY_INSUFFICIENT' ||
+    reasonCode === 'INSUFFICIENT_ACCOMMODATION_CAPACITY' ||
+    code === 'ACCOMMODATION_CAPACITY_INSUFFICIENT' ||
+    code === 'INSUFFICIENT_ACCOMMODATION_CAPACITY'
+  ) {
+    return formatAccommodationCapacityMessage(error);
+  }
   if (reasonCode && Object.prototype.hasOwnProperty.call(REASON_CODE_MAP, reasonCode)) {
     return REASON_CODE_MAP[reasonCode];
   }
@@ -228,11 +270,18 @@ export function formatFriendlyPlanError(error) {
   const hasCatalog =
     /chưa đủ điểm|chưa có địa điểm|không có địa điểm|không có điểm phù hợp|chưa có dữ liệu.*điểm đến|điểm đến.*chưa.*hỗ trợ|chưa hỗ trợ/.test(low);
 
-  const groupCount = Number(hasTime) + Number(hasBudget) + Number(hasCatalog);
+  const hasCapacity =
+    /sức chứa|không đủ chỗ|chưa đủ chỗ|thiếu chỗ|khách\s*mỗi\s*phòng|khách\/phòng|bổ sung phòng|tăng số phòng/.test(low);
+
+  const groupCount = Number(hasTime) + Number(hasBudget) + Number(hasCatalog) + Number(hasCapacity);
 
   // Multiple constraints combined -> ALWAYS return neutral multi-constraint guidance
   if (groupCount >= 2 || /đồng thời/.test(low)) {
     return MESSAGES.MULTI_CONSTRAINT;
+  }
+
+  if (hasCapacity) {
+    return formatAccommodationCapacityMessage(error);
   }
 
   if (hasTime) {

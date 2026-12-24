@@ -101,7 +101,47 @@ function getCapacitorGeolocationPlugin() {
   return window.Capacitor?.Plugins?.Geolocation || null;
 }
 
+function isPermissionDeniedError(err) {
+  if (!err) return false;
+  if (err.code === 'GPS_PERMISSION_DENIED' || err.code === 1) return true;
+  return /denied|permission/i.test(String(err.message || ''));
+}
+
+function isApproximateFallbackEligible(err) {
+  if (!err || isPermissionDeniedError(err)) return false;
+  const code = err?.code;
+  if (code === 2 || code === 3 || code === 'GPS_UNAVAILABLE' || code === 'GPS_TIMEOUT') {
+    return true;
+  }
+  return /timeout|unavailable|location disabled/i.test(String(err?.message || ''));
+}
+
+function normalizePositionPayload(pos) {
+  const accuracy = Math.round(Number(pos?.coords?.accuracy) || 0);
+  return {
+    latitude: Number(pos.coords.latitude),
+    longitude: Number(pos.coords.longitude),
+    accuracy_meters: accuracy,
+    is_approximate: accuracy > 100,
+    is_mock: false,
+    timestamp: pos.timestamp || Date.now()
+  };
+}
+
+function isPermissionStateDenied(permState) {
+  if (!permState || typeof permState !== 'object') return false;
+  const fine = String(permState.location || '').toLowerCase();
+  const coarse = String(permState.coarseLocation || '').toLowerCase();
+  if (fine === 'granted' || coarse === 'granted') {
+    return false;
+  }
+  return fine === 'denied' && (!coarse || coarse === 'denied');
+}
+
 function mapGeolocationError(err) {
+  if (err?.code === 'GPS_PERMISSION_DENIED' || err?.code === 'GPS_UNAVAILABLE' || err?.code === 'GPS_TIMEOUT') {
+    return err;
+  }
   const code = err?.code;
   if (code === 1 || /denied|permission/i.test(String(err?.message || ''))) {
     const mapped = new Error('Ứng dụng chưa được cấp quyền truy cập vị trí GPS. Vui lòng bật quyền vị trí trong cài đặt.');
@@ -123,13 +163,26 @@ function mapGeolocationError(err) {
   return mapped;
 }
 
+function requestBrowserGeolocationOnce(geoOpts) {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve(normalizePositionPayload(pos)),
+      (err) => reject(err),
+      geoOpts
+    );
+  });
+}
+
 /**
  * Lấy tọa độ hiện tại của thiết bị:
  * 1. Nếu có tọa độ giả lập (setMockLocation) trong sessionStorage -> trả về ngay để phục vụ QA/Demo.
- * 2. Nếu đang chạy trên Capacitor Android và có plugin Geolocation -> gọi Capacitor Geolocation.
- * 3. Fallback sang Web Geolocation API (navigator.geolocation.getCurrentPosition).
+ * 2. Nếu đang chạy trên Capacitor Android và có plugin Geolocation -> xin quyền runtime (chấp nhận cả
+ *    vị trí chính xác lẫn vị trí gần đúng coarseLocation trên Android 12+), tự thử lại ở chế độ độ chính xác
+ *    thường nếu chỉ được cấp vị trí gần đúng.
+ * 3. Fallback sang Web Geolocation API (trên Android WebView được Capacitor BridgeWebChromeClient xin quyền
+ *    ACCESS_COARSE_LOCATION / ACCESS_FINE_LOCATION tự động), kèm cơ chế fallback vị trí gần đúng.
  * @param {{ enableHighAccuracy?: boolean, timeout?: number, maximumAge?: number, ignoreMock?: boolean }} options
- * @returns {Promise<{ latitude: number, longitude: number, accuracy_meters: number, is_mock: boolean, timestamp: number }>}
+ * @returns {Promise<{ latitude: number, longitude: number, accuracy_meters: number, is_approximate?: boolean, is_mock: boolean, timestamp: number }>}
  */
 export async function getCurrentPosition(options = {}) {
   const {
@@ -146,51 +199,75 @@ export async function getCurrentPosition(options = {}) {
     }
   }
 
+  const coarseFallbackOpts = {
+    enableHighAccuracy: false,
+    timeout: Math.max(3000, Math.min(timeout, 6000)),
+    maximumAge: Math.max(maximumAge, 30000)
+  };
+
   // 1. Ưu tiên Capacitor Geolocation plugin khi chạy Android Native
   const capGeo = getCapacitorGeolocationPlugin();
   if (isNativeAndroid() && capGeo && typeof capGeo.getCurrentPosition === 'function') {
     try {
-      if (typeof capGeo.requestPermissions === 'function') {
-        await capGeo.requestPermissions().catch(() => null);
+      let permState = null;
+      if (typeof capGeo.checkPermissions === 'function') {
+        permState = await capGeo.checkPermissions().catch(() => null);
       }
-      const pos = await capGeo.getCurrentPosition({
-        enableHighAccuracy,
-        timeout,
-        maximumAge
-      });
-      return {
-        latitude: Number(pos.coords.latitude),
-        longitude: Number(pos.coords.longitude),
-        accuracy_meters: Math.round(Number(pos.coords.accuracy) || 0),
-        is_mock: false,
-        timestamp: pos.timestamp || Date.now()
-      };
+      const hasAnyGrant =
+        permState &&
+        (permState.location === 'granted' || permState.coarseLocation === 'granted');
+      if (!hasAnyGrant && typeof capGeo.requestPermissions === 'function') {
+        permState = await capGeo.requestPermissions();
+      }
+      if (isPermissionStateDenied(permState)) {
+        throw mapGeolocationError({ code: 1, message: 'Location permission denied' });
+      }
+
+      const onlyCoarseGranted =
+        permState &&
+        permState.coarseLocation === 'granted' &&
+        permState.location !== 'granted';
+
+      try {
+        const pos = await capGeo.getCurrentPosition({
+          enableHighAccuracy: onlyCoarseGranted ? false : enableHighAccuracy,
+          timeout,
+          maximumAge
+        });
+        return normalizePositionPayload(pos);
+      } catch (primaryErr) {
+        if (enableHighAccuracy && !onlyCoarseGranted && isApproximateFallbackEligible(primaryErr)) {
+          const coarsePos = await capGeo.getCurrentPosition(coarseFallbackOpts);
+          return normalizePositionPayload(coarsePos);
+        }
+        throw primaryErr;
+      }
     } catch (err) {
-      // Nếu plugin native lỗi nhưng WebView geolocation sẵn sàng, tiếp tục fallback xuống navigator.geolocation
+      // Nếu người dùng đã từ chối quyền vị trí -> báo ngay, không gọi lại navigator.geolocation gây hỏi lặp
+      if (isPermissionDeniedError(err)) {
+        throw mapGeolocationError(err);
+      }
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         throw mapGeolocationError(err);
       }
     }
   }
 
-  // 2. Fallback Web Geolocation API
+  // 2. Web Geolocation API / Capacitor BridgeWebChromeClient
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     throw new Error('Trình duyệt hoặc thiết bị hiện tại không hỗ trợ định vị GPS.');
   }
 
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          latitude: Number(pos.coords.latitude),
-          longitude: Number(pos.coords.longitude),
-          accuracy_meters: Math.round(Number(pos.coords.accuracy) || 0),
-          is_mock: false,
-          timestamp: pos.timestamp || Date.now()
-        });
-      },
-      (err) => reject(mapGeolocationError(err)),
-      { enableHighAccuracy, timeout, maximumAge }
-    );
-  });
+  try {
+    return await requestBrowserGeolocationOnce({ enableHighAccuracy, timeout, maximumAge });
+  } catch (err) {
+    if (enableHighAccuracy && isApproximateFallbackEligible(err)) {
+      try {
+        return await requestBrowserGeolocationOnce(coarseFallbackOpts);
+      } catch (fallbackErr) {
+        throw mapGeolocationError(fallbackErr);
+      }
+    }
+    throw mapGeolocationError(err);
+  }
 }

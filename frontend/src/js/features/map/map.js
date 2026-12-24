@@ -124,6 +124,7 @@ function initMapPage() {
   const btnLocate = document.getElementById('btnLocate');
 
   const dayFilterBar = document.getElementById('mapDayFilterBar');
+  const selectedPlaceCardEl = document.getElementById('mapSelectedPlaceCard');
   const placeCardImg = document.getElementById('mapCardImg');
   const placeCardBadge = document.getElementById('mapCardBadge');
   const placeCardTitle = document.getElementById('mapCardTitle');
@@ -133,6 +134,12 @@ function initMapPage() {
   const btnCardDirections = document.getElementById('btnSelectedPlaceDirections');
   const stopsTrackEl = document.getElementById('mapStopsTrack');
   const navItineraryLink = document.getElementById('mapNavItineraryLink') || document.querySelector('.dock-btn-row[data-tab="itinerary"]');
+  const navMapLink = document.getElementById('navMapLink');
+
+  function setPlaceDetailVisible(visible) {
+    if (selectedPlaceCardEl) selectedPlaceCardEl.style.display = visible ? '' : 'none';
+    if (btnCardDirections) btnCardDirections.style.display = visible ? '' : 'none';
+  }
 
   let toastTimer = null;
   function showToast(message) {
@@ -205,6 +212,15 @@ function initMapPage() {
     });
 
     return list;
+  }
+
+  function resolveDefaultDayWithStops(trip) {
+    if (buildVisibleStops(trip, 1).length > 0) {
+      return 1;
+    }
+    const days = Array.isArray(trip?.days) ? trip.days : [];
+    const firstWithGps = days.find((d) => buildVisibleStops(trip, Number(d.day_number)).length > 0);
+    return firstWithGps ? Number(firstWithGps.day_number) : 1;
   }
 
   // ---------------------------------------------------------------------------
@@ -313,6 +329,7 @@ function initMapPage() {
     visibleStops = buildVisibleStops(currentTrip, selectedDayFilter);
 
     if (visibleStops.length === 0) {
+      setPlaceDetailVisible(false);
       if (stopsTrackEl) {
         const tid = encodeURIComponent(currentTrip?.trip_id || '');
         renderEmptyState(stopsTrackEl, {
@@ -329,6 +346,7 @@ function initMapPage() {
       return;
     }
 
+    setPlaceDetailVisible(true);
     clearLoadingState(stopsTrackEl);
 
     // Determine initial selected stop
@@ -480,6 +498,9 @@ function initMapPage() {
     if (navItineraryLink && trip.trip_id) {
       navItineraryLink.href = `itinerary.html?trip_id=${encodeURIComponent(trip.trip_id)}`;
     }
+    if (navMapLink && trip.trip_id) {
+      navMapLink.href = `map.html?trip_id=${encodeURIComponent(trip.trip_id)}`;
+    }
 
     if (tripDropdownMenu) {
       const history = tripsService.getTripsHistory();
@@ -525,10 +546,26 @@ function initMapPage() {
           tripDropdownMenu.classList.remove('open');
           btnTripSelector?.classList.remove('open');
           btnTripSelector?.setAttribute('aria-expanded', 'false');
-          const { trip: loaded } = await tripsService.getActiveTripOrById(tid);
-          currentTrip = loaded || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+          try {
+            const { trip: loaded } = await tripsService.getActiveTripOrById(tid);
+            currentTrip = loaded || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+          } catch (err) {
+            currentTrip = null;
+            setPlaceDetailVisible(false);
+            if (dayFilterBar) dayFilterBar.innerHTML = '';
+            if (tripNameEl) tripNameEl.textContent = 'Không thể tải chuyến đi';
+            if (tripDatesEl) tripDatesEl.textContent = '';
+            renderErrorState(stopsTrackEl, {
+              title: 'Không thể tải lộ trình bản đồ',
+              message: err?.message || 'Không thể kết nối tới máy chủ.',
+              onRetry: () => loadMapTrip(),
+              compact: true
+            });
+            return;
+          }
           if (!currentTrip) {
-            renderEmptyState(stopsListContainer, {
+            setPlaceDetailVisible(false);
+            renderEmptyState(stopsTrackEl, {
               title: 'Không tải được chuyến đi',
               description: 'Chuyến đi bạn chọn hiện không có dữ liệu điểm dừng.',
               icon: 'mapPin',
@@ -536,7 +573,7 @@ function initMapPage() {
             });
             return;
           }
-          selectedDayFilter = 1;
+          selectedDayFilter = resolveDefaultDayWithStops(currentTrip);
           selectedStopKey = null;
           renderTripSelector(currentTrip);
           renderDayFilterBar(currentTrip);
@@ -661,6 +698,10 @@ function initMapPage() {
   // 9. Bootstrap Trip & Safe Map Resize Handling (Skeleton + Error/Retry)
   // ---------------------------------------------------------------------------
   async function loadMapTrip() {
+    setPlaceDetailVisible(false);
+    if (dayFilterBar) dayFilterBar.innerHTML = '';
+    if (tripNameEl) tripNameEl.textContent = 'Đang tải chuyến đi...';
+    if (tripDatesEl) tripDatesEl.textContent = '';
     if (stopsTrackEl) {
       renderLoadingState(stopsTrackEl, { message: 'Đang tải điểm dừng trên bản đồ...', variant: 'skeleton', count: 2 });
     }
@@ -673,18 +714,23 @@ function initMapPage() {
       const draft = tripsService.getCurrentDraftTrip();
 
       if (!requireAuth()) return;
-      if (tripIdParam) {
+      if (!isMockApiEnabled()) {
         const { trip } = await tripsService.getActiveTripOrById(tripIdParam);
-        currentTrip = trip || active || draft || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
-      } else if (!isMockApiEnabled()) {
-        const { trip } = await tripsService.getActiveTripOrById('');
-        currentTrip = trip || active || draft || null;
+        currentTrip = trip || null;
+      } else if (tripIdParam) {
+        const { trip } = await tripsService.getActiveTripOrById(tripIdParam);
+        currentTrip = trip || active || draft || MOCK_APPLIED_TRIP_ACTIVE;
       } else {
         currentTrip = active || draft || MOCK_APPLIED_TRIP_ACTIVE;
       }
 
       if (!currentTrip) {
-        renderEmptyState(stopsListContainer, {
+        routeLayerGroup.clearLayers();
+        markerMap.clear();
+        setPlaceDetailVisible(false);
+        if (tripNameEl) tripNameEl.textContent = 'Chưa có chuyến đi';
+        if (tripDatesEl) tripDatesEl.textContent = '';
+        renderEmptyState(stopsTrackEl, {
           title: 'Chưa có chuyến đi trên bản đồ',
           description: 'Hãy lập kế hoạch chuyến đi mới để xem lộ trình và vị trí các điểm dừng.',
           icon: 'mapPin',
@@ -702,9 +748,9 @@ function initMapPage() {
         const matchingDay = currentTrip.days.find((d) =>
           (d.items || []).some((it) => it.place_id === placeIdParam || it.item_id === placeIdParam)
         );
-        selectedDayFilter = matchingDay ? Number(matchingDay.day_number) : 1;
+        selectedDayFilter = matchingDay ? Number(matchingDay.day_number) : resolveDefaultDayWithStops(currentTrip);
       } else {
-        selectedDayFilter = 1;
+        selectedDayFilter = resolveDefaultDayWithStops(currentTrip);
       }
 
       renderTripSelector(currentTrip);
@@ -715,6 +761,13 @@ function initMapPage() {
       setTimeout(() => map.invalidateSize(), 120);
       setTimeout(() => map.invalidateSize(), 450);
     } catch (err) {
+      currentTrip = null;
+      routeLayerGroup.clearLayers();
+      markerMap.clear();
+      setPlaceDetailVisible(false);
+      if (dayFilterBar) dayFilterBar.innerHTML = '';
+      if (tripNameEl) tripNameEl.textContent = 'Không thể tải chuyến đi';
+      if (tripDatesEl) tripDatesEl.textContent = '';
       const msg = err?.message || 'Không thể tải lộ trình bản đồ lúc này. Vui lòng thử lại.';
       showGlobalToast(msg, 'error');
       renderErrorState(stopsTrackEl, {

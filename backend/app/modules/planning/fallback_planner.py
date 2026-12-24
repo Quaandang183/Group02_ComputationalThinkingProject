@@ -26,9 +26,12 @@ from fastapi import HTTPException
 
 from app.core.config import settings
 from app.modules.planning.feasibility_checker import (
+    _SAME_LOCATION_KM,
     _coordinates,
     _minutes,
     _price,
+    _required_transition_gap,
+    _trip_fixed_event_nodes,
     activity_windows,
     estimate_route,
     opening_hours_fit,
@@ -196,16 +199,233 @@ def _place_duration_mins(place: Mapping[str, Any], *, default_mins: int = _DEFAU
 def _estimate_travel_mins(
     a: tuple[float, float] | None,
     b: tuple[float, float] | None,
+    *,
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int] | None = None,
+    extra_buffer_mins: int = 10,
+    snap_5: bool = True,
 ) -> int:
     if a is None or b is None:
-        return 20
+        return 20 if extra_buffer_mins > 0 else 15
     if a == b:
-        return 5
+        return 0 if not snap_5 else 5
+    if route_lookup is not None and (a, b) in route_lookup:
+        exact = max(0, int(route_lookup[(a, b)]))
+        buffered = min(90, exact + max(0, extra_buffer_mins))
+        return (((buffered + 4) // 5) * 5) if (snap_5 and extra_buffer_mins > 0) else buffered
+    if haversine_km(a, b) <= _SAME_LOCATION_KM:
+        return 0
     route = estimate_route(a, b)
-    dur = math.ceil(float(route.get("duration_mins") or 15))
-    # Add 10m conservative buffer and round up to 5-minute grid (bounded [15, 65])
-    buffered = min(65, max(15, dur + 10))
-    return ((buffered + 4) // 5) * 5
+    dur = max(1, math.ceil(float(route.get("duration_mins") or 15)))
+    if extra_buffer_mins <= 0 and not snap_5:
+        return dur
+    buffered = min(65, max(dur, dur + max(0, extra_buffer_mins)))
+    return (((buffered + 4) // 5) * 5) if snap_5 else buffered
+
+
+def _fixed_transition_travel_mins(
+    a: tuple[float, float] | None,
+    b: tuple[float, float] | None,
+    *,
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int] | None = None,
+    extra_buffer_mins: int = 0,
+) -> int:
+    """Compute FIXED <-> STOP travel minutes matching feasibility_checker without double-counting."""
+    if a is None or b is None:
+        return 0
+    if haversine_km(a, b) <= _SAME_LOCATION_KM:
+        return 0
+    if route_lookup is not None and (a, b) in route_lookup:
+        return max(1, int(route_lookup[(a, b)])) + max(0, extra_buffer_mins)
+    route = estimate_route(a, b)
+    dur = max(1, math.ceil(float(route.get("duration_mins") or 10)))
+    return min(90, dur + max(0, extra_buffer_mins))
+
+
+def _build_trip_fixed_nodes_from_context(
+    context: Mapping[str, Any],
+    start_date: date | None,
+    expected_days: int,
+) -> list[dict[str, Any]]:
+    if start_date is None:
+        return []
+    raw_fixed = context.get("fixed_events")
+    raw_logi = context.get("logistics") or context.get("logistics_summary")
+    return _trip_fixed_event_nodes(
+        raw_fixed,
+        raw_logi if isinstance(raw_logi, Mapping) else None,
+        trip_start_date=start_date,
+        days_count=expected_days,
+    )
+
+
+def _fixed_blocked_intervals_for_place_on_day(
+    place_coords: tuple[float, float] | None,
+    fixed_nodes: Sequence[Mapping[str, Any]],
+    visit_date: date | None,
+    *,
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int] | None = None,
+    extra_buffer_mins: int = 0,
+) -> list[tuple[int, int]]:
+    """Project all FIXED<->STOP transition requirements onto visit_date [0, 1440) without double-counting buffers."""
+    if not fixed_nodes or visit_date is None:
+        return []
+    day_origin = datetime.combine(visit_date, time.min, tzinfo=_LOCAL_TZ)
+    day_end = day_origin + timedelta(days=1)
+    stop_stub = {"event_type": "SIGHTSEEING_ACTIVITY", "buffer_before_mins": 0, "buffer_after_mins": 0}
+    blocked: list[tuple[int, int]] = []
+
+    for fn in fixed_nodes:
+        f_start: datetime = fn["start_at"]
+        f_end: datetime = fn["end_at"]
+        # Mirror feasibility_checker overnight sleep skip (>= 180 mins across different dates)
+        if f_end.date() != visit_date and f_end <= day_origin and (day_origin - f_end).total_seconds() >= 180 * 60:
+            continue
+        if f_start.date() != visit_date and f_start >= day_end and (f_start - day_end).total_seconds() >= 180 * 60:
+            continue
+
+        f_start_c = fn.get("start_coords")
+        f_end_c = fn.get("end_coords")
+        ev_type = str(fn.get("event_type") or "")
+        if place_coords is not None and f_start_c is not None:
+            t_before = _fixed_transition_travel_mins(
+                place_coords, f_start_c, route_lookup=route_lookup, extra_buffer_mins=extra_buffer_mins
+            )
+            req_before = _required_transition_gap(stop_stub, dict(fn), t_before)
+        elif ev_type in ("HOTEL_CHECKIN", "HOTEL_CHECKOUT", "LUGGAGE_DROP", "MEETING", "RETURN_TRANSPORT", "TRANSFER"):
+            # Never assume 0m travel for a place lacking GPS coordinates adjacent to an off-site fixed event.
+            req_before = _required_transition_gap(stop_stub, dict(fn), 15 + max(0, extra_buffer_mins))
+        else:
+            req_before = max(0, int(fn.get("buffer_before_mins") or 0))
+
+        if f_end_c is not None and place_coords is not None:
+            t_after = _fixed_transition_travel_mins(
+                f_end_c, place_coords, route_lookup=route_lookup, extra_buffer_mins=extra_buffer_mins
+            )
+            req_after = _required_transition_gap(dict(fn), stop_stub, t_after)
+        elif ev_type in ("HOTEL_CHECKIN", "HOTEL_CHECKOUT", "LUGGAGE_DROP", "OUTBOUND_TRANSPORT", "MEETING", "TRANSFER"):
+            req_after = _required_transition_gap(dict(fn), stop_stub, 15 + max(0, extra_buffer_mins))
+        else:
+            req_after = max(0, int(fn.get("buffer_after_mins") or 0))
+
+        blk_s_dt = f_start - timedelta(minutes=req_before)
+        blk_e_dt = f_end + timedelta(minutes=req_after)
+        seg_s = max(blk_s_dt, day_origin)
+        seg_e = min(blk_e_dt, day_end)
+        if seg_s < seg_e:
+            b_s = int((seg_s - day_origin).total_seconds() // 60)
+            b_e = min(1440, math.ceil((seg_e - day_origin).total_seconds() / 60))
+            if b_s < b_e:
+                blocked.append((b_s, b_e))
+    return blocked
+
+
+def classify_feasibility_issues(
+    issues: Sequence[str],
+    *,
+    activity_budget: Mapping[str, Any] | None = None,
+) -> tuple[str, str]:
+    """Classify concrete feasibility rejection issues into structured reason_code + concise Vietnamese message.
+
+    Only reports budget insufficiency when budget is the sole proven blocking family.
+    Distinguishes accommodation capacity, time/routing/opening-hours, catalog, and multi-constraint rejections.
+    """
+    cleaned = [str(x).strip() for x in (issues or ()) if str(x or "").strip()]
+    if not cleaned:
+        if isinstance(activity_budget, Mapping) and activity_budget.get("logistics_exceeds_budget"):
+            msg = str(activity_budget.get("budget_status_message") or "").strip() or (
+                "Ngân sách chưa đủ cho chi phí phương tiện và lưu trú tối thiểu của chuyến đi."
+            )
+            return "BUDGET_EXCEEDED_LOGISTICS", msg
+        return (
+            "INFEASIBLE_MULTI_CONSTRAINT",
+            "Chưa tìm được lịch trình thỏa mãn đồng thời các ràng buộc hiện tại của chuyến đi.",
+        )
+
+    sub_families: set[str] = set()
+    top_groups: set[str] = set()
+    first_by_family: dict[str, str] = {}
+
+    def _record(top: str, sub: str, msg: str) -> None:
+        top_groups.add(top)
+        sub_families.add(sub)
+        first_by_family.setdefault(sub, msg)
+        first_by_family.setdefault(top, msg)
+
+    for msg in cleaned:
+        low = msg.casefold()
+        matched = False
+        if (
+            "không đủ sức chứa" in low
+            or "sức chứa lưu trú" in low
+            or "phòng/căn ×" in low
+            or "chưa đủ chỗ" in low
+            or "không đủ chỗ" in low
+        ):
+            _record("CAPACITY", "CAPACITY", msg)
+            matched = True
+        if (
+            "vượt ngân sách" in low
+            or "vượt quá ngân sách" in low
+            or "ngân sách chưa đủ" in low
+            or "ngân sách hoạt động còn lại không đủ" in low
+            or ("chi phí dự kiến" in low and "ngân sách" in low and "vượt" in low)
+        ):
+            _record("BUDGET", "BUDGET", msg)
+            matched = True
+        if "giờ kết thúc hoạt động trong ngày" in low or "giới hạn kết thúc ngày" in low:
+            _record("TIME", "DAILY_CUTOFF", msg)
+            matched = True
+        elif "chặng trở về" in low or "chuyến về" in low or "tập trung xe về" in low or "tập trung khởi hành" in low:
+            _record("TIME", "RETURN_TRANSPORT", msg)
+            matched = True
+        elif "nhận phòng" in low or "trả phòng" in low:
+            _record("TIME", "CHECKIN_CHECKOUT", msg)
+            matched = True
+        elif "ngoài giờ mở cửa" in low or "đóng cửa" in low:
+            _record("TIME", "OPENING_HOURS", msg)
+            matched = True
+        elif (
+            "không đủ thời gian di chuyển" in low
+            or "trùng giờ" in low
+            or "ngoài khung giờ hoạt động" in low
+            or "trùng với lịch cố định" in low
+            or "ngày chỉ di chuyển" in low
+            or "trước khi đến điểm du lịch" in low
+            or "ngoài hoặc bắc qua" in low
+        ):
+            _record("TIME", "INSUFFICIENT_TIME", msg)
+            matched = True
+        if "thiếu địa điểm bắt buộc" in low or "địa điểm đã bị loại" in low:
+            _record("CATALOG", "REQUIRED_PLACE", msg)
+            matched = True
+        elif "không tìm thấy điểm" in low or "chưa được xác minh" in low:
+            _record("CATALOG", "CATALOG", msg)
+            matched = True
+        if not matched:
+            _record("OTHER", "OTHER", msg)
+
+    if len(top_groups) >= 2 or "OTHER" in top_groups:
+        return "INFEASIBLE_MULTI_CONSTRAINT", cleaned[0]
+    if top_groups == {"CAPACITY"}:
+        return "ACCOMMODATION_CAPACITY_INSUFFICIENT", first_by_family["CAPACITY"]
+    if top_groups == {"BUDGET"}:
+        is_logi = isinstance(activity_budget, Mapping) and bool(activity_budget.get("logistics_exceeds_budget"))
+        return ("BUDGET_EXCEEDED_LOGISTICS" if is_logi else "BUDGET_INSUFFICIENT"), first_by_family["BUDGET"]
+    if top_groups == {"CATALOG"}:
+        if "REQUIRED_PLACE" in sub_families:
+            return "REQUIRED_PLACE_INVALID", first_by_family["REQUIRED_PLACE"]
+        return "INSUFFICIENT_PLACES", first_by_family["CATALOG"]
+    if top_groups == {"TIME"}:
+        if sub_families == {"DAILY_CUTOFF"}:
+            return "DAILY_CUTOFF_EXCEEDED", first_by_family["DAILY_CUTOFF"]
+        if sub_families == {"RETURN_TRANSPORT"}:
+            return "RETURN_TRANSPORT_CONFLICT", first_by_family["RETURN_TRANSPORT"]
+        if sub_families == {"CHECKIN_CHECKOUT"}:
+            return "CHECKIN_CHECKOUT_CONFLICT", first_by_family["CHECKIN_CHECKOUT"]
+        if sub_families == {"OPENING_HOURS"}:
+            return "OUTSIDE_OPENING_HOURS", first_by_family["OPENING_HOURS"]
+        return "INSUFFICIENT_TIME", first_by_family["TIME"]
+    return "INFEASIBLE_MULTI_CONSTRAINT", cleaned[0]
 
 
 def _snap_up_5(minutes: int) -> int:
@@ -456,8 +676,11 @@ def _find_slot_in_day(
     duration_mins: int,
     min_start: int = 0,
     max_end: int = DEFAULT_DAILY_ACTIVITY_END_MINS,
+    fixed_nodes: Sequence[Mapping[str, Any]] = (),
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int] | None = None,
+    extra_buffer_mins: int = 5,
 ) -> tuple[int, int] | None:
-    """Find a deterministic, conflict-free [start_m, end_m) fitting window, opening hours, and travel buffers."""
+    """Find a deterministic, conflict-free [start_m, end_m) fitting window, opening hours, fixed-event transitions, and stop travel buffers."""
     dur = max(_MIN_SLOT_DURATION_MINS, min(180, duration_mins))
     day_open_ivs = available_intervals_for_day(place, visit_date)
     if day_open_ivs is not None and len(day_open_ivs) == 0:
@@ -478,14 +701,57 @@ def _find_slot_in_day(
     if not candidate_spans:
         return None
 
+    # Subtract FIXED<->STOP transition blocks (checkout, checkin, return meeting/transport, overnight buses) without double-counting buffers
+    fixed_blocks = _fixed_blocked_intervals_for_place_on_day(
+        place_coords,
+        fixed_nodes,
+        visit_date,
+        route_lookup=route_lookup,
+        extra_buffer_mins=extra_buffer_mins,
+    )
+    if fixed_blocks:
+        trimmed_spans: list[tuple[int, int]] = []
+        for sa, sb in candidate_spans:
+            segs = [(sa, sb)]
+            for blk_s, blk_e in fixed_blocks:
+                nxt_segs: list[tuple[int, int]] = []
+                for fa, fb in segs:
+                    if blk_e <= fa or blk_s >= fb:
+                        nxt_segs.append((fa, fb))
+                    else:
+                        if fa < blk_s:
+                            nxt_segs.append((fa, blk_s))
+                        if blk_e < fb:
+                            nxt_segs.append((blk_e, fb))
+                segs = nxt_segs
+            for fa, fb in segs:
+                if fb - fa >= _MIN_SLOT_DURATION_MINS:
+                    trimmed_spans.append((fa, fb))
+        candidate_spans = trimmed_spans
+        if not candidate_spans:
+            return None
+
     sorted_existing = sorted(existing_stops, key=lambda s: (s.start_m, s.end_m))
+    snap_grid = extra_buffer_mins > 0
     # Build free sub-intervals around existing stops with geographic travel buffers
     free_slots: list[tuple[int, int]] = []
     for sa, sb in candidate_spans:
         segs = [(sa, sb)]
         for ex in sorted_existing:
-            buf_before = _estimate_travel_mins(place_coords, ex.coords)
-            buf_after = _estimate_travel_mins(ex.coords, place_coords)
+            buf_before = _estimate_travel_mins(
+                place_coords,
+                ex.coords,
+                route_lookup=route_lookup,
+                extra_buffer_mins=extra_buffer_mins,
+                snap_5=snap_grid,
+            )
+            buf_after = _estimate_travel_mins(
+                ex.coords,
+                place_coords,
+                route_lookup=route_lookup,
+                extra_buffer_mins=extra_buffer_mins,
+                snap_5=snap_grid,
+            )
             blk_s = ex.start_m - buf_before
             blk_e = ex.end_m + buf_after
             nxt: list[tuple[int, int]] = []
@@ -579,6 +845,9 @@ def _select_best_candidate_for_slot(
     prefer_cafe: bool = False,
     anchor_coords: tuple[float, float] | None = None,
     allow_lodging: bool = False,
+    fixed_nodes: Sequence[Mapping[str, Any]] = (),
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int] | None = None,
+    extra_buffer_mins: int = 5,
 ) -> tuple[dict[str, Any], int, int] | None:
     """Pick the best deterministic candidate fitting slot, opening hours, clustering, and budget."""
     tag_set = {normalized(t) for t in preferred_tags if t}
@@ -629,6 +898,9 @@ def _select_best_candidate_for_slot(
             duration_mins=dur,
             min_start=min_start,
             max_end=max_end,
+            fixed_nodes=fixed_nodes,
+            route_lookup=route_lookup,
+            extra_buffer_mins=extra_buffer_mins,
         )
         if slot is None:
             continue
@@ -684,6 +956,7 @@ def repair_gemini_draft(
     activity_budget_cap: Decimal | None,
     meals_reserve_cap: Decimal,
     meals_inc_itinerary_food: bool,
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int] | None = None,
 ) -> tuple[PlanningResponse | None, int]:
     """Deterministically repair a structurally recoverable Gemini draft without calling Gemini.
 
@@ -717,7 +990,7 @@ def repair_gemini_draft(
     if not candidates or required - raw_by_id.keys():
         return None, 0
 
-    fixed_by_day = _parse_fixed_event_boundaries_by_day(context.get("fixed_events"), start_date, expected_days)
+    fixed_nodes = _build_trip_fixed_nodes_from_context(context, start_date, expected_days)
     morning_floor, _ = parse_morning_preferences(context.get("user_notes"))
     active_days = [d for d in range(1, expected_days + 1) if d not in effective_no_activity_days]
 
@@ -734,7 +1007,7 @@ def repair_gemini_draft(
             raw_stops_by_day[day_num].extend(st for st in stops_list if isinstance(st, Mapping))
 
     for attempt_idx in range(1, _MAX_REPAIR_ATTEMPTS + 1):
-        margin = _DEFAULT_OFFSITE_BUFFER_MINS if attempt_idx == 1 else 0
+        extra_buf = 5 if attempt_idx == 1 else 0
         placed_by_day: dict[int, list[_PlacedStop]] = {d: [] for d in range(1, expected_days + 1)}
         all_placed: list[_PlacedStop] = []
         used_global: set[str] = set()
@@ -743,8 +1016,7 @@ def repair_gemini_draft(
         # Pass 1: Keep all strictly valid stops from the Gemini draft; record slots needing repair.
         for d in active_days:
             vd = trip_day_date(start_date, d)
-            raw_win = list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]
-            day_win = _apply_fixed_event_margins(raw_win, fixed_by_day.get(d, ()), margin_mins=margin)
+            day_win = [(a, b) for a, b in (list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]) if a < b]
             used_today: set[str] = set()
             for raw_st in raw_stops_by_day.get(d, ()):
                 pid = str(raw_st.get("place_id") or "").strip()
@@ -766,17 +1038,27 @@ def repair_gemini_draft(
                     continue
 
                 cost_min, is_slb, is_food_flag = _place_cost_tuple(place, party_size=party_size, managed_accom_ids=managed_accom_ids)
-                # Check if original slot is already valid & within budget + travel buffers
+                # Check if original slot is already valid & within budget + fixed-event & stop travel buffers
                 slot_ok = False
                 if s_m >= 0 and e_m > s_m and e_m <= cutoff_mins and any(a <= s_m < e_m <= b for a, b in day_win):
                     if opening_hours_fit(place, s_m, e_m, visit_date=vd) is not False:
                         coords = _coordinates(place)
+                        fixed_blks = _fixed_blocked_intervals_for_place_on_day(
+                            coords,
+                            fixed_nodes,
+                            vd,
+                            route_lookup=route_lookup,
+                            extra_buffer_mins=extra_buf,
+                        )
+                        conflicts_fixed = any(not (e_m <= bs or s_m >= be) for bs, be in fixed_blks)
                         conflicts_existing = any(
-                            not (e_m + _estimate_travel_mins(coords, ex.coords) <= ex.start_m
-                                 or ex.end_m + _estimate_travel_mins(ex.coords, coords) <= s_m)
+                            not (
+                                e_m + _estimate_travel_mins(coords, ex.coords, route_lookup=route_lookup, extra_buffer_mins=extra_buf, snap_5=(extra_buf > 0)) <= ex.start_m
+                                or ex.end_m + _estimate_travel_mins(ex.coords, coords, route_lookup=route_lookup, extra_buffer_mins=extra_buf, snap_5=(extra_buf > 0)) <= s_m
+                            )
                             for ex in placed_by_day[d]
                         )
-                        if not conflicts_existing:
+                        if not conflicts_fixed and not conflicts_existing:
                             cand_stop = _PlacedStop(
                                 place_id=pid,
                                 start_m=s_m,
@@ -812,6 +1094,9 @@ def repair_gemini_draft(
                         duration_mins=_place_duration_mins(place, default_mins=desired_dur),
                         min_start=max(morning_floor, day_win[0][0]) if (day_win and day_win[-1][1] - max(morning_floor, day_win[0][0]) >= _MIN_SLOT_DURATION_MINS) else (day_win[0][0] if day_win else morning_floor),
                         max_end=cutoff_mins,
+                        fixed_nodes=fixed_nodes,
+                        route_lookup=route_lookup,
+                        extra_buffer_mins=extra_buf,
                     )
                     if resched is not None:
                         cand_stop = _PlacedStop(
@@ -850,8 +1135,7 @@ def repair_gemini_draft(
             placed_req = False
             for d in active_days:
                 vd = trip_day_date(start_date, d)
-                raw_win = list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]
-                day_win = _apply_fixed_event_margins(raw_win, fixed_by_day.get(d, ()), margin_mins=margin)
+                day_win = [(a, b) for a, b in (list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]) if a < b]
                 slot = _find_slot_in_day(
                     rplace,
                     day_windows=day_win,
@@ -861,6 +1145,9 @@ def repair_gemini_draft(
                     duration_mins=_place_duration_mins(rplace),
                     min_start=0,
                     max_end=cutoff_mins,
+                    fixed_nodes=fixed_nodes,
+                    route_lookup=route_lookup,
+                    extra_buffer_mins=extra_buf,
                 )
                 if slot is None:
                     continue
@@ -891,8 +1178,7 @@ def repair_gemini_draft(
         # Pass 3: Replace invalid stops with trusted candidates + ensure every active day has >= 1 stop.
         for d, desired_s, desired_dur, pref_food, pref_cafe in needs_replacement:
             vd = trip_day_date(start_date, d)
-            raw_win = list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]
-            day_win = _apply_fixed_event_margins(raw_win, fixed_by_day.get(d, ()), margin_mins=margin)
+            day_win = [(a, b) for a, b in (list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]) if a < b]
             used_today = {s.place_id for s in placed_by_day[d]}
             anchor = placed_by_day[d][-1].coords if placed_by_day[d] else _coordinates(context.get("location_anchor"))
             pick = _select_best_candidate_for_slot(
@@ -916,6 +1202,9 @@ def repair_gemini_draft(
                 prefer_food=pref_food,
                 prefer_cafe=pref_cafe,
                 anchor_coords=anchor,
+                fixed_nodes=fixed_nodes,
+                route_lookup=route_lookup,
+                extra_buffer_mins=extra_buf,
             )
             if pick is not None:
                 p, sm, em = pick
@@ -935,8 +1224,7 @@ def repair_gemini_draft(
             if placed_by_day[d]:
                 continue
             vd = trip_day_date(start_date, d)
-            raw_win = list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]
-            day_win = _apply_fixed_event_margins(raw_win, fixed_by_day.get(d, ()), margin_mins=margin)
+            day_win = [(a, b) for a, b in (list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]) if a < b]
             pick = _select_best_candidate_for_slot(
                 candidates,
                 day_num=d,
@@ -957,6 +1245,9 @@ def repair_gemini_draft(
                 meals_inc_itinerary_food=meals_inc_itinerary_food,
                 anchor_coords=_coordinates(context.get("location_anchor")),
                 allow_lodging=(attempt_idx == _MAX_REPAIR_ATTEMPTS),
+                fixed_nodes=fixed_nodes,
+                route_lookup=route_lookup,
+                extra_buffer_mins=extra_buf,
             )
             if pick is not None:
                 p, sm, em = pick
@@ -1067,11 +1358,19 @@ def build_local_catalog_plan(
     meals_reserve_cap: Decimal,
     meals_inc_itinerary_food: bool,
     custom_day_skeletons: Sequence[Mapping[str, Any]] | None = None,
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int] | None = None,
+    failure_meta_sink: dict[str, Any] | None = None,
 ) -> tuple[PlanningResponse | None, str | None]:
     """Independent deterministic catalog-based planner (also powers Stage D template realization).
 
     Returns (validated PlanningResponse, None) on success, or (None, specific_vietnamese_reason).
     """
+    def _record_failure(code: str, msg: str) -> tuple[None, str]:
+        if failure_meta_sink is not None:
+            failure_meta_sink["reason_code"] = code
+            failure_meta_sink["message"] = msg
+        return None, msg
+
     start_date = coerce_visit_date(context.get("start_date"))
     raw_party = context.get("party_size", 1)
     party_size = raw_party if (isinstance(raw_party, int) and not isinstance(raw_party, bool) and raw_party >= 1) else 1
@@ -1086,20 +1385,30 @@ def build_local_catalog_plan(
     )
     active_days = [d for d in range(1, expected_days + 1) if d not in effective_no_activity_days]
     if not active_days:
-        return None, f"Không còn khung giờ tham quan hợp lệ trước giờ kết thúc ngày ({format_end_clock(cutoff_mins)})."
+        return _record_failure(
+            "DAILY_CUTOFF_EXCEEDED" if cutoff_empty_days else "INSUFFICIENT_TIME",
+            f"Không còn khung giờ tham quan hợp lệ trước giờ kết thúc ngày ({format_end_clock(cutoff_mins)}).",
+        )
     if not candidates:
-        return None, "Chưa đủ địa điểm đã xác minh trong danh mục phù hợp với ngày và khung giờ của chuyến đi."
+        return _record_failure(
+            "INSUFFICIENT_PLACES",
+            "Chưa đủ địa điểm đã xác minh trong danh mục phù hợp với ngày và khung giờ của chuyến đi.",
+        )
     missing_required_catalog = required - raw_by_id.keys()
     if missing_required_catalog:
-        return None, "Một hoặc nhiều địa điểm bắt buộc không có sẵn hoặc bị loại trừ trong danh mục xác minh."
+        return _record_failure(
+            "REQUIRED_PLACE_INVALID",
+            "Một hoặc nhiều địa điểm bắt buộc không có sẵn hoặc bị loại trừ trong danh mục xác minh.",
+        )
 
-    fixed_by_day = _parse_fixed_event_boundaries_by_day(context.get("fixed_events"), start_date, expected_days)
+    fixed_nodes = _build_trip_fixed_nodes_from_context(context, start_date, expected_days)
     morning_floor, wants_sunrise = parse_morning_preferences(context.get("user_notes"))
     anchor_default = _coordinates(context.get("location_anchor"))
 
-    # Two bounded attempts: attempt 1 with full off-site fixed-event margins; attempt 2 with relaxed 0m margins for tight windows.
-    last_failure_reason = "Không thể xếp lịch trình hợp lệ thỏa mãn đồng thời khung giờ, giờ mở cửa và ngân sách."
-    for margin_mins in (_DEFAULT_OFFSITE_BUFFER_MINS, 0):
+    # Two bounded passes: pass 1 with +5m route cushion; pass 2 with exact 0m extra cushion (still enforcing exact travel time!).
+    last_failure_code = "INFEASIBLE_MULTI_CONSTRAINT"
+    last_failure_reason = "Chưa tìm được lịch trình hợp lệ thỏa mãn đồng thời khung giờ di chuyển và giờ mở cửa."
+    for extra_buf in (5, 0):
         placed_by_day: dict[int, list[_PlacedStop]] = {d: [] for d in range(1, expected_days + 1)}
         all_placed: list[_PlacedStop] = []
         used_global: set[str] = set()
@@ -1110,10 +1419,10 @@ def build_local_catalog_plan(
             rplace = raw_by_id[rpid]
             c_min, is_slb, is_food_flag = _place_cost_tuple(rplace, party_size=party_size, managed_accom_ids=managed_accom_ids)
             placed_req = False
+            any_slot_found = False
             for d in active_days:
                 vd = trip_day_date(start_date, d)
-                raw_win = list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]
-                day_win = _apply_fixed_event_margins(raw_win, fixed_by_day.get(d, ()), margin_mins=margin_mins)
+                day_win = [(a, b) for a, b in (list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]) if a < b]
                 slot = _find_slot_in_day(
                     rplace,
                     day_windows=day_win,
@@ -1123,9 +1432,13 @@ def build_local_catalog_plan(
                     duration_mins=_place_duration_mins(rplace),
                     min_start=0,
                     max_end=cutoff_mins,
+                    fixed_nodes=fixed_nodes,
+                    route_lookup=route_lookup,
+                    extra_buffer_mins=extra_buf,
                 )
                 if slot is None:
                     continue
+                any_slot_found = True
                 st = _PlacedStop(
                     place_id=rpid, start_m=slot[0], end_m=slot[1],
                     ai_reason=_grounded_reason_vi(rplace),
@@ -1145,10 +1458,14 @@ def build_local_catalog_plan(
                     break
             if not placed_req:
                 req_failed = True
-                last_failure_reason = (
-                    "Không thể xếp địa điểm bắt buộc vào khung giờ mở cửa, lịch di chuyển và ngân sách hiện tại. "
-                    "Hãy kiểm tra lại giờ mở cửa, ngày đi hoặc ngân sách."
-                )
+                if any_slot_found:
+                    last_failure_code = "REQUIRED_PLACES_OVER_BUDGET"
+                    last_failure_reason = "Ngân sách hoạt động còn lại không đủ cho các địa điểm bắt buộc đã chọn."
+                else:
+                    last_failure_code = "INSUFFICIENT_TIME"
+                    last_failure_reason = (
+                        "Không thể xếp địa điểm bắt buộc vào khung giờ mở cửa và khoảng thời gian di chuyển hiện tại."
+                    )
                 break
         if req_failed:
             continue
@@ -1156,8 +1473,7 @@ def build_local_catalog_plan(
         # Step 2: Fill each active day's morning / lunch / afternoon (post-check-in) / evening sessions
         for active_idx, d in enumerate(active_days):
             vd = trip_day_date(start_date, d)
-            raw_win = list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]
-            day_win = _apply_fixed_event_margins(raw_win, fixed_by_day.get(d, ()), margin_mins=margin_mins)
+            day_win = [(a, b) for a, b in (list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]) if a < b]
             if not day_win:
                 continue
 
@@ -1218,6 +1534,9 @@ def build_local_catalog_plan(
                     prefer_food=bool(sess.get("prefer_food")),
                     prefer_cafe=bool(sess.get("prefer_cafe")),
                     anchor_coords=anchor,
+                    fixed_nodes=fixed_nodes,
+                    route_lookup=route_lookup,
+                    extra_buffer_mins=extra_buf,
                 )
                 if pick is not None:
                     p, sm, em = pick
@@ -1253,7 +1572,10 @@ def build_local_catalog_plan(
                     meals_reserve_cap=meals_reserve_cap,
                     meals_inc_itinerary_food=meals_inc_itinerary_food,
                     anchor_coords=anchor_default,
-                    allow_lodging=(margin_mins == 0),
+                    allow_lodging=(extra_buf == 0),
+                    fixed_nodes=fixed_nodes,
+                    route_lookup=route_lookup,
+                    extra_buffer_mins=extra_buf,
                 )
                 if pick_any is not None:
                     p, sm, em = pick_any
@@ -1269,11 +1591,60 @@ def build_local_catalog_plan(
                     used_global.add(p["id"])
 
         # Step 3: Validate strictly with the exact same production validator as Gemini
-        if any(not placed_by_day[d] for d in active_days):
-            last_failure_reason = (
-                "Không đủ địa điểm mở cửa phù hợp với khung giờ và ngân sách cho tất cả các ngày tham quan. "
-                "Hãy điều chỉnh giờ di chuyển, tăng ngân sách hoặc nới rộng sở thích."
-            )
+        empty_active = [d for d in active_days if not placed_by_day[d]]
+        if empty_active:
+            # Determine with concrete evidence whether budget or time/hours prevented filling empty_active
+            budget_blocked_days = 0
+            time_blocked_days = 0
+            for d_empty in empty_active:
+                vd_e = trip_day_date(start_date, d_empty)
+                dw_e = [(a, b) for a, b in (list(windows.get(d_empty, ())) if windows is not None else [(0, cutoff_mins)]) if a < b]
+                unbounded_pick = (
+                    _select_best_candidate_for_slot(
+                        candidates,
+                        day_num=d_empty,
+                        day_windows=dw_e,
+                        existing_day_stops=placed_by_day[d_empty],
+                        all_placed_stops=all_placed,
+                        used_global=used_global,
+                        used_today=set(),
+                        visit_date=vd_e,
+                        desired_start=None,
+                        duration_mins=60,
+                        min_start=dw_e[0][0] if dw_e else 0,
+                        max_end=cutoff_mins,
+                        party_size=party_size,
+                        managed_accom_ids=managed_accom_ids,
+                        activity_budget_cap=None,
+                        meals_reserve_cap=meals_reserve_cap,
+                        meals_inc_itinerary_food=meals_inc_itinerary_food,
+                        anchor_coords=anchor_default,
+                        allow_lodging=True,
+                        fixed_nodes=fixed_nodes,
+                        route_lookup=route_lookup,
+                        extra_buffer_mins=0,
+                    )
+                    if (dw_e and activity_budget_cap is not None)
+                    else None
+                )
+                if unbounded_pick is not None:
+                    budget_blocked_days += 1
+                else:
+                    time_blocked_days += 1
+
+            if budget_blocked_days > 0 and time_blocked_days == 0:
+                last_failure_code = "BUDGET_INSUFFICIENT"
+                last_failure_reason = "Ngân sách còn lại sau phương tiện và lưu trú chưa đủ cho các điểm tham quan phù hợp."
+            elif time_blocked_days > 0 and budget_blocked_days == 0:
+                last_failure_code = "INSUFFICIENT_TIME"
+                last_failure_reason = (
+                    "Khung giờ rảnh và thời gian di chuyển giữa các mốc cố định chưa đủ để xếp điểm tham quan mở cửa phù hợp."
+                )
+            else:
+                last_failure_code = "INFEASIBLE_MULTI_CONSTRAINT"
+                last_failure_reason = (
+                    "Chưa tìm được lịch trình thỏa mãn đồng thời khung giờ di chuyển, giờ mở cửa và ngân sách hiện tại."
+                )
             continue
 
         candidate_json = _placed_days_to_json(placed_by_day, expected_days)
@@ -1297,14 +1668,28 @@ def build_local_catalog_plan(
                 meals_inc_itinerary_food=meals_inc_itinerary_food,
             )
             return validated, None
-        except (_PlanValidationError, KeyError, IndexError, AttributeError, TypeError, ValueError) as exc:
-            last_failure_reason = (
-                "Không thể xếp lịch trình hợp lệ thỏa mãn đồng thời khung giờ, giờ mở cửa và ngân sách còn lại."
-            )
-            logger.debug("Local catalog planner attempt (margin=%d) rejected by validator: %s", margin_mins, type(exc).__name__)
+        except _PlanValidationError as exc:
+            if exc.reason_code == "EXCEEDS_ACTIVITY_BUDGET":
+                last_failure_code = "BUDGET_INSUFFICIENT"
+                last_failure_reason = "Tổng chi phí các điểm tham quan vượt phần ngân sách còn lại của chuyến đi."
+            elif exc.reason_code == "OUTSIDE_OPENING_HOURS":
+                last_failure_code = "OUTSIDE_OPENING_HOURS"
+                last_failure_reason = "Các điểm tham quan phù hợp hiện không mở cửa trong khung giờ rảnh của chuyến đi."
+            elif exc.reason_code == "OUTSIDE_ACTIVITY_WINDOW":
+                last_failure_code = "INSUFFICIENT_TIME"
+                last_failure_reason = "Khung giờ hoạt động khả dụng không đủ để xếp lịch tham quan hợp lệ."
+            else:
+                last_failure_code = "INFEASIBLE_MULTI_CONSTRAINT"
+                last_failure_reason = "Chưa tìm được lịch trình hợp lệ thỏa mãn đồng thời các ràng buộc hiện tại."
+            logger.debug("Local catalog planner attempt (extra_buf=%d) rejected by validator: %s", extra_buf, exc.reason_code)
+            continue
+        except (KeyError, IndexError, AttributeError, TypeError, ValueError) as exc:
+            last_failure_code = "INFEASIBLE_MULTI_CONSTRAINT"
+            last_failure_reason = "Chưa tìm được lịch trình hợp lệ thỏa mãn đồng thời các ràng buộc hiện tại."
+            logger.debug("Local catalog planner attempt (extra_buf=%d) rejected by validator: %s", extra_buf, type(exc).__name__)
             continue
 
-    return None, last_failure_reason
+    return _record_failure(last_failure_code, last_failure_reason)
 
 
 # ---------------------------------------------------------------------------
@@ -1369,6 +1754,8 @@ def build_curated_template_plan(
     activity_budget_cap: Decimal | None,
     meals_reserve_cap: Decimal,
     meals_inc_itinerary_food: bool,
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int] | None = None,
+    failure_meta_sink: dict[str, Any] | None = None,
 ) -> tuple[PlanningResponse | None, str | None, str | None]:
     """Adapt a curated destination skeleton dynamically to the verified live catalog and revalidate."""
     active_days_count = max(1, expected_days - len(effective_no_activity_days))
@@ -1393,8 +1780,301 @@ def build_curated_template_plan(
         meals_reserve_cap=meals_reserve_cap,
         meals_inc_itinerary_food=meals_inc_itinerary_food,
         custom_day_skeletons=days_skel,
+        route_lookup=route_lookup,
+        failure_meta_sink=failure_meta_sink,
     )
     return resp, str(tmpl.get("template_id") or ""), err
+
+
+async def _warm_route_lookup_for_plan(
+    resp: PlanningResponse,
+    *,
+    raw_places_by_id: Mapping[str, Mapping[str, Any]],
+    fixed_nodes: Sequence[Mapping[str, Any]],
+    start_date: date | None,
+    route_provider: Callable[..., Awaitable[dict[str, Any]]] | None,
+    route_lookup: dict[tuple[tuple[float, float], tuple[float, float]], int],
+) -> bool:
+    """Query route_provider only for actual adjacent legs of ``resp``. Returns True if any new route duration exceeded estimate."""
+    if route_provider is None or resp.plan is None:
+        return False
+
+    pairs: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    stop_nodes: list[dict[str, Any]] = []
+
+    for day in resp.plan.days:
+        day_d = trip_day_date(start_date, day.day_number)
+        day_origin = datetime.combine(day_d, time.min, tzinfo=_LOCAL_TZ) if day_d is not None else None
+        prev_coords: tuple[float, float] | None = None
+        for idx, st in enumerate(day.stops):
+            pl = raw_places_by_id.get(st.place_id)
+            c = _coordinates(pl)
+            if prev_coords is not None and c is not None and haversine_km(prev_coords, c) > _SAME_LOCATION_KM:
+                pairs.append((prev_coords, c))
+            prev_coords = c
+            if day_origin is not None:
+                try:
+                    sm, em = _minutes(st.start_time), _minutes(st.end_time)
+                except ValueError:
+                    continue
+                stop_nodes.append({
+                    "kind": "STOP",
+                    "start_at": day_origin + timedelta(minutes=sm),
+                    "end_at": day_origin + timedelta(minutes=em),
+                    "start_coords": c,
+                    "end_coords": c,
+                })
+
+    if fixed_nodes and stop_nodes:
+        merged = sorted(
+            [*fixed_nodes, *stop_nodes],
+            key=lambda item: (item["start_at"], item["end_at"], 0 if item.get("kind") == "FIXED" else 1),
+        )
+        for prev_n, next_n in zip(merged, merged[1:]):
+            if prev_n.get("kind") == "STOP" and next_n.get("kind") == "STOP":
+                continue
+            a_c, b_c = prev_n.get("end_coords"), next_n.get("start_coords")
+            if a_c is not None and b_c is not None and haversine_km(a_c, b_c) > _SAME_LOCATION_KM:
+                pairs.append((a_c, b_c))
+
+    changed = False
+    for a_c, b_c in dict.fromkeys(pairs):
+        if (a_c, b_c) in route_lookup:
+            continue
+        try:
+            r = await route_provider(a_c, b_c, "driving")
+            dur_val = _price(r.get("duration_mins"))
+            if dur_val is None or _price(r.get("distance_km")) is None:
+                raise ValueError("Missing route measurements")
+            exact_mins = max(1, math.ceil(float(dur_val)))
+        except Exception:
+            est = estimate_route(a_c, b_c)
+            exact_mins = max(1, math.ceil(float(est.get("duration_mins") or 10)))
+        est_default = max(1, math.ceil(float(estimate_route(a_c, b_c).get("duration_mins") or 10)))
+        route_lookup[(a_c, b_c)] = exact_mins
+        if exact_mins > est_default:
+            changed = True
+    return changed
+
+
+def _reconcile_plan_optional_stops_for_travel(
+    resp: PlanningResponse,
+    *,
+    context: Mapping[str, Any],
+    allowed_place_ids: set[str],
+    expected_days: int,
+    required: set[str],
+    excluded: set[str],
+    windows: Mapping[int, list[tuple[int, int]]] | None,
+    effective_no_activity_days: set[int],
+    cutoff_empty_days: set[int],
+    cutoff_mins: int,
+    managed_accom_ids: set[str],
+    activity_budget_cap: Decimal | None,
+    meals_reserve_cap: Decimal,
+    meals_inc_itinerary_food: bool,
+    route_lookup: Mapping[tuple[tuple[float, float], tuple[float, float]], int],
+) -> PlanningResponse | None:
+    """When exact route durations reveal a tight-window travel conflict, try shifting, replacing,
+    or dropping optional stops in deterministic order (never moving fixed events, dropping required
+    stops, or relaxing opening hours), then re-validate the entire schedule."""
+    if resp.plan is None:
+        return None
+    start_date = coerce_visit_date(context.get("start_date"))
+    raw_party = context.get("party_size", 1)
+    party_size = raw_party if (isinstance(raw_party, int) and not isinstance(raw_party, bool) and raw_party >= 1) else 1
+    candidates, raw_by_id = _build_verified_candidate_pool(
+        context,
+        allowed_place_ids=allowed_place_ids,
+        excluded_place_ids=excluded,
+        required_place_ids=required,
+        expected_days=expected_days,
+        start_date=start_date,
+        windows=windows,
+    )
+    if not candidates:
+        return None
+    fixed_nodes = _build_trip_fixed_nodes_from_context(context, start_date, expected_days)
+    morning_floor, _ = parse_morning_preferences(context.get("user_notes"))
+    active_days = [d for d in range(1, expected_days + 1) if d not in effective_no_activity_days]
+
+    placed_by_day: dict[int, list[_PlacedStop]] = {d: [] for d in range(1, expected_days + 1)}
+    all_placed: list[_PlacedStop] = []
+    used_global: set[str] = set()
+
+    for day in resp.plan.days:
+        d = day.day_number
+        if d in effective_no_activity_days:
+            continue
+        vd = trip_day_date(start_date, d)
+        day_win = [(a, b) for a, b in (list(windows.get(d, ())) if windows is not None else [(0, cutoff_mins)]) if a < b]
+        # Order: place required stops on this day first so optional stops never crowd out required ones
+        ordered_raw = sorted(day.stops, key=lambda st: (0 if st.place_id in required else 1, _minutes(st.start_time)))
+        for st in ordered_raw:
+            place = raw_by_id.get(st.place_id)
+            if place is None:
+                continue
+            orig_s, orig_e = _minutes(st.start_time), _minutes(st.end_time)
+            dur = max(_MIN_SLOT_DURATION_MINS, min(180, orig_e - orig_s))
+            # 1) Try keeping or shifting this stop within valid windows + exact route gaps + opening hours
+            shifted = _find_slot_in_day(
+                place,
+                day_windows=day_win,
+                existing_stops=placed_by_day[d],
+                visit_date=vd,
+                desired_start=orig_s,
+                duration_mins=dur,
+                min_start=day_win[0][0] if (st.place_id in required or orig_s < morning_floor) else max(day_win[0][0], morning_floor),
+                max_end=cutoff_mins,
+                fixed_nodes=fixed_nodes,
+                route_lookup=route_lookup,
+                extra_buffer_mins=0,
+            )
+            if shifted is not None:
+                c_min, is_slb, is_food_flag = _place_cost_tuple(place, party_size=party_size, managed_accom_ids=managed_accom_ids)
+                cand_st = _PlacedStop(
+                    place_id=st.place_id,
+                    start_m=shifted[0],
+                    end_m=shifted[1],
+                    ai_reason=st.ai_reason,
+                    coords=_coordinates(place),
+                    cost_min=c_min,
+                    is_strict_lb=is_slb,
+                    is_food=is_food_flag,
+                    is_required=st.place_id in required,
+                    is_managed_accom=st.place_id in managed_accom_ids,
+                )
+                if _within_activity_budget(
+                    [*all_placed, cand_st],
+                    activity_budget_cap=activity_budget_cap,
+                    meals_reserve_cap=meals_reserve_cap,
+                    meals_inc_itinerary_food=meals_inc_itinerary_food,
+                ):
+                    placed_by_day[d].append(cand_st)
+                    all_placed.append(cand_st)
+                    used_global.add(st.place_id)
+                    continue
+
+            if st.place_id in required:
+                return None
+
+            # 2) Optional stop doesn't fit: try replacing with a closer candidate that fits exact route gaps
+            used_today = {x.place_id for x in placed_by_day[d]}
+            anchor = placed_by_day[d][-1].coords if placed_by_day[d] else _coordinates(context.get("location_anchor"))
+            repl = _select_best_candidate_for_slot(
+                candidates,
+                day_num=d,
+                day_windows=day_win,
+                existing_day_stops=placed_by_day[d],
+                all_placed_stops=all_placed,
+                used_global=used_global,
+                used_today=used_today,
+                visit_date=vd,
+                desired_start=orig_s,
+                duration_mins=dur,
+                min_start=day_win[0][0] if orig_s < morning_floor else max(day_win[0][0], morning_floor),
+                max_end=cutoff_mins,
+                party_size=party_size,
+                managed_accom_ids=managed_accom_ids,
+                activity_budget_cap=activity_budget_cap,
+                meals_reserve_cap=meals_reserve_cap,
+                meals_inc_itinerary_food=meals_inc_itinerary_food,
+                prefer_food=_is_food(place),
+                prefer_cafe=_is_cafe(place),
+                anchor_coords=anchor,
+                fixed_nodes=fixed_nodes,
+                route_lookup=route_lookup,
+                extra_buffer_mins=0,
+            )
+            if repl is not None:
+                rp, rsm, rem = repl
+                c_min, is_slb, is_food_flag = _place_cost_tuple(rp, party_size=party_size, managed_accom_ids=managed_accom_ids)
+                repl_st = _PlacedStop(
+                    place_id=rp["id"],
+                    start_m=rsm,
+                    end_m=rem,
+                    ai_reason=_grounded_reason_vi(rp),
+                    coords=_coordinates(rp),
+                    cost_min=c_min,
+                    is_strict_lb=is_slb,
+                    is_food=is_food_flag,
+                    is_required=False,
+                    is_managed_accom=rp["id"] in managed_accom_ids,
+                )
+                placed_by_day[d].append(repl_st)
+                all_placed.append(repl_st)
+                used_global.add(rp["id"])
+            # 3) Otherwise drop this optional stop cleanly (if day still has >= 1 stop, or fill 1 stop below)
+
+        if not placed_by_day[d] and day_win:
+            pick_one = _select_best_candidate_for_slot(
+                candidates,
+                day_num=d,
+                day_windows=day_win,
+                existing_day_stops=placed_by_day[d],
+                all_placed_stops=all_placed,
+                used_global=used_global,
+                used_today=set(),
+                visit_date=vd,
+                desired_start=None,
+                duration_mins=60,
+                min_start=day_win[0][0],
+                max_end=cutoff_mins,
+                party_size=party_size,
+                managed_accom_ids=managed_accom_ids,
+                activity_budget_cap=activity_budget_cap,
+                meals_reserve_cap=meals_reserve_cap,
+                meals_inc_itinerary_food=meals_inc_itinerary_food,
+                anchor_coords=_coordinates(context.get("location_anchor")),
+                allow_lodging=True,
+                fixed_nodes=fixed_nodes,
+                route_lookup=route_lookup,
+                extra_buffer_mins=0,
+            )
+            if pick_one is not None:
+                rp, rsm, rem = pick_one
+                c_min, is_slb, is_food_flag = _place_cost_tuple(rp, party_size=party_size, managed_accom_ids=managed_accom_ids)
+                one_st = _PlacedStop(
+                    place_id=rp["id"],
+                    start_m=rsm,
+                    end_m=rem,
+                    ai_reason=_grounded_reason_vi(rp),
+                    coords=_coordinates(rp),
+                    cost_min=c_min,
+                    is_strict_lb=is_slb,
+                    is_food=is_food_flag,
+                    is_required=rp["id"] in required,
+                    is_managed_accom=rp["id"] in managed_accom_ids,
+                )
+                placed_by_day[d].append(one_st)
+                all_placed.append(one_st)
+                used_global.add(rp["id"])
+
+    if any(not placed_by_day[d] for d in active_days) or (required - used_global):
+        return None
+
+    reconciled_json = _placed_days_to_json(placed_by_day, expected_days)
+    try:
+        return validate_plan_draft_against_context(
+            reconciled_json,
+            catalog=raw_by_id,
+            raw_places_by_id=raw_by_id,
+            expected_days=expected_days,
+            start_date=start_date,
+            party_size=party_size,
+            required=required,
+            excluded=excluded,
+            windows=windows,
+            effective_no_activity_days=effective_no_activity_days,
+            cutoff_empty_days=cutoff_empty_days,
+            cutoff_mins=cutoff_mins,
+            managed_accom_ids=managed_accom_ids,
+            activity_budget_cap=activity_budget_cap,
+            meals_reserve_cap=meals_reserve_cap,
+            meals_inc_itinerary_food=meals_inc_itinerary_food,
+        )
+    except (_PlanValidationError, KeyError, IndexError, AttributeError, TypeError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -1409,6 +2089,8 @@ async def generate_reliable_plan(
     excluded_place_ids: set[str] | None = None,
     enable_fallback: bool | None = None,
     post_validator: Callable[[PlanningResponse], Awaitable[str | None]] | None = None,
+    route_provider: Callable[..., Awaitable[dict[str, Any]]] | None = None,
+    post_rejection_sink: dict[str, Any] | None = None,
 ) -> ReliablePlanResult:
     """Run Stage A (Gemini) -> Stage B (Local Repair) -> Stage C (Catalog Planner) -> Stage D (Curated Template).
 
@@ -1458,7 +2140,13 @@ async def generate_reliable_plan(
             diag["infeasible_reason_code"] = infeasible_reason_code
         return diag
 
-    def _infer_infeasible_reason_code(reason_text: str | None) -> str:
+    def _infer_infeasible_reason_code(
+        reason_text: str | None,
+        *,
+        structured_code: str | None = None,
+    ) -> str:
+        if structured_code:
+            return structured_code
         ab = context.get("activity_budget_vnd")
         if isinstance(ab, Mapping) and ab.get("logistics_exceeds_budget"):
             return "BUDGET_EXCEEDED_LOGISTICS"
@@ -1469,9 +2157,73 @@ async def generate_reliable_plan(
             return "EMPTY_CATALOG"
         if required - outcome.catalog.keys():
             return "REQUIRED_PLACE_INVALID"
-        if "ngân sách" in low or "chi phí" in low:
+        if "đồng thời" in low:
+            return "INFEASIBLE_MULTI_CONSTRAINT"
+        if "sức chứa" in low or "chưa đủ chỗ" in low or "không đủ chỗ" in low:
+            return "ACCOMMODATION_CAPACITY_INSUFFICIENT"
+        if (
+            "vượt ngân sách" in low
+            or "ngân sách chưa đủ" in low
+            or "ngân sách còn lại" in low
+            or "ngân sách hoạt động còn lại không đủ" in low
+        ):
             return "BUDGET_INSUFFICIENT"
+        if "giờ mở cửa" in low and "ngân sách" not in low:
+            return "OUTSIDE_OPENING_HOURS"
+        if ("khung giờ" in low or "thời gian di chuyển" in low) and "ngân sách" not in low:
+            return "INSUFFICIENT_TIME"
         return "INFEASIBLE_MULTI_CONSTRAINT"
+
+    start_date_ctx = coerce_visit_date(context.get("start_date"))
+    fixed_nodes_ctx = _build_trip_fixed_nodes_from_context(context, start_date_ctx, expected_days)
+    route_lookup: dict[tuple[tuple[float, float], tuple[float, float]], int] = {}
+
+    async def _validate_or_reconcile_candidate(cand_resp: PlanningResponse) -> tuple[PlanningResponse | None, str | None]:
+        """Warm exact route times for cand_resp; if post_validator fails on travel gaps, reconcile optional stops and re-check."""
+        await _warm_route_lookup_for_plan(
+            cand_resp,
+            raw_places_by_id=outcome.raw_places_by_id,
+            fixed_nodes=fixed_nodes_ctx,
+            start_date=start_date_ctx,
+            route_provider=route_provider,
+            route_lookup=route_lookup,
+        )
+        if post_validator is None:
+            return cand_resp, None
+        err = await post_validator(cand_resp)
+        if err is None:
+            return cand_resp, None
+        # Try shifting / replacing / dropping optional stops with exact learned route_lookup and re-validating full schedule
+        reconciled = _reconcile_plan_optional_stops_for_travel(
+            cand_resp,
+            context=context,
+            allowed_place_ids=allowed_place_ids,
+            expected_days=expected_days,
+            required=required,
+            excluded=excluded,
+            windows=outcome.effective_windows,
+            effective_no_activity_days=outcome.effective_no_activity_days,
+            cutoff_empty_days=outcome.cutoff_empty_days,
+            cutoff_mins=outcome.cutoff_mins,
+            managed_accom_ids=outcome.managed_accom_ids,
+            activity_budget_cap=outcome.activity_budget_cap,
+            meals_reserve_cap=outcome.meals_reserve_cap,
+            meals_inc_itinerary_food=outcome.meals_inc_itinerary_food,
+            route_lookup=route_lookup,
+        )
+        if reconciled is not None:
+            await _warm_route_lookup_for_plan(
+                reconciled,
+                raw_places_by_id=outcome.raw_places_by_id,
+                fixed_nodes=fixed_nodes_ctx,
+                start_date=start_date_ctx,
+                route_provider=route_provider,
+                route_lookup=route_lookup,
+            )
+            err2 = await post_validator(reconciled)
+            if err2 is None:
+                return reconciled, None
+        return None, err
 
     # Stage A returned a structurally valid PlanningResponse (either 'draft' or 'no_plan')
     stage_a_post_failure_reason: str | None = None
@@ -1530,7 +2282,10 @@ async def generate_reliable_plan(
 
     # Never bypass safety refusals or explicit non-fallback errors
     if stage_a_post_failure_reason is None and not outcome.fallback_eligible:
-        raise HTTPException(outcome.http_status or 502, detail=outcome.http_detail) from None
+        exc_non_fb = HTTPException(outcome.http_status or 502, detail=outcome.http_detail)
+        if outcome.reason_code:
+            exc_non_fb.reason_code = outcome.reason_code  # type: ignore[attr-defined]
+        raise exc_non_fb from None
 
     if not fallback_on:
         if stage_a_post_failure_reason is not None and outcome.response is not None:
@@ -1544,7 +2299,10 @@ async def generate_reliable_plan(
                     validation_outcome="POST_VALIDATION_FAILED",
                 ),
             )
-        raise HTTPException(outcome.http_status or 502, detail=outcome.http_detail) from None
+        exc_disabled = HTTPException(outcome.http_status or 502, detail=outcome.http_detail)
+        if outcome.reason_code:
+            exc_disabled.reason_code = outcome.reason_code  # type: ignore[attr-defined]
+        raise exc_disabled from None
 
     # Stage B: Deterministic local repair (0 extra Gemini calls)
     repair_attempts = 0
@@ -1564,17 +2322,18 @@ async def generate_reliable_plan(
             activity_budget_cap=outcome.activity_budget_cap,
             meals_reserve_cap=outcome.meals_reserve_cap,
             meals_inc_itinerary_food=outcome.meals_inc_itinerary_food,
+            route_lookup=route_lookup,
         )
         if repaired is not None:
-            post_err = await post_validator(repaired) if post_validator is not None else None
-            if post_err is None:
+            valid_repaired, _ = await _validate_or_reconcile_candidate(repaired)
+            if valid_repaired is not None:
                 logger.info(
                     "Hybrid planning recovered via Stage B (GEMINI_REPAIRED, reason=%s, repair_attempts=%d)",
                     fallback_reason,
                     repair_attempts,
                 )
                 return ReliablePlanResult(
-                    response=repaired,
+                    response=valid_repaired,
                     generation_source="GEMINI_REPAIRED",
                     diagnostics=_make_diag(
                         "GEMINI_REPAIRED",
@@ -1585,6 +2344,7 @@ async def generate_reliable_plan(
                 )
 
     # Stage C: Independent deterministic catalog-based local planner (0 extra Gemini calls)
+    local_failure_meta: dict[str, Any] = {}
     local_resp, local_err = build_local_catalog_plan(
         context=context,
         allowed_place_ids=allowed_place_ids,
@@ -1599,16 +2359,41 @@ async def generate_reliable_plan(
         activity_budget_cap=outcome.activity_budget_cap,
         meals_reserve_cap=outcome.meals_reserve_cap,
         meals_inc_itinerary_food=outcome.meals_inc_itinerary_food,
+        route_lookup=route_lookup,
+        failure_meta_sink=local_failure_meta,
     )
     if local_resp is not None:
-        post_err = await post_validator(local_resp) if post_validator is not None else None
-        if post_err is None:
+        valid_local, _ = await _validate_or_reconcile_candidate(local_resp)
+        if valid_local is None and route_lookup:
+            # Re-run Stage C once directly with exact learned route_lookup
+            local_resp_2, local_err_2 = build_local_catalog_plan(
+                context=context,
+                allowed_place_ids=allowed_place_ids,
+                expected_days=expected_days,
+                required=required,
+                excluded=excluded,
+                windows=outcome.effective_windows,
+                effective_no_activity_days=outcome.effective_no_activity_days,
+                cutoff_empty_days=outcome.cutoff_empty_days,
+                cutoff_mins=outcome.cutoff_mins,
+                managed_accom_ids=outcome.managed_accom_ids,
+                activity_budget_cap=outcome.activity_budget_cap,
+                meals_reserve_cap=outcome.meals_reserve_cap,
+                meals_inc_itinerary_food=outcome.meals_inc_itinerary_food,
+                route_lookup=route_lookup,
+                failure_meta_sink=local_failure_meta,
+            )
+            if local_resp_2 is not None:
+                valid_local, _ = await _validate_or_reconcile_candidate(local_resp_2)
+            elif local_err_2:
+                local_err = local_err_2
+        if valid_local is not None:
             logger.info(
                 "Hybrid planning recovered via Stage C (LOCAL_PLANNER, reason=%s)",
                 fallback_reason,
             )
             return ReliablePlanResult(
-                response=local_resp,
+                response=valid_local,
                 generation_source="LOCAL_PLANNER",
                 diagnostics=_make_diag(
                     "LOCAL_PLANNER",
@@ -1619,6 +2404,7 @@ async def generate_reliable_plan(
             )
 
     # Stage D: Curated destination skeleton template fallback (0 extra Gemini calls)
+    tmpl_failure_meta: dict[str, Any] = {}
     tmpl_resp, tmpl_id, tmpl_err = build_curated_template_plan(
         context=context,
         allowed_place_ids=allowed_place_ids,
@@ -1633,17 +2419,19 @@ async def generate_reliable_plan(
         activity_budget_cap=outcome.activity_budget_cap,
         meals_reserve_cap=outcome.meals_reserve_cap,
         meals_inc_itinerary_food=outcome.meals_inc_itinerary_food,
+        route_lookup=route_lookup,
+        failure_meta_sink=tmpl_failure_meta,
     )
     if tmpl_resp is not None:
-        post_err = await post_validator(tmpl_resp) if post_validator is not None else None
-        if post_err is None:
+        valid_tmpl, _ = await _validate_or_reconcile_candidate(tmpl_resp)
+        if valid_tmpl is not None:
             logger.info(
                 "Hybrid planning recovered via Stage D (CURATED_TEMPLATE=%s, reason=%s)",
                 tmpl_id,
                 fallback_reason,
             )
             return ReliablePlanResult(
-                response=tmpl_resp,
+                response=valid_tmpl,
                 generation_source="CURATED_TEMPLATE",
                 diagnostics=_make_diag(
                     "CURATED_TEMPLATE",
@@ -1654,20 +2442,48 @@ async def generate_reliable_plan(
                 ),
             )
 
-    # All 4 stages exhausted -> genuine infeasibility (never claim success!)
+    # All 4 stages exhausted -> preserve exact concrete failure reason & structured reason_code!
     ab_ctx = context.get("activity_budget_vnd")
+    post_code = str((post_rejection_sink or {}).get("reason_code") or "").strip() or None
+    post_msg = str((post_rejection_sink or {}).get("message") or "").strip() or None
+    post_issues = list((post_rejection_sink or {}).get("issues") or ())
+
     logistics_budget_msg = (
         str(ab_ctx.get("budget_status_message") or "").strip()
-        if isinstance(ab_ctx, Mapping) and ab_ctx.get("logistics_exceeds_budget")
+        if isinstance(ab_ctx, Mapping) and ab_ctx.get("logistics_exceeds_budget") and not post_code
         else ""
     )
+
+    structured_stage_code: str | None = None
+    if post_code:
+        structured_stage_code = post_code
+    elif logistics_budget_msg:
+        structured_stage_code = "BUDGET_EXCEEDED_LOGISTICS"
+    else:
+        c_code = local_failure_meta.get("reason_code")
+        d_code = tmpl_failure_meta.get("reason_code")
+        if c_code and d_code and c_code != d_code:
+            structured_stage_code = "INFEASIBLE_MULTI_CONSTRAINT"
+        else:
+            structured_stage_code = c_code or d_code
+
     reason_vi = (
-        logistics_budget_msg
+        post_msg
+        or logistics_budget_msg
         or local_err
         or tmpl_err
-        or "Không thể tạo lịch trình hợp lệ phù hợp đồng thời với ngày đi, khung giờ di chuyển, giờ mở cửa và ngân sách hiện tại. Vui lòng điều chỉnh ngân sách hoặc thời gian chuyến đi."
+        or "Chưa tìm được lịch trình hợp lệ phù hợp đồng thời với các ràng buộc hiện tại của chuyến đi."
     )
-    inf_code = _infer_infeasible_reason_code(reason_vi)
+    inf_code = _infer_infeasible_reason_code(reason_vi, structured_code=structured_stage_code)
+    final_diag = _make_diag(
+        "NONE",
+        fallback_reason=fallback_reason,
+        repair_attempts=repair_attempts,
+        validation_outcome="INFEASIBLE",
+        infeasible_reason_code=inf_code,
+    )
+    if post_issues:
+        final_diag["infeasible_issues"] = post_issues
     return ReliablePlanResult(
         response=PlanningResponse.model_validate({
             "status": "no_plan",
@@ -1675,11 +2491,5 @@ async def generate_reliable_plan(
             "failure": {"reason": reason_vi[:500]},
         }),
         generation_source="NONE",
-        diagnostics=_make_diag(
-            "NONE",
-            fallback_reason=fallback_reason,
-            repair_attempts=repair_attempts,
-            validation_outcome="INFEASIBLE",
-            infeasible_reason_code=inf_code,
-        ),
+        diagnostics=final_diag,
     )

@@ -47,6 +47,7 @@ AccommodationRecommendStatus = Literal[
     "NOT_REQUIRED",
     "NO_NIGHTS_NEEDED",
     "NO_CANDIDATE",
+    "INSUFFICIENT_CAPACITY",
     "SCHEDULE_CONFLICT",
 ]
 
@@ -285,14 +286,21 @@ class AccommodationRecommendationResult:
     alternatives: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     nights: int = 0
+    reason_code: str | None = None
+    recommended_rooms: int | None = None
 
     def as_summary_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "status": self.status,
             "nights": self.nights,
             "warnings": list(self.warnings),
             "alternatives": list(self.alternatives),
         }
+        if self.reason_code is not None:
+            out["reason_code"] = self.reason_code
+        if self.recommended_rooms is not None:
+            out["recommended_rooms"] = self.recommended_rooms
+        return out
 
 
 def recommend_trip_accommodation(
@@ -490,6 +498,10 @@ def recommend_trip_accommodation(
         )
 
     scored: list[tuple[tuple[Any, ...], dict[str, Any], dict[str, Any]]] = []
+    capacity_rejected_count = 0
+    capacity_rejected_max_per_unit = 0
+    unknown_capacity_skipped_count = 0
+
     for pid in candidate_ids:
         place = db_places_by_id[pid]
         ref = ref_by_id.get(pid) or {}
@@ -522,12 +534,22 @@ def recommend_trip_accommodation(
                 units_needed = pref_rooms
             elif cap is not None:
                 # A03/A04: e.g. homestay_dalat_006 has capacity 4 -> 6 guests needs ceil(6/4) = 2 units!
-                units_needed = math.ceil(party_size / cap)
+                units_needed = math.ceil(party / cap)
             else:
                 units_needed = 1
+            known_total_capacity = (units_needed * cap) if cap is not None else None
+            if known_total_capacity is not None and known_total_capacity < party:
+                capacity_rejected_count += 1
+                if cap is not None:
+                    capacity_rejected_max_per_unit = max(capacity_rejected_max_per_unit, cap)
+                continue
+            if known_total_capacity is None and pref_rooms is not None and party > pref_rooms:
+                # Never assume unknown whole-unit capacity is sufficient when user requested a fixed unit count for multiple guests.
+                unknown_capacity_skipped_count += 1
+                continue
             cost_est = estimate_place_cost(
                 place,
-                party_size=party_size,
+                party_size=party,
                 nights=stay_nights,
                 unit_count=units_needed,
                 unit_capacity=cap,
@@ -536,10 +558,20 @@ def recommend_trip_accommodation(
             units_for_payload = units_needed
         else:
             pricing_mode = "PER_ROOM_PER_NIGHT"
-            rooms_needed = pref_rooms if pref_rooms is not None else (math.ceil(party_size / cap) if cap is not None else None)
+            rooms_needed = pref_rooms if pref_rooms is not None else (math.ceil(party / cap) if cap is not None else None)
+            known_total_capacity = (rooms_needed * cap) if (rooms_needed is not None and cap is not None) else None
+            if known_total_capacity is not None and known_total_capacity < party:
+                capacity_rejected_count += 1
+                if cap is not None:
+                    capacity_rejected_max_per_unit = max(capacity_rejected_max_per_unit, cap)
+                continue
+            if known_total_capacity is None and pref_rooms is not None and party > pref_rooms:
+                # Never assume unknown room capacity is sufficient when user requested a fixed room count for multiple guests.
+                unknown_capacity_skipped_count += 1
+                continue
             cost_est = estimate_place_cost(
                 place,
-                party_size=party_size,
+                party_size=party,
                 nights=stay_nights,
                 room_count=rooms_needed,
                 room_capacity=cap,
@@ -552,6 +584,7 @@ def recommend_trip_accommodation(
         dist_km = round(haversine_km(centroid, coords), 2) if (centroid is not None and coords is not None) else None
         acc_type = _infer_accommodation_type(getattr(place, "category", None) or ref.get("source_category"))
         type_mismatch = 1 if (pref_type and acc_type != pref_type) else 0
+        unknown_cap_penalty = 1 if (known_total_capacity is None and party > 1) else 0
 
         # Prioritize candidates with clear bounded/exact pricing & valid GPS over incomplete/lower-bound ones.
         price_rank = (
@@ -567,12 +600,20 @@ def recommend_trip_accommodation(
             over_min = 0
             over_max = 1
 
-        # Prefer single-unit/room-sufficient options without capacity warnings.
-        cap_warning_penalty = 1 if any("sức chứa" in w.lower() for w in cost_est.warnings) else 0
+        # Prefer known-sufficient options without capacity warnings; never let unknown capacity outrank known sufficient.
+        cap_warning_penalty = (
+            1
+            if (
+                unknown_cap_penalty
+                or any(("sức chứa" in w.lower() or "không đủ cho" in w.lower()) for w in cost_est.warnings)
+            )
+            else 0
+        )
         min_cost_val = float(cost_est.min_total) if cost_est.min_total is not None else float("inf")
         rating = float(getattr(place, "rating_score", 0) or 0)
 
         sort_key = (
+            unknown_cap_penalty,
             price_rank,
             0 if has_gps else 1,
             cap_warning_penalty,
@@ -632,6 +673,32 @@ def recommend_trip_accommodation(
         scored.append((sort_key, stay_payload, alt_summary))
 
     if not scored:
+        if capacity_rejected_count > 0 or unknown_capacity_skipped_count > 0:
+            req_rooms_label = pref_rooms if pref_rooms is not None else 1
+            suggested_rooms = (
+                math.ceil(party / capacity_rejected_max_per_unit)
+                if capacity_rejected_max_per_unit >= 1
+                else max(2, req_rooms_label + 1)
+            )
+            if capacity_rejected_max_per_unit >= 1:
+                cap_msg = (
+                    f"Các nơi lưu trú phù hợp hiện có sức chứa tối đa {capacity_rejected_max_per_unit} khách mỗi phòng/căn "
+                    f"nên {req_rooms_label} phòng chưa đủ chỗ cho {party} khách. "
+                    f"Bạn vui lòng chọn {suggested_rooms} phòng hoặc đổi nơi lưu trú khác."
+                )
+            else:
+                cap_msg = (
+                    f"Chưa tìm thấy nơi lưu trú có sức chứa xác minh đủ cho {party} khách với {req_rooms_label} phòng đã chọn. "
+                    f"Bạn vui lòng chọn {suggested_rooms} phòng hoặc đổi nơi lưu trú khác."
+                )
+            return AccommodationRecommendationResult(
+                status="INSUFFICIENT_CAPACITY",
+                accommodations=[],
+                warnings=[*coverage_warnings, cap_msg],
+                nights=nights,
+                reason_code="ACCOMMODATION_CAPACITY_INSUFFICIENT",
+                recommended_rooms=suggested_rooms,
+            )
         return AccommodationRecommendationResult(
             status="NO_CANDIDATE",
             accommodations=[],

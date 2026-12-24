@@ -97,6 +97,10 @@ function initItineraryPage() {
   const tabBudgetLink = document.getElementById('tabBudgetLink');
   const tabItineraryLink = document.getElementById('tabItineraryLink');
   const navMapLink = document.getElementById('navMapLink');
+  const navBottomItineraryLink = document.querySelector('.dock-btn-row[data-tab="itinerary"]');
+  const groupBarEl = document.getElementById('itineraryGroupBar');
+  const monthSelectorBarEl = document.querySelector('.month-selector-bar');
+  const dayWeatherBarEl = document.querySelector('.day-weather-bar');
 
   const checklistSection = document.getElementById('itineraryChecklistSection');
   const checklistCountEl = document.getElementById('itineraryChecklistCount');
@@ -151,6 +155,7 @@ function initItineraryPage() {
     const suffix = tid ? `?trip_id=${tid}` : '';
 
     if (tabItineraryLink) tabItineraryLink.href = `itinerary.html${suffix}`;
+    if (navBottomItineraryLink) navBottomItineraryLink.href = `itinerary.html${suffix}`;
     if (tabBudgetLink) tabBudgetLink.href = `../finance/budget.html${suffix}`;
     if (navMapLink) navMapLink.href = `map.html${suffix}`;
     if (btnAiSuggestion) btnAiSuggestion.href = `suggestion.html${suffix}`;
@@ -644,17 +649,31 @@ function initItineraryPage() {
     }
   });
 
+  function setItinerarySectionsVisible(visible) {
+    const disp = visible ? '' : 'none';
+    if (groupBarEl) groupBarEl.style.display = disp;
+    if (monthSelectorBarEl) monthSelectorBarEl.style.display = disp;
+    if (weekDatesTrack) weekDatesTrack.style.display = disp;
+    if (dayWeatherBarEl) dayWeatherBarEl.style.display = disp;
+    if (aiBox) aiBox.style.display = disp;
+    if (!visible) {
+      if (tripSwitcherWrap) tripSwitcherWrap.style.display = 'none';
+      if (tripMetaBarEl) {
+        tripMetaBarEl.innerHTML = '';
+        tripMetaBarEl.style.display = 'none';
+      }
+      if (logisticsSection) logisticsSection.style.display = 'none';
+      if (checklistSection) checklistSection.style.display = 'none';
+      if (shareSubtitleEl) shareSubtitleEl.textContent = 'TripWise';
+      if (weekDatesTrack) weekDatesTrack.innerHTML = '';
+      if (monthTextEl) monthTextEl.textContent = '';
+      if (dayHeadingEl) dayHeadingEl.textContent = '';
+    }
+  }
+
   function renderNoTripEmptyState() {
     if (tripNameEl) tripNameEl.textContent = 'Chưa có chuyến đi';
-    if (tripSwitcherWrap) tripSwitcherWrap.style.display = 'none';
-    if (tripMetaBarEl) {
-      tripMetaBarEl.innerHTML = '';
-      tripMetaBarEl.style.display = 'none';
-    }
-    if (weekDatesTrack) weekDatesTrack.innerHTML = '';
-    if (dayHeadingEl) dayHeadingEl.textContent = 'Bắt đầu hành trình mới';
-    if (checklistSection) checklistSection.style.display = 'none';
-    if (aiBox) aiBox.style.display = 'none';
+    setItinerarySectionsVisible(false);
 
     renderEmptyState(timelineContainer, {
       title: 'Chưa có lịch trình nào',
@@ -668,6 +687,7 @@ function initItineraryPage() {
   }
 
   async function loadItinerary(explicitTripId = '') {
+    setItinerarySectionsVisible(false);
     if (timelineContainer) {
       renderLoadingState(timelineContainer, { message: 'Đang tải lịch trình chuyến đi...', variant: 'skeleton', count: 3 });
     }
@@ -695,8 +715,8 @@ function initItineraryPage() {
         ? trip.days.findIndex((d) => Number(d.day_number) === requestedDayParam)
         : -1;
       activeDayIndex = matchedDayIdx >= 0 ? matchedDayIdx : 0;
+      setItinerarySectionsVisible(true);
       if (tripMetaBarEl) tripMetaBarEl.style.display = '';
-      if (aiBox) aiBox.style.display = '';
       wireNavigationLinks(trip);
       renderTripHeader(trip);
       renderTripSwitcher(trip);
@@ -704,6 +724,9 @@ function initItineraryPage() {
       renderActiveDayTimeline(trip, activeDayIndex);
       renderChecklist(trip);
     } catch (err) {
+      activeTrip = null;
+      if (tripNameEl) tripNameEl.textContent = 'Không thể tải lịch trình';
+      setItinerarySectionsVisible(false);
       const msg = err?.message || 'Không thể tải lịch trình lúc này. Vui lòng kiểm tra kết nối và thử lại.';
       console.warn('[itinerary.js] Lỗi tải lịch trình:', msg);
       showToast(msg, 'error');

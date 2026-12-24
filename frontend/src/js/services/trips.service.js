@@ -2010,20 +2010,25 @@ export const tripsService = {
    */
   async getTripDetail(tripId = '') {
     const draft = this.getCurrentDraftTrip();
-    if (draft && (!tripId || draft.trip_id === tripId)) {
-      return { trip: draft, isDemoFallback: false };
-    }
 
     if (!isMockApiEnabled()) {
-      if (tripId) {
-        const remoteTrip = normalizeTripData(await apiRequest(`/api/v1/trips/${encodeURIComponent(tripId)}`, { method: 'GET' }));
+      const targetId = tripId || draft?.trip_id || '';
+      if (targetId) {
+        const remoteTrip = normalizeTripData(
+          await apiRequest(`/api/v1/trips/${encodeURIComponent(targetId)}`, { method: 'GET' })
+        );
         if (remoteTrip?.status === 'DRAFT') {
           this.saveDraftTrip(remoteTrip);
+        } else if (remoteTrip?.status === 'ACTIVE') {
+          this.saveActiveTrip(remoteTrip);
         }
         return { trip: remoteTrip, isDemoFallback: false };
       }
-      const active = this.getActiveTrip();
-      return { trip: active || null, isDemoFallback: false };
+      return { trip: null, isDemoFallback: false };
+    }
+
+    if (draft && (!tripId || draft.trip_id === tripId)) {
+      return { trip: draft, isDemoFallback: false };
     }
 
     const active = this.getActiveTrip();

@@ -94,6 +94,10 @@ function renderUpcomingTripCardInto(slotEl, activeTrip) {
       link.href = itineraryUrl;
     }
   });
+  const navMapLink = document.getElementById('navMapLink');
+  if (navMapLink && tid) {
+    navMapLink.href = `./map.html?trip_id=${tid}`;
+  }
 }
 
 function initHomeTrips() {

@@ -116,7 +116,7 @@ from app.modules.planning.logistics_service import (
 )
 from app.modules.planning.accommodation_recommender import recommend_trip_accommodation
 from app.modules.planning.transport_recommender import recommend_roundtrip_transport
-from app.modules.planning.fallback_planner import generate_reliable_plan
+from app.modules.planning.fallback_planner import classify_feasibility_issues, generate_reliable_plan
 from app.modules.planning.planning_service import generate_plan
 from app.modules.planning.prompts import PlanDraft, format_replan_notice
 from app.modules.planning.replanning_engine import propose_replacement
@@ -621,10 +621,29 @@ def _resolve_generation_logistics_and_schedule(
             if a_res.warnings
             else "Lịch nhận/trả phòng xung đột với giờ di chuyển hiện tại. Vui lòng điều chỉnh giờ xe hoặc xác nhận trực tiếp với nơi lưu trú.",
             code="LOGISTICS_TIME_CONFLICT",
+            reason_code="CHECKIN_CHECKOUT_CONFLICT",
             recommendations={
                 "transport": t_res.as_summary_dict(),
                 "accommodation": a_res.as_summary_dict(),
             },
+        )
+    if a_res.status == "INSUFFICIENT_CAPACITY":
+        extra_cap_fields: dict[str, Any] = {
+            "code": "INSUFFICIENT_ACCOMMODATION_CAPACITY",
+            "reason_code": a_res.reason_code or "ACCOMMODATION_CAPACITY_INSUFFICIENT",
+            "recommendations": {
+                "transport": t_res.as_summary_dict(),
+                "accommodation": a_res.as_summary_dict(),
+            },
+        }
+        if a_res.recommended_rooms is not None:
+            extra_cap_fields["recommended_rooms"] = a_res.recommended_rooms
+        _error(
+            422,
+            a_res.warnings[-1]
+            if a_res.warnings
+            else f"Số phòng đã chọn chưa đủ sức chứa cho {party_size} khách. Vui lòng tăng số phòng hoặc đổi nơi lưu trú khác.",
+            **extra_cap_fields,
         )
 
     try:
@@ -1787,6 +1806,8 @@ async def _generate_plan_and_validate(
         context["remaining_budget_for_activities_vnd"] = float(remaining_budget_for_activities_vnd)
     if activity_budget_vnd is not None:
         context["activity_budget_vnd"] = activity_budget_vnd
+    if logistics is not None:
+        context["logistics"] = logistics
     if logistics_summary is not None:
         context["logistics_summary"] = logistics_summary
         for stay in logistics_summary.get("accommodations", ()):
@@ -1944,6 +1965,7 @@ async def _generate_plan_and_validate(
 
     # Production 4-stage hybrid pipeline with unified full-feasibility post_validator.
     validated_cache: dict[str, Any] = {}
+    post_rejection_sink: dict[str, Any] = {}
 
     async def _post_validate_candidate(resp) -> str | None:
         if resp.status != "draft" or resp.plan is None:
@@ -1956,7 +1978,14 @@ async def _generate_plan_and_validate(
                 enforce_daily_cutoff=True,
             )
             if schedule_issues:
-                return "SCHEDULE_CONSTRAINT_VIOLATION"
+                r_code, r_msg = classify_feasibility_issues(
+                    schedule_issues,
+                    activity_budget=activity_budget_vnd,
+                )
+                post_rejection_sink["reason_code"] = r_code
+                post_rejection_sink["message"] = r_msg
+                post_rejection_sink["issues"] = list(schedule_issues)
+                return r_code
         cand_ids = {s.place_id for d in resp.plan.days for s in d.stops}
         cand_snaps = {pid: known_places[pid] for pid in cand_ids if pid in known_places}
         rep, fc = await _check_plan_snapshot(
@@ -1982,7 +2011,14 @@ async def _generate_plan_and_validate(
                 activity_budget=activity_budget_vnd,
             )
         except HTTPException:
-            return "FEASIBILITY_CONFLICT"
+            r_code, r_msg = classify_feasibility_issues(
+                rep.issues,
+                activity_budget=activity_budget_vnd,
+            )
+            post_rejection_sink["reason_code"] = r_code
+            post_rejection_sink["message"] = r_msg
+            post_rejection_sink["issues"] = list(rep.issues)
+            return r_code
         validated_cache["plan"] = resp.plan
         validated_cache["report"] = rep
         validated_cache["forecasts"] = fc
@@ -1996,15 +2032,25 @@ async def _generate_plan_and_validate(
             required_place_ids=required_ids,
             excluded_place_ids=excluded_ids,
             post_validator=_post_validate_candidate,
+            route_provider=_make_route_provider(route_cache),
+            post_rejection_sink=post_rejection_sink,
         )
     except HTTPException as exc:
+        err_reason = getattr(exc, "reason_code", None)
         if isinstance(exc.detail, str) and exc.detail in ai_messages:
+            if err_reason:
+                _error(exc.status_code, ai_messages[exc.detail], reason_code=err_reason)
             _error(exc.status_code, ai_messages[exc.detail])
+        if err_reason and isinstance(exc.detail, str):
+            _error(exc.status_code, exc.detail, reason_code=err_reason)
         raise
 
     if reliable.response.status == "no_plan":
         inf_code = reliable.diagnostics.get("infeasible_reason_code") or "INFEASIBLE_MULTI_CONSTRAINT"
-        _error(422, reliable.response.failure.reason, reason_code=inf_code)
+        inf_issues = reliable.diagnostics.get("infeasible_issues")
+        if inf_issues:
+            _error(422, reliable.response.failure.reason, code=inf_code, reason_code=inf_code, issues=inf_issues)
+        _error(422, reliable.response.failure.reason, code=inf_code, reason_code=inf_code)
 
     plan = reliable.response.plan
     if validated_cache.get("plan") is plan and "report" in validated_cache:

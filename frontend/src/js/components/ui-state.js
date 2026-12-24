@@ -7,6 +7,7 @@
 
 import { escapeHtml, sanitizeImageUrl } from '../core/auth-storage.js';
 import { lovedPlacesService, LOVED_PLACES_STORAGE_KEY } from '../services/loved-places.service.js';
+import { initNativeDeepLinkBridge } from '../native/capacitor-bridge.js';
 
 export { escapeHtml, sanitizeImageUrl };
 
@@ -484,6 +485,7 @@ export function initGlobalNetworkAndKeyboardGuard() {
 
     // Bind loved modal heart buttons cleanly
     bindLovedPlacesHeartButtons();
+    initNativeDeepLinkBridge();
 
     // Expose safe QA handle
     window.__TRIPWISE_UI_STATE__ = {

@@ -11,7 +11,7 @@ import {
 } from '../src/js/features/trips/plan-error.js';
 
 const INTERNAL_LEAK_RE =
-  /\b(?:HTTP_\d{3}|GEMINI_[A-Z0-9_]+|PROVIDER_[A-Z0-9_]+|FEASIBILITY_CONFLICT|DISALLOWED_OR_EXCLUDED_PLACE|OUTSIDE_ACTIVITY_WINDOW|BUDGET_EXCEEDED_LOGISTICS|REQUIRED_PLACES_OVER_BUDGET|DAILY_CUTOFF_EXCEEDED)\b|traceback|sqlalchemy|psycopg/i;
+  /\b(?:HTTP_\d{3}|GEMINI_[A-Z0-9_]+|PROVIDER_[A-Z0-9_]+|FEASIBILITY_CONFLICT|DISALLOWED_OR_EXCLUDED_PLACE|OUTSIDE_ACTIVITY_WINDOW|BUDGET_EXCEEDED_LOGISTICS|REQUIRED_PLACES_OVER_BUDGET|DAILY_CUTOFF_EXCEEDED|ACCOMMODATION_CAPACITY_INSUFFICIENT|INSUFFICIENT_ACCOMMODATION_CAPACITY)\b|traceback|sqlalchemy|psycopg/i;
 
 const cases = [
   {
@@ -195,6 +195,31 @@ const cases = [
     name: 'Raw traceback masked cleanly',
     error: { status: 500, code: 'INTERNAL_SERVER_ERROR', message: 'Traceback SQLAlchemy OperationalError HTTP_500' },
     expected: PLAN_ERROR_MESSAGES.AI_UNAVAILABLE
+  },
+  // 16. Accommodation capacity shortfall (must suggest rooms / changing stay, NEVER blame budget!)
+  {
+    name: 'Structured ACCOMMODATION_CAPACITY_INSUFFICIENT with recommended_rooms=2',
+    error: {
+      status: 422,
+      code: 'INSUFFICIENT_ACCOMMODATION_CAPACITY',
+      details: [
+        { field: 'reason_code', actual: 'ACCOMMODATION_CAPACITY_INSUFFICIENT' },
+        { field: 'recommended_rooms', actual: 2 }
+      ],
+      message: 'Các nơi lưu trú phù hợp hiện có sức chứa tối đa 2 khách mỗi phòng/căn nên 1 phòng chưa đủ chỗ cho 3 khách. Bạn vui lòng chọn 2 phòng hoặc đổi nơi lưu trú khác.'
+    },
+    expected: 'Số phòng đã chọn chưa đủ chỗ cho số khách của chuyến đi. Bạn hãy chọn 2 phòng hoặc đổi nơi lưu trú khác.',
+    forbid: /ngân sách|thiếu tiền|lưu trú tiết kiệm/i
+  },
+  {
+    name: 'Generic accommodation capacity shortfall without room number',
+    error: {
+      status: 422,
+      reason_code: 'ACCOMMODATION_CAPACITY_INSUFFICIENT',
+      message: "Lưu trú 'Củi Homestay' (1 phòng/căn × 2 khách = tối đa 2 khách) không đủ sức chứa cho 3 khách."
+    },
+    expected: PLAN_ERROR_MESSAGES.ACCOMMODATION_CAPACITY,
+    forbid: /ngân sách|thiếu tiền/i
   }
 ];
 

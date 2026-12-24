@@ -609,8 +609,32 @@ function initProposalPage() {
     return 'TripWise đã dùng lịch trình gợi ý phù hợp với chuyến đi của bạn.';
   }
 
+  const budgetCardEl = document.getElementById('proposalBudgetCard');
+  const manualEditLinkEl = document.querySelector('.btn-proposal-edit-link');
+  const subheadRowEl = document.querySelector('.proposal-subhead-row');
+  const summaryTicketEl = document.querySelector('.proposal-summary-card');
+  const bottomBarEl = document.querySelector('.proposal-bottom-bar');
+
+  function setProposalSectionsVisible(visible) {
+    const disp = visible ? '' : 'none';
+    if (summaryTicketEl) summaryTicketEl.style.display = disp;
+    if (dayTabsNav) dayTabsNav.style.display = disp;
+    if (subheadRowEl) subheadRowEl.style.display = disp;
+    if (budgetCardEl) budgetCardEl.style.display = disp;
+    if (checklistSection) checklistSection.style.display = disp;
+    if (bottomBarEl) bottomBarEl.style.display = disp;
+    if (!visible) {
+      if (logisticsSection) logisticsSection.style.display = 'none';
+      if (warningsSection) warningsSection.style.display = 'none';
+    }
+  }
+
   function renderFullProposal(trip) {
     currentTrip = trip;
+    setProposalSectionsVisible(true);
+    if (manualEditLinkEl && trip?.trip_id) {
+      manualEditLinkEl.href = `edit_plan.html?trip_id=${encodeURIComponent(trip.trip_id)}&tab=manual`;
+    }
     renderOverview(trip);
     renderTripLogisticsCard(logisticsSection, trip);
     renderWarnings(trip);
@@ -710,6 +734,9 @@ function initProposalPage() {
       const tripId = params.get('trip_id') || '';
       const { trip, isDemoFallback } = await tripsService.getTripDetail(tripId);
       if (!trip) {
+        setProposalSectionsVisible(false);
+        if (pageTitleEl) pageTitleEl.textContent = 'Chưa có bản đề xuất';
+        if (metaSubtitleEl) metaSubtitleEl.textContent = 'Hãy tạo kế hoạch chuyến đi mới để xem đề xuất.';
         renderEmptyState(timelineWrap, {
           title: 'Chưa có bản đề xuất nào',
           description: 'Hãy nhập thông tin chuyến đi để AI xây dựng lịch trình tối ưu cho bạn.',
@@ -732,6 +759,9 @@ function initProposalPage() {
       }
     } catch (err) {
       const msg = err?.message || 'Không thể tải dữ liệu đề xuất lịch trình. Vui lòng thử lại.';
+      setProposalSectionsVisible(false);
+      if (pageTitleEl) pageTitleEl.textContent = 'Không thể tải bản đề xuất';
+      if (metaSubtitleEl) metaSubtitleEl.textContent = 'Vui lòng kiểm tra kết nối máy chủ và thử lại.';
       showToast(msg, 'error');
       renderErrorState(timelineWrap, {
         title: 'Không thể tải bản đề xuất',

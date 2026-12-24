@@ -192,27 +192,50 @@ function initLoginPage() {
     }
   }
 
+  function handleIncomingGoogleCallbackParams(callbackParams) {
+    if (!(callbackParams instanceof URLSearchParams)) return false;
+    if (!callbackParams.has('code') && !callbackParams.has('error') && !callbackParams.has('error_code')) {
+      return false;
+    }
+    hideBanner(banner);
+    if (btnGoogle) setButtonLoading(btnGoogle, true, 'Đang xác thực Google...');
+    authService
+      .completeGoogleCallback(callbackParams)
+      .then((session) => {
+        if (session) {
+          showBanner(banner, 'Đăng nhập Google thành công! Đang chuyển tới Trang chủ...', true);
+          window.location.href = '../trip/home.html';
+        }
+      })
+      .catch((err) => {
+        showBanner(banner, err?.message || 'Đăng nhập bằng Google thất bại. Vui lòng thử lại.', false);
+      })
+      .finally(() => {
+        isSubmitting = false;
+        if (btnGoogle) setButtonLoading(btnGoogle, false, 'Google');
+      });
+    return true;
+  }
+
+  // Lắng nghe callback OAuth deep link khi màn hình login đang mở sẵn trên Android (warm start)
+  window.addEventListener('tripwise:oauth-callback-params', (event) => {
+    try {
+      const rawQuery = String(event?.detail?.query || '');
+      if (rawQuery) {
+        handleIncomingGoogleCallbackParams(new URLSearchParams(rawQuery));
+      }
+    } catch {
+      // Ignore malformed deep-link event detail
+    }
+  });
+
   // Xử lý callback OAuth Google (?code=... hoặc ?error=...) hoặc khởi chạy từ màn hình Intro (?google=1)
   try {
     const callbackParams = new URLSearchParams(window.location.search);
     if (callbackParams.has('code') || callbackParams.has('error') || callbackParams.has('error_code')) {
       const cleanUrl = `${window.location.pathname}`;
       window.history.replaceState({}, document.title, cleanUrl);
-      if (btnGoogle) setButtonLoading(btnGoogle, true, 'Đang xác thực Google...');
-      authService
-        .completeGoogleCallback(callbackParams)
-        .then((session) => {
-          if (session) {
-            showBanner(banner, 'Đăng nhập Google thành công! Đang chuyển tới Trang chủ...', true);
-            window.location.href = '../trip/home.html';
-          }
-        })
-        .catch((err) => {
-          showBanner(banner, err?.message || 'Đăng nhập bằng Google thất bại. Vui lòng thử lại.', false);
-        })
-        .finally(() => {
-          if (btnGoogle) setButtonLoading(btnGoogle, false, 'Google');
-        });
+      handleIncomingGoogleCallbackParams(callbackParams);
     } else if (callbackParams.get('google') === '1') {
       const cleanUrl = `${window.location.pathname}`;
       window.history.replaceState({}, document.title, cleanUrl);
