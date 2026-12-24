@@ -112,17 +112,28 @@ function replaceStopInTrip(trip, targetItemId, suggestedPlace) {
     place_id: suggestedPlace.place_id,
     place_name: suggestedPlace.place_name,
     category: suggestedPlace.category || 'culture',
-    address: suggestedPlace.address || 'TP. Đà Lạt',
-    latitude: Number(suggestedPlace.latitude) || 11.9462,
-    longitude: Number(suggestedPlace.longitude) || 108.4593,
-    estimated_cost: Number(suggestedPlace.estimated_cost) || 0,
+    address: suggestedPlace.address || '',
+    latitude:
+      suggestedPlace.latitude !== null && suggestedPlace.latitude !== undefined && Number.isFinite(Number(suggestedPlace.latitude))
+        ? Number(suggestedPlace.latitude)
+        : null,
+    longitude:
+      suggestedPlace.longitude !== null && suggestedPlace.longitude !== undefined && Number.isFinite(Number(suggestedPlace.longitude))
+        ? Number(suggestedPlace.longitude)
+        : null,
+    estimated_cost:
+      suggestedPlace.estimated_cost !== null &&
+      suggestedPlace.estimated_cost !== undefined &&
+      Number.isFinite(Number(suggestedPlace.estimated_cost))
+        ? Number(suggestedPlace.estimated_cost)
+        : null,
     cultural_note:
       suggestedPlace.cultural_note ||
       'Địa điểm trong nhà được TripWise Smart Notice đề xuất thay thế để tránh thời tiết xấu / ùn tắc.',
     image_url: resolvePlaceImageUrl(
       suggestedPlace.image_url || suggestedPlace.cover_image_url,
       suggestedPlace.place_name || suggestedPlace.name,
-      trip?.destination || 'Đà Lạt'
+      trip?.destination || ''
     )
   };
 
@@ -171,8 +182,12 @@ export const notificationsService = {
    * Lấy danh sách thông báo thông minh (GET /api/v1/notifications?trip_id=...&refresh=...)
    */
   async fetchNotifications(tripId = '', options = {}) {
-    const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
-    const resolvedTripId = tripId || active?.trip_id || '';
+    const cleanTripId = String(tripId || '').trim();
+    const active =
+      [tripsService.getActiveTrip(), tripsService.getCurrentDraftTrip()].find(
+        (t) => t && (!cleanTripId || t.trip_id === cleanTripId)
+      ) || (isMockApiEnabled() && !cleanTripId ? MOCK_APPLIED_TRIP_ACTIVE : null);
+    const resolvedTripId = cleanTripId || active?.trip_id || '';
 
     if (isMockApiEnabled()) {
       const list = ensureMockNotifications(resolvedTripId).map(normalizeNotificationItem).filter(Boolean);
@@ -269,8 +284,12 @@ export const notificationsService = {
    * (POST /api/v1/trips/{trip_id}/resolve-conflict) — luôn truyền expected_revision khi có.
    */
   async resolveScheduleConflict({ trip_id, notification_id, item_id, accept_alternative = true, expected_revision } = {}) {
-    const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip() || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
-    const resolvedTripId = trip_id || active?.trip_id || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE.trip_id : '');
+    const cleanTripId = String(trip_id || '').trim();
+    const active =
+      [tripsService.getActiveTrip(), tripsService.getCurrentDraftTrip()].find(
+        (t) => t && (!cleanTripId || t.trip_id === cleanTripId)
+      ) || (isMockApiEnabled() && !cleanTripId ? MOCK_APPLIED_TRIP_ACTIVE : null);
+    const resolvedTripId = cleanTripId || active?.trip_id || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE.trip_id : '');
     const resolvedRevision =
       Number.isInteger(expected_revision) && expected_revision >= 1
         ? expected_revision

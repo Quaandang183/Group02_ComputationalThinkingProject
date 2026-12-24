@@ -79,8 +79,10 @@ function normalizeForDedup(value) {
 
 function getCurrentTripContext() {
   const params = new URLSearchParams(window.location.search);
-  const urlTripId = params.get('trip_id') || '';
-  const active = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
+  const urlTripId = (params.get('trip_id') || '').trim();
+  const active = [tripsService.getActiveTrip(), tripsService.getCurrentDraftTrip()].find(
+    (t) => t && (!urlTripId || t.trip_id === urlTripId)
+  );
   return {
     tripId: urlTripId || active?.trip_id || '',
     title: active?.title || active?.destination || 'Chuyến đi hiện tại'

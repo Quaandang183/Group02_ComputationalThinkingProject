@@ -318,6 +318,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 0 16px;
   margin-top: 16px;
 }
@@ -325,8 +327,9 @@
 .day-heading-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .day-heading-txt {
@@ -335,37 +338,48 @@
   font-weight: 600;
   letter-spacing: -0.027em;
   color: #162844;
+  min-width: 0;
 }
 
 .btn-day-edit {
-  border: none;
-  background: transparent;
-  padding: 2px;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  border: 1px solid rgba(45, 77, 50, 0.22);
+  background: #F5F2EC;
+  padding: 0 9px;
+  height: 28px;
+  border-radius: 999px;
   color: #162844;
+  font-family: var(--font-main);
+  font-size: 11.5px;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 
 .btn-day-edit:hover {
   color: #D85A2B;
-  background: rgba(216, 90, 43, 0.08);
+  border-color: rgba(216, 90, 43, 0.35);
+  background: #FEF0E8;
 }
 
 .btn-day-edit:active {
-  transform: scale(0.94);
+  transform: scale(0.95);
 }
 
 .btn-day-edit svg {
-  width: 15px;
-  height: 15px;
+  width: 13.5px;
+  height: 13.5px;
   display: block;
+  flex-shrink: 0;
+}
+
+.btn-day-edit-label {
+  line-height: 1;
 }
 
 .weather-badge-box {

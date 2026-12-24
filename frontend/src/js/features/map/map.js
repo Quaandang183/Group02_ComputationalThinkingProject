@@ -10,7 +10,7 @@ import 'leaflet/dist/leaflet.css';
 
 import { isMockApiEnabled } from '../../core/config.js';
 import { requireAuth } from '../../core/auth-storage.js';
-import { tripsService } from '../../services/trips.service.js';
+import { tripsService, formatTripCost } from '../../services/trips.service.js';
 import { groupService } from '../../services/group.service.js';
 import { MOCK_APPLIED_TRIP_ACTIVE } from '../../services/mock-data.js';
 import { getCurrentPosition, calculateHaversineMeters } from '../../native/geolocation.js';
@@ -68,9 +68,7 @@ function escapeHtml(str) {
 }
 
 function formatVnd(amount) {
-  const num = Math.round(Number(amount) || 0);
-  if (num <= 0) return 'Miễn phí';
-  return `${num.toLocaleString('vi-VN')} đ`;
+  return formatTripCost(amount);
 }
 
 function formatDateVN(isoStr) {
@@ -475,6 +473,10 @@ function initMapPage() {
         const rawVal = btn.dataset.dayFilter;
         selectedDayFilter = rawVal === 'ALL' ? 'ALL' : Number(rawVal);
         selectedStopKey = null;
+        if (navItineraryLink && currentTrip?.trip_id) {
+          const dayQs = selectedDayFilter !== 'ALL' ? `&day=${encodeURIComponent(selectedDayFilter)}` : '';
+          navItineraryLink.href = `itinerary.html?trip_id=${encodeURIComponent(currentTrip.trip_id)}${dayQs}`;
+        }
         renderDayFilterBar(currentTrip);
         renderMapAndStops();
         showToast(selectedDayFilter === 'ALL' ? '🗺️ Hiển thị toàn bộ lộ trình chuyến đi' : `📍 Lộ trình Ngày ${selectedDayFilter}`);
@@ -496,10 +498,12 @@ function initMapPage() {
           : `${trip.days?.length || 1} ngày`;
     }
     if (navItineraryLink && trip.trip_id) {
-      navItineraryLink.href = `itinerary.html?trip_id=${encodeURIComponent(trip.trip_id)}`;
+      const dayQs = selectedDayFilter !== 'ALL' ? `&day=${encodeURIComponent(selectedDayFilter)}` : '';
+      navItineraryLink.href = `itinerary.html?trip_id=${encodeURIComponent(trip.trip_id)}${dayQs}`;
     }
     if (navMapLink && trip.trip_id) {
-      navMapLink.href = `map.html?trip_id=${encodeURIComponent(trip.trip_id)}`;
+      const dayQs = selectedDayFilter !== 'ALL' ? `&day=${encodeURIComponent(selectedDayFilter)}` : '';
+      navMapLink.href = `map.html?trip_id=${encodeURIComponent(trip.trip_id)}${dayQs}`;
     }
 
     if (tripDropdownMenu) {
@@ -548,7 +552,15 @@ function initMapPage() {
           btnTripSelector?.setAttribute('aria-expanded', 'false');
           try {
             const { trip: loaded } = await tripsService.getActiveTripOrById(tid);
-            currentTrip = loaded || (isMockApiEnabled() ? MOCK_APPLIED_TRIP_ACTIVE : null);
+            currentTrip = loaded || null;
+            if (currentTrip?.trip_id) {
+              try {
+                const nextUrl = new URL(window.location.href);
+                nextUrl.searchParams.set('trip_id', currentTrip.trip_id);
+                nextUrl.searchParams.delete('place_id');
+                window.history.replaceState(null, '', nextUrl.toString());
+              } catch {}
+            }
           } catch (err) {
             currentTrip = null;
             setPlaceDetailVisible(false);
@@ -743,12 +755,18 @@ function initMapPage() {
         return;
       }
 
-      // Nếu mở từ link "Chỉ đường" kèm place_id -> tự động chọn đúng ngày chứa địa điểm đó
+      const dayParam = parseInt(params.get('day') || '', 10);
       if (placeIdParam && Array.isArray(currentTrip.days)) {
         const matchingDay = currentTrip.days.find((d) =>
           (d.items || []).some((it) => it.place_id === placeIdParam || it.item_id === placeIdParam)
         );
         selectedDayFilter = matchingDay ? Number(matchingDay.day_number) : resolveDefaultDayWithStops(currentTrip);
+      } else if (
+        Number.isInteger(dayParam) &&
+        Array.isArray(currentTrip.days) &&
+        currentTrip.days.some((d) => Number(d.day_number) === dayParam)
+      ) {
+        selectedDayFilter = dayParam;
       } else {
         selectedDayFilter = resolveDefaultDayWithStops(currentTrip);
       }

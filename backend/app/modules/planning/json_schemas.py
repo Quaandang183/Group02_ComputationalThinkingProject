@@ -577,6 +577,7 @@ class ReplanFeedbackRequest(RequestModel):
     stop_index: int = Field(ge=0, strict=True)
     rejected_place_id: PlaceId
     feedback_reason: Reason
+    verify_place_id: PlaceId | None = None
 
 
 class FrontendFeedback(RequestModel):

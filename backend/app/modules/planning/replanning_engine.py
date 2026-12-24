@@ -129,13 +129,15 @@ class AsyncReplanResult:
     plan: PlanDraft | None
     candidate: Any | None
     report: Any | None
+    reason: str | None = None
+    reference: Any | None = None
 
 
 async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: int, affected_place: Any,
         candidates: Iterable[Any], check_feasible: Callable[[PlanDraft], Awaitable[Any]],
         trigger: str="feedback", radius_km: float | None=None, max_attempts: int=8,
         verification_timeout_seconds: float=8.0, visit_date: date | None=None,
-        profile: Any = None) -> AsyncReplanResult:
+        profile: Any = None, preview_only: bool = False, edit_ranking=None) -> AsyncReplanResult:
     """Async Backend adapter: choose unused catalog ID, check each candidate without mutation.
 
     For weather, only indoor alternatives (is_indoor is True, never None/False) are accepted.
@@ -209,34 +211,120 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
             sort_key = (disliked, -pref_rank, dist, -score, pid_str)
         else:
             sort_key = (dist, -score, pid_str)
+        if preview_only:
+            # Prefer places with verifiable hours and weather evidence.
+            known_hours = evaluate_opening_hours(place, slot_start, slot_end, visit_date=visit_date).fits is True
+            sort_key = (not known_hours, field(place, "is_indoor") is None, *sort_key)
         ranked.append((sort_key, place))
 
     empty_days = {d.day_number for d in plan.days if not d.stops}
     validation_ctx = {"transport_only_days": empty_days} if empty_days else None
+    ordered = [place for _, place in sorted(ranked, key=lambda item: item[0])]
+    if preview_only and edit_ranking is not None:
+        ordered = edit_ranking.filter_choices(ordered)
+        ordered = await edit_ranking.rank(ordered, target_stop.start_time, target_stop.end_time)
+        # Avoid spending the same time budget on multiple venues sharing one route.
+        unique, repeated, seen = [], [], set()
+        for venue in ordered:
+            coords = _coordinates(venue)
+            if coords is not None and coords in seen:
+                repeated.append(venue)
+            else:
+                unique.append(venue)
+                seen.add(coords)
+        ordered = unique + repeated
+        if not ordered:
+            return AsyncReplanResult(None, None, None, "NO_MATCH")
+    reason = "NO_MATCH" if not ranked else "NOT_VERIFIED"
+    reference = None
+
+    async def evaluate(candidate):
+        data = plan.model_dump()
+        data["days"][day_number - 1]["stops"][stop_index].update(
+            place_id=field(candidate, "id"),
+            ai_reason="Điểm thay thế phù hợp với lịch trình hiện tại.",
+        )
+        try:
+            changed = PlanDraft.model_validate(data, context=validation_ctx)
+        except ValidationError:
+            return None, None
+        with replacement_scope(day_number, stop_index):
+            if preview_only and edit_ranking is not None:
+                # A deliberate one-venue recheck can wait for both adjacent legs.
+                limit = 33.0 if getattr(edit_ranking, "verify_place_id", None) else 7.5
+                async with asyncio.timeout(limit):
+                    report = await check_feasible(changed)
+            else:
+                report = await check_feasible(changed)
+        return changed, report
+
+
+    async def bounded(candidate):
+        try:
+            return await evaluate(candidate)
+        except (TimeoutError, httpx.TimeoutException):
+            if not preview_only or edit_ranking is None:
+                raise
+            return None, "TIMEOUT"
+        except httpx.RequestError:
+            if not preview_only or edit_ranking is None:
+                raise
+            return None, "NETWORK"
+
+    # Only run independent, read-only edit checks in parallel. Keep ranked order.
+    width = 2 if preview_only and edit_ranking is not None else 1
+    pending = []
+    batch = []
+    current_check = None
     try:
         async with asyncio.timeout(verification_timeout_seconds):
-            for _, candidate in sorted(ranked, key=lambda item: item[0])[:max_attempts]:
-                data = plan.model_dump()
-                data["days"][day_number - 1]["stops"][stop_index].update(
-                    place_id=field(candidate, "id"),
-                    ai_reason="Điểm thay thế phù hợp với lịch trình hiện tại.",
-                )
-                try:
-                    changed = PlanDraft.model_validate(data, context=validation_ctx)
-                except ValidationError:
-                    continue
-                with replacement_scope(day_number, stop_index):
-                    report = await check_feasible(changed)
-                scoped_check = getattr(report, "replacement_is_verified", None)
-                verified = (
-                    scoped_check(day_number, stop_index, old_ticket_price, traffic=trigger == "traffic")
-                    if scoped_check is not None else trigger != "traffic" and report.feasible and report.verified
-                )
-                if verified:
-                    return AsyncReplanResult(changed, candidate, ReplacementEvidence(report))
-    except (TimeoutError, httpx.RequestError):
-        pass
+            for offset in range(0, min(len(ordered), max_attempts), width):
+                batch = ordered[offset:min(offset + width, max_attempts)]
+                failed_routes = 0
+                pending = [asyncio.create_task(bounded(p)) for p in batch]
+                for candidate, task in zip(batch, pending):
+                    current_check = candidate
+                    changed, report = await task
+                    current_check = None
+                    if changed is None:
+                        if report:
+                            failed_routes += 1
+                        if report and reference is None:
+                            reference, reason = candidate, report
+                        continue
+                    scoped_check = getattr(report, "replacement_is_verified", None)
+                    verified = (
+                        scoped_check(day_number, stop_index, old_ticket_price, traffic=trigger == "traffic")
+                        if scoped_check is not None else trigger != "traffic" and report.feasible and report.verified
+                    )
+                    if verified:
+                        return AsyncReplanResult(changed, candidate, ReplacementEvidence(report))
+                    if preview_only and reference is None and getattr(report, "feasible", False):
+                        target = (day_number, stop_index)
+                        legs = getattr(report, "_route_verified", {})
+                        if any(legs.get(key) is False for key in (target, (day_number, stop_index + 1))):
+                            reason = "ROUTE_UNVERIFIED"
+                            if (getattr(report, "_stop_verified", {}).get(target)
+                                    and not any("không đủ thời gian" in str(w).casefold() for w in report.warnings)):
+                                reference = candidate
+                pending = []
+                if reference is not None and edit_ranking is not None and (offset >= 2 or failed_routes == len(batch)):
+                    break
+    except (TimeoutError, httpx.TimeoutException):
+        if preview_only and edit_ranking is not None and reference is None:
+            reference = current_check
+        if reference is None or reference is current_check:
+            reason = "TIMEOUT"
+    except httpx.RequestError:
+        reason = "NETWORK"
     except HTTPException as exc:
         if exc.status_code not in {408, 429, 502, 503, 504}:
             raise
-    return AsyncReplanResult(None, None, None)
+        reason = "RATE_LIMIT" if exc.status_code == 429 else "NETWORK"
+    finally:
+        if pending:
+            for task in pending:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+    return AsyncReplanResult(None, None, None, reason if preview_only else None, reference)
