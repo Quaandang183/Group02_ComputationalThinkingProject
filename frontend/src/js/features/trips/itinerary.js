@@ -1,3 +1,4 @@
+import { rainPanel } from './rain-options.js';
 /**
  * // Đường dẫn: frontend/src/js/features/trips/itinerary.js
  * TripWise - Official Active Itinerary Screen Controller (src/screens/trip/itinerary.html)
@@ -6,7 +7,12 @@
  */
 
 import { requireAuth, escapeHtml, sanitizeImageUrl } from '../../core/auth-storage.js';
-import { tripsService, formatTripCost, evaluateBudgetDisplayModel } from '../../services/trips.service.js';
+import {
+  tripsService,
+  formatTripCost,
+  evaluateBudgetDisplayModel,
+  isTripStatusEditable
+} from '../../services/trips.service.js';
 import { MOCK_EXPLORE_PLACES } from '../../services/mock-data.js';
 import clockIconUrl from '../../../images/icons/icon-clock.svg';
 import {
@@ -90,9 +96,6 @@ function initItineraryPage() {
   const timelineContainer = document.getElementById('itineraryTimelineContainer') || document.querySelector('.timeline-track-container');
 
   const aiBox = document.getElementById('aiReplanningBox');
-  const aiDescEl = document.getElementById('aiReplanningDesc');
-  const btnAiSuggestion = document.getElementById('btnAiPillGreen');
-  const btnAiManualEdit = document.getElementById('btnAiManualEdit');
   const btnHeaderEdit = document.getElementById('btnEditItinerary');
   const tabBudgetLink = document.getElementById('tabBudgetLink');
   const tabItineraryLink = document.getElementById('tabItineraryLink');
@@ -117,6 +120,15 @@ function initItineraryPage() {
 
   let activeTrip = null;
   let activeDayIndex = 0;
+  const rain = rainPanel(
+    aiBox,
+    weatherSpanEl,
+    () => ({
+      trip: activeTrip,
+      day: activeTrip?.days?.[activeDayIndex]
+    }),
+    { onToast: showToast }
+  );
   let isChecklistCollapsed = true;
   let isChecklistSyncing = false;
   const expandedItemIds = new Set();
@@ -150,28 +162,67 @@ function initItineraryPage() {
     }
   }
 
-  function wireNavigationLinks(trip) {
-    const tid = encodeURIComponent(trip.trip_id || '');
-    const suffix = tid ? `?trip_id=${tid}` : '';
+  function buildEditPlanUrl(trip = activeTrip, dayIdx = activeDayIndex) {
+    if (!trip?.trip_id) return 'edit_plan.html?tab=manual';
+    const days = Array.isArray(trip.days) ? trip.days : [];
+    const currentDay = days[dayIdx] || days[0];
+    const qs = new URLSearchParams({
+      trip_id: trip.trip_id,
+      tab: 'manual',
+      day: String(currentDay?.day_number || dayIdx + 1),
+      return_to: 'itinerary'
+    });
+    if (currentDay?.date) qs.set('date', currentDay.date);
+    return `edit_plan.html?${qs.toString()}`;
+  }
 
-    if (tabItineraryLink) tabItineraryLink.href = `itinerary.html${suffix}`;
-    if (navBottomItineraryLink) navBottomItineraryLink.href = `itinerary.html${suffix}`;
-    if (tabBudgetLink) tabBudgetLink.href = `../finance/budget.html${suffix}`;
-    if (navMapLink) navMapLink.href = `map.html${suffix}`;
-    if (btnAiSuggestion) btnAiSuggestion.href = `suggestion.html${suffix}`;
-    if (btnAiManualEdit) {
-      btnAiManualEdit.href = `edit_plan.html${suffix ? `${suffix}&tab=manual` : '?tab=manual'}`;
+  function syncCurrentDayUrl(trip = activeTrip, dayIdx = activeDayIndex) {
+    if (!trip?.trip_id) return;
+    const days = Array.isArray(trip.days) ? trip.days : [];
+    const currentDay = days[dayIdx] || days[0];
+    const dayNum = currentDay?.day_number || dayIdx + 1;
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('trip_id', trip.trip_id);
+      nextUrl.searchParams.set('day', String(dayNum));
+      window.history.replaceState(null, '', nextUrl.toString());
+    } catch {
+      // Ignore history errors
     }
+  }
+
+  function wireNavigationLinks(trip) {
+    const tid = encodeURIComponent(trip?.trip_id || '');
+    const days = Array.isArray(trip?.days) ? trip.days : [];
+    const currentDay = days[activeDayIndex] || days[0];
+    const dayNum = currentDay?.day_number || activeDayIndex + 1;
+    const suffix = tid ? `?trip_id=${tid}` : '';
+    const suffixWithDay = tid ? `?trip_id=${tid}&day=${encodeURIComponent(dayNum)}` : '';
+
+    if (tabItineraryLink) tabItineraryLink.href = `itinerary.html${suffixWithDay}`;
+    if (navBottomItineraryLink) navBottomItineraryLink.href = `itinerary.html${suffixWithDay}`;
+    if (tabBudgetLink) tabBudgetLink.href = `../finance/budget.html${suffix}`;
+    if (navMapLink) navMapLink.href = `map.html${suffixWithDay}`;
+
+    const editHref = buildEditPlanUrl(trip, activeDayIndex);
+    const editable = isTripStatusEditable(trip);
 
     if (btnHeaderEdit) {
+      btnHeaderEdit.style.display = editable ? 'inline-flex' : 'none';
+      btnHeaderEdit.disabled = !editable;
+      btnHeaderEdit.dataset.editHref = editHref;
+      btnHeaderEdit.setAttribute('aria-label', `Chỉnh sửa lịch trình Ngày ${dayNum}`);
+      btnHeaderEdit.setAttribute('title', `Chỉnh sửa lịch trình Ngày ${dayNum}`);
       btnHeaderEdit.onclick = () => {
-        const days = Array.isArray(activeTrip?.days) ? activeTrip.days : [];
-        const currentDay = days[activeDayIndex] || days[0];
-        const dayNum = encodeURIComponent(currentDay?.day_number || activeDayIndex + 1);
-        const dayDate = currentDay?.date ? `&date=${encodeURIComponent(currentDay.date)}` : '';
-        window.location.href = `edit_plan.html${suffix ? `${suffix}&tab=manual&day=${dayNum}${dayDate}` : `?tab=manual&day=${dayNum}${dayDate}`}`;
+        if (!isTripStatusEditable(activeTrip)) return;
+        window.location.href = buildEditPlanUrl(activeTrip, activeDayIndex);
       };
     }
+
+    document.querySelectorAll('.loved-add-link').forEach((link) => {
+      link.href = editHref;
+      link.style.display = editable ? '' : 'none';
+    });
   }
 
   function formatTripBadgeLabel(status) {
@@ -292,6 +343,8 @@ function initItineraryPage() {
     weekDatesTrack.querySelectorAll('.date-pill-item').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeDayIndex = parseInt(btn.dataset.dayIndex, 10) || 0;
+        syncCurrentDayUrl(activeTrip, activeDayIndex);
+        wireNavigationLinks(activeTrip);
         renderDayTrack(activeTrip);
         renderActiveDayTimeline(activeTrip, activeDayIndex);
       });
@@ -331,6 +384,7 @@ function initItineraryPage() {
       }
     }
 
+    rain.render(dayObj);
     const warningsByItem = new Map();
     (trip.feasibility_warnings || []).forEach((w) => {
       if (w.item_id) warningsByItem.set(w.item_id, w);
@@ -352,7 +406,8 @@ function initItineraryPage() {
           icon: 'mapPin',
           actionLabel: 'Khám phá & Thêm điểm',
           onAction: () => {
-            window.location.href = `suggestion.html?trip_id=${tid}&day=${dayObj.day_number}&mode=add&return_to=itinerary`;
+            const datePart = dayObj.date ? `&date=${encodeURIComponent(dayObj.date)}` : '';
+            window.location.href = `suggestion.html?trip_id=${tid}&day=${dayObj.day_number}${datePart}&mode=add&return_to=itinerary`;
           },
           compact: true
         });
@@ -381,7 +436,7 @@ function initItineraryPage() {
         const costText = formatTripCost(item.estimated_cost);
         const openingHours = resolveItemOpeningHours(item);
         const imgSrc = sanitizeImageUrl(item.image_url, FALLBACK_IMAGE);
-        const mapHref = `map.html?trip_id=${tid}&place_id=${encodeURIComponent(item.place_id || item.item_id || '')}`;
+        const mapHref = `map.html?trip_id=${tid}&day=${encodeURIComponent(dayObj.day_number)}&place_id=${encodeURIComponent(item.place_id || item.item_id || '')}`;
 
         html += `
           <div class="timeline-stop-row" data-item-id="${escapeHtml(item.item_id)}">
@@ -435,11 +490,8 @@ function initItineraryPage() {
       );
     }
 
-    // Đồng bộ mô tả phương án dự phòng theo thiết kế khung vàng
-    if (aiBox && aiDescEl) {
-      aiDescEl.textContent = 'Bạn có thể đổi sang Ga Đà Lạt hoặc Bảo tàng Lâm Đồng.';
-    }
   }
+
 
   function setChecklistCollapsed(collapsed) {
     isChecklistCollapsed = Boolean(collapsed);
@@ -608,6 +660,8 @@ function initItineraryPage() {
   btnPrevDay?.addEventListener('click', () => {
     if (!activeTrip?.days?.length) return;
     activeDayIndex = Math.max(0, activeDayIndex - 1);
+    syncCurrentDayUrl(activeTrip, activeDayIndex);
+    wireNavigationLinks(activeTrip);
     renderDayTrack(activeTrip);
     renderActiveDayTimeline(activeTrip, activeDayIndex);
   });
@@ -615,16 +669,28 @@ function initItineraryPage() {
   btnNextDay?.addEventListener('click', () => {
     if (!activeTrip?.days?.length) return;
     activeDayIndex = Math.min(activeTrip.days.length - 1, activeDayIndex + 1);
+    syncCurrentDayUrl(activeTrip, activeDayIndex);
+    wireNavigationLinks(activeTrip);
     renderDayTrack(activeTrip);
     renderActiveDayTimeline(activeTrip, activeDayIndex);
   });
 
-  // Lắng nghe cập nhật lịch trình trực tiếp từ Smart Notice (resolve-conflict)
+  // Lắng nghe cập nhật lịch trình trực tiếp từ Smart Notice / Rain Options
   document.addEventListener('tripwise:trip-updated', (e) => {
     const updated = e.detail?.trip;
     if (!updated) return;
     activeTrip = updated;
+    if (Number.isInteger(Number(e.detail?.dayNumber))) {
+      const targetIdx = (activeTrip.days || []).findIndex(
+        (d) => Number(d.day_number) === Number(e.detail.dayNumber)
+      );
+      if (targetIdx >= 0) activeDayIndex = targetIdx;
+    }
+    syncCurrentDayUrl(activeTrip, activeDayIndex);
     wireNavigationLinks(activeTrip);
+    if (e.detail?.source !== 'rain-options') {
+      rain.refresh(activeTrip);
+    }
     renderTripHeader(activeTrip);
     renderTripSwitcher(activeTrip);
     renderDayTrack(activeTrip);
@@ -638,6 +704,9 @@ function initItineraryPage() {
     try {
       const nextUrl = new URL(window.location.href);
       nextUrl.searchParams.set('trip_id', selectedId);
+      nextUrl.searchParams.delete('day');
+      nextUrl.searchParams.delete('saved_place');
+      nextUrl.searchParams.delete('saved_action');
       window.history.replaceState({}, '', nextUrl.toString());
     } catch {
       // Ignore history errors
@@ -655,7 +724,7 @@ function initItineraryPage() {
     if (monthSelectorBarEl) monthSelectorBarEl.style.display = disp;
     if (weekDatesTrack) weekDatesTrack.style.display = disp;
     if (dayWeatherBarEl) dayWeatherBarEl.style.display = disp;
-    if (aiBox) aiBox.style.display = disp;
+    if (aiBox) aiBox.style.display = 'none';
     if (!visible) {
       if (tripSwitcherWrap) tripSwitcherWrap.style.display = 'none';
       if (tripMetaBarEl) {
@@ -722,6 +791,33 @@ function initItineraryPage() {
       renderTripSwitcher(trip);
       renderDayTrack(trip);
       renderActiveDayTimeline(trip, activeDayIndex);
+      rain.refresh(trip);
+      const savedId = params.get('saved_place');
+      const savedAction = params.get('saved_action') || 'add';
+      const activeDayObj = trip.days[activeDayIndex];
+      const savedItem = savedId ? activeDayObj?.items?.find((i) => i.place_id === savedId) : null;
+      if (savedId && savedItem) {
+        const verb =
+          savedAction === 'replace'
+            ? `Đã thay bằng ${savedItem.place_name} tại`
+            : `Đã thêm ${savedItem.place_name} vào`;
+        showToast(
+          `${verb} ngày ${activeDayObj.day_number}, từ ${savedItem.start_time} đến ${savedItem.end_time}.`,
+          'success',
+          3200
+        );
+        params.delete('saved_place');
+        params.delete('saved_action');
+        try {
+          history.replaceState(null, '', '?' + params.toString());
+        } catch {}
+      } else if (params.get('edited') === '1' && activeDayObj) {
+        showToast(`Đã cập nhật lịch trình ngày ${activeDayObj.day_number}.`, 'success', 2600);
+        params.delete('edited');
+        try {
+          history.replaceState(null, '', '?' + params.toString());
+        } catch {}
+      }
       renderChecklist(trip);
     } catch (err) {
       activeTrip = null;

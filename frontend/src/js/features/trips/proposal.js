@@ -9,7 +9,9 @@ import {
   tripsService,
   formatTripCost,
   renderTrustBadgeHtml,
-  evaluateBudgetDisplayModel
+  evaluateBudgetDisplayModel,
+  canManageTrip,
+  isTripStatusEditable
 } from '../../services/trips.service.js';
 import {
   renderTripLogisticsCard,
@@ -304,6 +306,7 @@ function initProposalPage() {
     dayTabsNav.querySelectorAll('.prop-day-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         activeDayNumber = parseInt(tab.dataset.day, 10) || 1;
+        syncProposalManualEditLink(currentTrip);
         renderDayTabs(currentTrip);
         renderDayTimeline(currentTrip, activeDayNumber);
       });
@@ -629,16 +632,37 @@ function initProposalPage() {
     }
   }
 
+  function syncProposalManualEditLink(trip) {
+    if (!manualEditLinkEl || !trip?.trip_id) return;
+    const editable = isTripStatusEditable(trip);
+    manualEditLinkEl.style.display = editable ? '' : 'none';
+    const dayObj = (trip.days || []).find((d) => Number(d.day_number) === Number(activeDayNumber)) || trip.days?.[0];
+    const qs = new URLSearchParams({
+      trip_id: trip.trip_id,
+      tab: 'manual',
+      day: String(dayObj?.day_number || activeDayNumber || 1),
+      return_to: 'proposal'
+    });
+    if (dayObj?.date) qs.set('date', dayObj.date);
+    manualEditLinkEl.href = `edit_plan.html?${qs.toString()}`;
+  }
+
   function renderFullProposal(trip) {
     currentTrip = trip;
     setProposalSectionsVisible(true);
-    if (manualEditLinkEl && trip?.trip_id) {
-      manualEditLinkEl.href = `edit_plan.html?trip_id=${encodeURIComponent(trip.trip_id)}&tab=manual`;
+    const isOwner = canManageTrip(trip);
+    const editable = isTripStatusEditable(trip);
+    if (btnOpenReplan) {
+      btnOpenReplan.style.display = isOwner && String(trip?.status || 'DRAFT').toUpperCase() === 'DRAFT' ? '' : 'none';
+    }
+    if (btnApplyProposal) {
+      btnApplyProposal.style.display = isOwner && String(trip?.status || 'DRAFT').toUpperCase() === 'DRAFT' && editable ? '' : 'none';
     }
     renderOverview(trip);
     renderTripLogisticsCard(logisticsSection, trip);
     renderWarnings(trip);
     renderDayTabs(trip);
+    syncProposalManualEditLink(trip);
     renderDayTimeline(trip, activeDayNumber);
     renderBudget(trip);
     renderChecklist(trip);
@@ -731,8 +755,9 @@ function initProposalPage() {
     }
     try {
       const params = new URLSearchParams(window.location.search);
-      const tripId = params.get('trip_id') || '';
-      const { trip, isDemoFallback } = await tripsService.getTripDetail(tripId);
+      const tripId = (params.get('trip_id') || '').trim();
+      const requestedDay = parseInt(params.get('day') || '', 10);
+      const { trip, isDemoFallback } = await tripsService.getTripDetail(tripId, { preferDraft: true });
       if (!trip) {
         setProposalSectionsVisible(false);
         if (pageTitleEl) pageTitleEl.textContent = 'Chưa có bản đề xuất';
@@ -748,8 +773,32 @@ function initProposalPage() {
         });
         return;
       }
+      if (Number.isInteger(requestedDay) && (trip.days || []).some((d) => Number(d.day_number) === requestedDay)) {
+        activeDayNumber = requestedDay;
+      }
       renderFullProposal(trip);
-      if (isDemoFallback) {
+      const savedId = params.get('saved_place');
+      const savedAction = params.get('saved_action') || 'add';
+      const activeDayObj = (trip.days || []).find((d) => Number(d.day_number) === Number(activeDayNumber));
+      const savedItem = savedId ? activeDayObj?.items?.find((it) => it.place_id === savedId) : null;
+      if (savedId && savedItem) {
+        const verb =
+          savedAction === 'replace'
+            ? `Đã thay bằng ${savedItem.place_name} tại`
+            : `Đã thêm ${savedItem.place_name} vào`;
+        showToast(`${verb} ngày ${activeDayNumber}, từ ${savedItem.start_time} đến ${savedItem.end_time}.`, 'success');
+        params.delete('saved_place');
+        params.delete('saved_action');
+        try {
+          window.history.replaceState(null, '', `?${params.toString()}`);
+        } catch {}
+      } else if (params.get('edited') === '1') {
+        showToast(`Đã lưu chỉnh sửa lịch trình ngày ${activeDayNumber}.`, 'success');
+        params.delete('edited');
+        try {
+          window.history.replaceState(null, '', `?${params.toString()}`);
+        } catch {}
+      } else if (isDemoFallback) {
         showToast('Đang hiển thị bản đề xuất mẫu Đà Lạt 3N2Đ (Chế độ xem trước Demo).', 'info');
       } else {
         const fallbackNotice = getFallbackInfoNotice(trip);

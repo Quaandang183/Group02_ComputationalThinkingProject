@@ -3,13 +3,13 @@
  * TripWise - Cultural Explore & Alternative Suggestion Controller (src/screens/trip/suggestion.html)
  * Hỗ trợ:
  * - Chế độ Khám phá độc lập (không cần active_trip -> CTA "Tạo chuyến đi với điểm này" sang plan.html)
- * - Chế độ Thêm / Thay thế vào lịch trình đang hoạt động
+ * - Chế độ Thêm / Thay thế vào lịch trình (DRAFT hoặc ACTIVE) theo đúng trip_id & day_number
  * - Phân trang chuẩn API (limit, offset, total, has_more) + nút "Tải thêm"
- * - Debounce tìm kiếm (380ms) chống gọi API liên tục khi gõ phím
+ * - Khôi phục chọn ngày / khung giờ khác khi khung giờ tự động không khả thi
  */
 
 import { escapeHtml, sanitizeImageUrl } from '../../core/auth-storage.js';
-import { tripsService, formatTripCost } from '../../services/trips.service.js';
+import { tripsService, formatTripCost, isTripStatusEditable } from '../../services/trips.service.js';
 import {
   renderLoadingState,
   clearLoadingState,
@@ -60,15 +60,22 @@ function initSuggestionPage() {
   const navItineraryLink = document.getElementById('suggestionNavItineraryLink');
 
   const params = new URLSearchParams(window.location.search);
-  const storedActive = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
-  const explicitTripId = params.get('trip_id') || '';
-  const tripId = explicitTripId || storedActive?.trip_id || '';
-  const targetDay = parseInt(params.get('day') || '1', 10) || 1;
-  const replaceItemId = params.get('replace_item_id') || '';
+  const explicitTripId = (params.get('trip_id') || '').trim();
+  const modeParam = (params.get('mode') || '').trim();
+  const replaceItemId = (params.get('replace_item_id') || '').trim();
   const isReplaceMode = Boolean(replaceItemId);
+  const originParam = (params.get('origin') || '').trim();
+
+  const storedMatching = [tripsService.getActiveTrip(), tripsService.getCurrentDraftTrip()].find(
+    (t) => t && (!explicitTripId || t.trip_id === explicitTripId)
+  );
+  const isEditIntent = Boolean(explicitTripId || isReplaceMode || modeParam === 'add' || params.get('return_to') === 'edit_plan');
+  const tripId = explicitTripId || (isEditIntent ? storedMatching?.trip_id || '' : '');
+  let targetDay = Number(params.get('day') ?? 1);
   const hasActiveTrip = Boolean(tripId);
-  const isStandaloneExplore = !hasActiveTrip && !isReplaceMode;
-  const explicitReturnTo = params.get('return_to') || '';
+  const isStandaloneExplore = !hasActiveTrip && !isReplaceMode && modeParam !== 'add';
+
+  const explicitReturnTo = (params.get('return_to') || '').trim();
   const REFERRER_STORAGE_KEY = 'tripwise_suggestion_referrer_v1';
   let sameOriginReferrer = '';
   try {
@@ -94,13 +101,20 @@ function initSuggestionPage() {
   if (!inferredReturnTo && sameOriginReferrer) {
     if (sameOriginReferrer.includes('/home.html')) inferredReturnTo = 'home';
     else if (sameOriginReferrer.includes('/edit_plan.html')) inferredReturnTo = 'edit_plan';
+    else if (sameOriginReferrer.includes('/proposal.html')) inferredReturnTo = 'proposal';
     else if (sameOriginReferrer.includes('/map.html')) inferredReturnTo = 'map';
     else if (sameOriginReferrer.includes('/budget.html')) inferredReturnTo = 'budget';
     else if (sameOriginReferrer.includes('/profile.html')) inferredReturnTo = 'profile';
     else if (sameOriginReferrer.includes('/itinerary.html')) inferredReturnTo = 'itinerary';
   }
   const returnTo = inferredReturnTo || (replaceItemId ? 'edit_plan' : hasActiveTrip ? 'itinerary' : 'home');
-  const targetDestination = params.get('destination') || storedActive?.destination || 'Đà Lạt';
+
+  let loadedTrip = null;
+  let tripLoadFailed = false;
+  let targetDestination =
+    params.get('destination') ||
+    (storedMatching && (!explicitTripId || storedMatching.trip_id === explicitTripId) ? storedMatching.destination : '') ||
+    (isStandaloneExplore ? 'Đà Lạt' : '');
 
   let selectedCategory = 'ALL';
   let searchQuery = params.get('query') || '';
@@ -118,62 +132,86 @@ function initSuggestionPage() {
   let requestSeq = 0;
   let searchDebounceTimer = null;
 
-  if (titleEl) {
-    titleEl.textContent = isReplaceMode ? 'Chọn điểm thay thế' : 'Khám phá văn hóa';
-  }
-  if (contextTitleEl) {
-    if (isReplaceMode) {
-      contextTitleEl.textContent = `Thay thế điểm dừng trong Ngày ${targetDay}`;
-    } else if (isStandaloneExplore) {
-      contextTitleEl.textContent = 'Khám phá văn hóa & ẩm thực bản địa';
-    } else {
-      contextTitleEl.textContent = `Khám phá & Thêm điểm vào Ngày ${targetDay}`;
-    }
-  }
-  if (contextSubEl) {
-    contextSubEl.textContent = isStandaloneExplore
-      ? `Xem gợi ý đặc sắc tại ${targetDestination} và tạo chuyến đi bất cứ lúc nào`
-      : `Điểm đến bản địa đặc sắc tại ${targetDestination}`;
-  }
-  if (backBtn) {
-    let resolvedBackUrl = 'home.html';
+  function buildBackUrl() {
     if (returnTo === 'edit_plan') {
-      resolvedBackUrl = tripId
-        ? `edit_plan.html?trip_id=${encodeURIComponent(tripId)}&tab=manual&day=${targetDay}`
-        : 'edit_plan.html';
-    } else if (returnTo === 'home' || (isStandaloneExplore && !sameOriginReferrer)) {
-      resolvedBackUrl = 'home.html';
-    } else if (sameOriginReferrer && !explicitReturnTo) {
-      resolvedBackUrl = sameOriginReferrer;
-    } else if (returnTo === 'map') {
-      resolvedBackUrl = `map.html${tripId ? `?trip_id=${encodeURIComponent(tripId)}` : ''}`;
-    } else if (returnTo === 'budget') {
-      resolvedBackUrl = `../finance/budget.html${tripId ? `?trip_id=${encodeURIComponent(tripId)}` : ''}`;
-    } else if (returnTo === 'profile') {
-      resolvedBackUrl = '../account/profile.html';
-    } else {
-      resolvedBackUrl = `itinerary.html${tripId ? `?trip_id=${encodeURIComponent(tripId)}` : ''}`;
+      if (!tripId) return 'edit_plan.html';
+      const qs = new URLSearchParams({
+        trip_id: tripId,
+        tab: 'manual',
+        day: String(Number.isInteger(targetDay) && targetDay >= 1 ? targetDay : 1)
+      });
+      if (originParam) qs.set('return_to', originParam);
+      return `edit_plan.html?${qs.toString()}`;
     }
+    if (returnTo === 'proposal') {
+      const qs = new URLSearchParams();
+      if (tripId) qs.set('trip_id', tripId);
+      if (Number.isInteger(targetDay) && targetDay >= 1) qs.set('day', String(targetDay));
+      return `proposal.html${qs.toString() ? `?${qs.toString()}` : ''}`;
+    }
+    if (returnTo === 'home' || (isStandaloneExplore && !sameOriginReferrer)) {
+      return 'home.html';
+    }
+    if (returnTo === 'map') {
+      const qs = new URLSearchParams();
+      if (tripId) qs.set('trip_id', tripId);
+      if (Number.isInteger(targetDay) && targetDay >= 1) qs.set('day', String(targetDay));
+      return `map.html${qs.toString() ? `?${qs.toString()}` : ''}`;
+    }
+    if (returnTo === 'budget') {
+      return `../finance/budget.html${tripId ? `?trip_id=${encodeURIComponent(tripId)}` : ''}`;
+    }
+    if (returnTo === 'profile') {
+      return '../account/profile.html';
+    }
+    const qs = new URLSearchParams();
+    if (tripId) qs.set('trip_id', tripId);
+    if (Number.isInteger(targetDay) && targetDay >= 1) qs.set('day', String(targetDay));
+    return `itinerary.html${qs.toString() ? `?${qs.toString()}` : ''}`;
+  }
 
-    backBtn.href = resolvedBackUrl;
-    backBtn.addEventListener('click', (e) => {
-      if (sameOriginReferrer && window.history.length > 1 && !explicitReturnTo) {
-        e.preventDefault();
-        window.history.back();
-        return;
+  function refreshHeaderContext() {
+    if (titleEl) {
+      titleEl.textContent = isReplaceMode ? 'Chọn điểm thay thế' : 'Khám phá văn hóa';
+    }
+    if (contextTitleEl) {
+      if (isReplaceMode) {
+        contextTitleEl.textContent = `Thay thế điểm dừng trong Ngày ${targetDay}`;
+      } else if (isStandaloneExplore) {
+        contextTitleEl.textContent = 'Khám phá văn hóa & ẩm thực bản địa';
+      } else {
+        contextTitleEl.textContent = `Khám phá & Thêm điểm vào Ngày ${targetDay}`;
       }
-      if (sameOriginReferrer && returnTo === 'home' && sameOriginReferrer.includes('/home.html') && window.history.length > 1) {
+    }
+    if (contextSubEl) {
+      const destLabel = targetDestination || 'điểm đến chuyến đi';
+      contextSubEl.textContent = isStandaloneExplore
+        ? `Xem gợi ý đặc sắc tại ${destLabel} và tạo chuyến đi bất cứ lúc nào`
+        : `Điểm đến bản địa đặc sắc tại ${destLabel}`;
+    }
+    if (backBtn) {
+      backBtn.href = buildBackUrl();
+    }
+    if (navItineraryLink) {
+      const qs = new URLSearchParams();
+      if (tripId) qs.set('trip_id', tripId);
+      if (Number.isInteger(targetDay) && targetDay >= 1) qs.set('day', String(targetDay));
+      navItineraryLink.href = `itinerary.html${qs.toString() ? `?${qs.toString()}` : ''}`;
+      if (isStandaloneExplore) {
+        navItineraryLink.classList.remove('active');
+      }
+    }
+  }
+
+  if (backBtn) {
+    backBtn.addEventListener('click', (e) => {
+      if (isStandaloneExplore && sameOriginReferrer && returnTo === 'home' && sameOriginReferrer.includes('/home.html') && window.history.length > 1) {
         e.preventDefault();
         window.history.back();
       }
     });
   }
-  if (navItineraryLink) {
-    navItineraryLink.href = `itinerary.html${tripId ? `?trip_id=${encodeURIComponent(tripId)}` : ''}`;
-    if (isStandaloneExplore) {
-      navItineraryLink.classList.remove('active');
-    }
-  }
+  refreshHeaderContext();
 
   function showFeedback(message, variant = 'error') {
     if (!feedbackEl) return;
@@ -185,6 +223,74 @@ function initSuggestionPage() {
     feedbackEl.textContent = message;
     feedbackEl.className = `explore-feedback-banner is-${variant}`;
     feedbackEl.style.display = 'block';
+  }
+
+  function showSlotRecoveryControls(errorMessage, failedPlace) {
+    if (!feedbackEl || !loadedTrip) {
+      showFeedback(errorMessage, 'error');
+      return;
+    }
+    const validDays = (loadedTrip.days || []).filter(
+      (d) =>
+        String(d.day_type || '').toUpperCase() !== 'TRANSPORT_ONLY' &&
+        !(Array.isArray(loadedTrip.transport_only_days) && loadedTrip.transport_only_days.includes(Number(d.day_number)))
+    );
+    feedbackEl.className = 'explore-feedback-banner is-error';
+    feedbackEl.style.display = 'block';
+    feedbackEl.innerHTML = `
+      <div style="margin-bottom:8px;font-weight:600;">${escapeHtml(errorMessage)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;">
+        ${
+          !isReplaceMode && validDays.length > 1
+            ? `<label style="display:inline-flex;align-items:center;gap:4px;">
+                <span>Đổi ngày:</span>
+                <select id="recoveryDaySelect" style="padding:4px 8px;border-radius:8px;border:1px solid #d6c5b3;">
+                  ${validDays
+                    .map(
+                      (d) =>
+                        `<option value="${d.day_number}" ${Number(d.day_number) === Number(targetDay) ? 'selected' : ''}>Ngày ${d.day_number}${d.date ? ` (${escapeHtml(d.date)})` : ''}</option>`
+                    )
+                    .join('')}
+                </select>
+              </label>`
+            : ''
+        }
+        <label style="display:inline-flex;align-items:center;gap:4px;">
+          <span>Giờ:</span>
+          <input type="time" id="recoveryStartTime" value="09:00" style="padding:3px 6px;border-radius:8px;border:1px solid #d6c5b3;">
+          <span>–</span>
+          <input type="time" id="recoveryEndTime" value="10:30" style="padding:3px 6px;border-radius:8px;border:1px solid #d6c5b3;">
+        </label>
+        <button type="button" id="btnRetryWithCustomSlot" style="padding:5px 12px;border-radius:999px;border:0;background:#162844;color:#fff;font-weight:600;cursor:pointer;">
+          Lưu với khung giờ này
+        </button>
+      </div>
+    `;
+    const daySel = feedbackEl.querySelector('#recoveryDaySelect');
+    daySel?.addEventListener('change', () => {
+      const nextDay = Number(daySel.value);
+      if (Number.isInteger(nextDay) && nextDay >= 1) {
+        targetDay = nextDay;
+        params.set('day', String(targetDay));
+        try {
+          window.history.replaceState(null, '', `?${params.toString()}`);
+        } catch {}
+        refreshHeaderContext();
+      }
+    });
+    const retryBtn = feedbackEl.querySelector('#btnRetryWithCustomSlot');
+    retryBtn?.addEventListener('click', () => {
+      const chosenDay = daySel ? Number(daySel.value) : targetDay;
+      if (Number.isInteger(chosenDay) && chosenDay >= 1) {
+        targetDay = chosenDay;
+        refreshHeaderContext();
+      }
+      const st = feedbackEl.querySelector('#recoveryStartTime')?.value || '';
+      const et = feedbackEl.querySelector('#recoveryEndTime')?.value || '';
+      if (failedPlace && st && et) {
+        commitSelectedPlace(failedPlace, retryBtn, { start_time: st, end_time: et });
+      }
+    });
   }
 
   function getPrimaryCtaLabel(compact = false) {
@@ -238,6 +344,10 @@ function initSuggestionPage() {
   }
 
   function updateFooterSelection() {
+    if (tripLoadFailed || (hasActiveTrip && loadedTrip && !isTripStatusEditable(loadedTrip))) {
+      if (btnApplyFooter) btnApplyFooter.disabled = true;
+      return;
+    }
     const selected = places.find((p) => p.place_id === selectedPlaceId) || places[0];
     if (!selected) {
       if (statusLabelEl) statusLabelEl.textContent = 'Chưa chọn địa điểm';
@@ -262,10 +372,9 @@ function initSuggestionPage() {
     }
   }
 
-  async function commitSelectedPlace(placeObj, triggerBtn = null) {
+  async function commitSelectedPlace(placeObj, triggerBtn = null, customSlot = null) {
     if (isSubmitting || !placeObj) return;
 
-    // Chế độ khám phá độc lập (chưa có active trip): điều hướng thẳng sang plan.html kèm điểm đến gợi ý
     if (isStandaloneExplore) {
       const destCity = String(placeObj.city || targetDestination || 'Đà Lạt').split(',')[0].trim();
       const qs = new URLSearchParams({
@@ -273,6 +382,13 @@ function initSuggestionPage() {
         place: placeObj.place_name || ''
       });
       window.location.href = `plan.html?${qs.toString()}`;
+      return;
+    }
+
+    if (tripLoadFailed || !tripId) {
+      const errMsg = 'Chưa tải được dữ liệu chuyến đi cần chỉnh sửa. Vui lòng thử tải lại trước khi lưu.';
+      showFeedback(errMsg, 'error');
+      showToast(errMsg, 'error');
       return;
     }
 
@@ -284,11 +400,35 @@ function initSuggestionPage() {
     }
 
     try {
-      await tripsService.applyPlaceToTripDay(tripId, targetDay, placeObj, replaceItemId);
+      if (!Number.isInteger(targetDay) || targetDay < 1) {
+        throw new Error('Hãy chọn lại ngày hợp lệ cần chỉnh sửa.');
+      }
+      showFeedback('Đang kiểm tra lịch và lưu địa điểm…', 'info');
+      const result = await tripsService.applyPlaceToTripDay(
+        tripId,
+        targetDay,
+        placeObj,
+        replaceItemId,
+        loadedTrip?.revision,
+        customSlot ? { customSlot } : {}
+      );
+      if (!result?.saved) throw new Error('Chưa xác nhận được thay đổi từ máy chủ.');
+      const saved = encodeURIComponent(result?.confirmed_item?.place_id || placeObj.place_id);
+      const actionKind = isReplaceMode ? 'replace' : 'add';
       if (returnTo === 'edit_plan') {
-        window.location.href = `edit_plan.html?trip_id=${encodeURIComponent(tripId)}&tab=manual&day=${targetDay}&added=1`;
+        const qs = new URLSearchParams({
+          trip_id: tripId,
+          tab: 'manual',
+          day: String(targetDay),
+          saved_place: result?.confirmed_item?.place_id || placeObj.place_id,
+          saved_action: actionKind
+        });
+        if (originParam) qs.set('return_to', originParam);
+        window.location.href = `edit_plan.html?${qs.toString()}`;
+      } else if (returnTo === 'proposal' || String(result?.updated_trip?.status || '').toUpperCase() === 'DRAFT') {
+        window.location.href = `proposal.html?trip_id=${encodeURIComponent(tripId)}&day=${targetDay}&saved_place=${saved}&saved_action=${actionKind}`;
       } else {
-        window.location.href = `itinerary.html?trip_id=${encodeURIComponent(tripId)}&applied=1`;
+        window.location.href = `itinerary.html?trip_id=${encodeURIComponent(tripId)}&day=${targetDay}&saved_place=${saved}&saved_action=${actionKind}`;
       }
     } catch (err) {
       isSubmitting = false;
@@ -296,8 +436,15 @@ function initSuggestionPage() {
       if (triggerBtn && triggerBtn !== btnApplyFooter) {
         setButtonLoading(triggerBtn, false);
       }
-      const msg = err?.message || 'Không thể cập nhật địa điểm vào lịch trình lúc này.';
-      showFeedback(msg, 'error');
+      const msg = err?.issues?.[0] || err?.message || 'Không thể cập nhật địa điểm vào lịch trình lúc này.';
+      const canRecoverSlot =
+        loadedTrip &&
+        !/chuyến đi|đã có|check-in|chi phí|thay đổi|CONCURRENT/i.test(`${err?.code || ''} ${msg}`);
+      if (canRecoverSlot) {
+        showSlotRecoveryControls(msg, placeObj);
+      } else {
+        showFeedback(msg, 'error');
+      }
       showToast(msg, 'error');
     }
   }
@@ -332,6 +479,7 @@ function initSuggestionPage() {
     }
 
     const cardCtaText = getPrimaryCtaLabel(true);
+    const disableQuickAdd = tripLoadFailed || (hasActiveTrip && loadedTrip && !isTripStatusEditable(loadedTrip));
 
     listWrapEl.innerHTML = places
       .map((place) => {
@@ -369,7 +517,7 @@ function initSuggestionPage() {
               </div>
 
               <div class="suggestion-card-meta-row">
-                <span class="suggestion-meta-time">${escapeHtml(place.opening_hours || '08:00 - 17:00')}</span>
+                <span class="suggestion-meta-time">${escapeHtml(place.opening_hours || 'Chưa rõ giờ mở cửa')}</span>
                 <span class="suggestion-meta-shelter">• ${escapeHtml(formatTripCost(place.estimated_cost))}</span>
               </div>
 
@@ -377,7 +525,7 @@ function initSuggestionPage() {
 
               <div class="explore-card-footer-row">
                 <span class="explore-address-txt">${escapeHtml(place.address || '')}</span>
-                <button type="button" class="btn-explore-quick-add" data-quick-place-id="${escapeHtml(place.place_id)}">
+                <button type="button" class="btn-explore-quick-add" data-quick-place-id="${escapeHtml(place.place_id)}" ${disableQuickAdd ? 'disabled' : ''}>
                   ${escapeHtml(cardCtaText)}
                 </button>
               </div>
@@ -408,9 +556,64 @@ function initSuggestionPage() {
     updateFooterSelection();
   }
 
+  async function ensureTargetTripLoaded() {
+    if (isStandaloneExplore) return true;
+    if (!tripId) {
+      tripLoadFailed = true;
+      if (btnApplyFooter) btnApplyFooter.disabled = true;
+      renderErrorState(listWrapEl, {
+        title: 'Thiếu thông tin chuyến đi',
+        message: 'Không xác định được mã chuyến đi cần chỉnh sửa. Vui lòng quay lại lịch trình và chọn lại.',
+        onRetry: () => bootstrapSuggestionPage()
+      });
+      return false;
+    }
+    try {
+      const { trip } = await tripsService.getTripDetail(tripId);
+      if (!trip || trip.trip_id !== tripId) {
+        throw new Error('Không tìm thấy dữ liệu chuyến đi cần chỉnh sửa.');
+      }
+      loadedTrip = trip;
+      tripLoadFailed = false;
+      if (!params.get('destination') && trip.destination) {
+        targetDestination = trip.destination;
+      }
+      refreshHeaderContext();
+
+      if (!isTripStatusEditable(trip)) {
+        showFeedback('Chuyến đi này đã kết thúc, không thể thêm hoặc thay thế địa điểm.', 'error');
+        if (btnApplyFooter) btnApplyFooter.disabled = true;
+      } else {
+        const dayObj = (trip.days || []).find((d) => Number(d.day_number) === Number(targetDay));
+        if (!Number.isInteger(targetDay) || targetDay < 1 || !dayObj) {
+          showFeedback(`Ngày ${params.get('day') || targetDay} không tồn tại trong chuyến đi này. Hãy quay lại và chọn ngày hợp lệ.`, 'error');
+        } else if (
+          String(dayObj.day_type || '').toUpperCase() === 'TRANSPORT_ONLY' ||
+          (Array.isArray(trip.transport_only_days) && trip.transport_only_days.includes(Number(targetDay)))
+        ) {
+          showFeedback(`Ngày ${targetDay} chỉ dành cho di chuyển cố định. Vui lòng chọn ngày tham quan khác.`, 'error');
+        }
+      }
+      return true;
+    } catch (err) {
+      loadedTrip = null;
+      tripLoadFailed = true;
+      places = [];
+      updateFooterSelection();
+      const msg = err?.message || 'Không thể tải dữ liệu chuyến đi cần chỉnh sửa. Vui lòng thử lại.';
+      showFeedback(msg, 'error');
+      renderErrorState(listWrapEl, {
+        title: 'Không thể tải chuyến đi',
+        message: msg,
+        onRetry: () => bootstrapSuggestionPage()
+      });
+      return false;
+    }
+  }
+
   async function loadPlaces({ reset = true } = {}) {
+    if (tripLoadFailed) return;
     const seq = ++requestSeq;
-    showFeedback('');
 
     if (reset) {
       currentOffset = 0;
@@ -461,7 +664,6 @@ function initSuggestionPage() {
         places = [];
         totalPlaces = 0;
         hasMore = false;
-        showFeedback('');
         renderErrorState(listWrapEl, {
           title: 'Không thể tải danh sách khám phá',
           message: msg,
@@ -482,7 +684,6 @@ function initSuggestionPage() {
     }
   }
 
-  // Debounce tìm kiếm (380ms) để không gửi request API liên tục sau mỗi phím gõ
   searchInput?.addEventListener('input', () => {
     const nextVal = searchInput.value.trim();
     if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
@@ -516,8 +717,17 @@ function initSuggestionPage() {
     if (chosen) commitSelectedPlace(chosen);
   });
 
-  renderCategoryPills();
-  loadPlaces({ reset: true });
+  async function bootstrapSuggestionPage() {
+    renderCategoryPills();
+    if (listWrapEl) {
+      renderLoadingState(listWrapEl, { message: 'Đang chuẩn bị dữ liệu chuyến đi...', variant: 'skeleton', count: 3 });
+    }
+    const ok = await ensureTargetTripLoaded();
+    if (!ok) return;
+    await loadPlaces({ reset: true });
+  }
+
+  bootstrapSuggestionPage();
 }
 
 if (document.readyState === 'loading') {

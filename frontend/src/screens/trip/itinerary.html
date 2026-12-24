@@ -8,6 +8,31 @@
   <link rel="stylesheet" href="../../css/components/index.css">
   <link rel="stylesheet" href="../../css/pages/itinerary.css">
   <link rel="icon" type="image/png" href="../../images/avatars/logo-circle.png">
+  <style>
+    #itineraryWeekDatesTrack .rain-affected .indicator-dot {background:#e26631; opacity:1; display:block}
+    #rainDialog {width: min(92vw,460px); max-height:80dvh; margin:auto; border:0; border-radius:20px; padding:0; background:#fffaf5; color:#162844; font:14px/1.5 var(--font-main,sans-serif); overflow:auto; overflow-wrap:anywhere}
+    #rainDialog::backdrop {background:#11233d80}
+    #rainDialog header {position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between; padding:12px 18px; background:white; border-bottom:1px solid #efe4d8}
+    #rainDialog h2 {font-size:17px; margin:0}
+    #rainClose {color:#162844; background:#f7f2ed; border-radius:50%; width:36px; height:36px; font-size:22px}
+    #rainBody {padding:12px 18px 18px}
+    #rainBody details.rain-day-details {border:1px solid #efe4d8; border-radius:16px; background:#fcf7f1; padding:10px 12px; margin-bottom:12px}
+    #rainBody details.rain-day-details > summary {cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:8px}
+    #rainBody details.rain-day-details > summary::-webkit-details-marker {display:none}
+    #rainBody h3 {font-size:15px; margin:0}
+    #rainBody .rain-day-toggle-hint {font-size:11.5px; color:#64707D; font-weight:600; flex-shrink:0}
+    #rainBody article {padding:14px; border-radius:14px; border:1px solid #efdfcf; background:white; margin-top:10px}
+    #rainBody small, #rainBody strong {display:block; margin-bottom:6px}
+    #rainBody small {color:#88500e; font-weight:600}
+    #rainBody .rain-caption {font-size:13px; color:#516076; margin:4px 0}
+    #rainBody .rain-actions-row {display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center}
+    #rainBody .rain-actions-row .btn-rain-apply {flex:1 1 150px; min-height:34px; border-radius:999px; background:#162844; color:#fff; font-weight:600; font-size:12.5px; padding:6px 14px}
+    #rainBody .rain-actions-row .btn-rain-keep {flex:0 0 auto; min-height:34px; border-radius:999px; background:#fff; color:#162844; border:1px solid #d8c7b5; font-weight:600; font-size:12.5px; padding:6px 12px}
+    #rainBody .rain-explore-link {display:inline-block; font-size:12.5px; font-weight:600; color:#ad4016; text-decoration:underline; margin-top:8px}
+    #rainBody .rain-error:not(:empty) {display:block; color:#ad4016; margin-top:8px; font-size:12.5px; font-weight:600}
+    #rainDialog button, #btnAiPillGreen {cursor:pointer;border:0}
+    #rainDialog button:disabled {opacity:0.65}
+  </style>
 </head>
 <body class="phone-screen-body">
   <div class="app-container">
@@ -45,7 +70,7 @@
                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
               </svg>
-              <span class="notif-badge-pill">2</span>
+              <span class="notif-badge-pill" style="display: none;">0</span>
             </button>
 
             <!-- Nút Yêu thích luôn hiển thị trên header -->
@@ -89,107 +114,8 @@
         </div>
       </div>
 
-      <!-- Bảng Dropdown Thông Báo ngay bên dưới nút chuông -->
-      <div class="notification-dropdown-panel" id="notificationDropdownPanel" role="dialog" aria-label="Bảng thông báo">
-        <div class="notif-panel-header">
-          <div class="notif-panel-date">Hôm nay, 24/10</div>
-          <div class="notif-divider-row">
-            <span class="notif-divider-label">CHƯA ĐỌC</span>
-            <span class="notif-divider-line"></span>
-            <span class="notif-divider-count">02</span>
-          </div>
-        </div>
-
-        <!-- Card 1: Thời tiết tại Đà Lạt -->
-        <div class="notif-card-box">
-          <div class="notif-card-heading">
-            <div class="notif-sculptural-icon rain">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path>
-                <path d="M16 14v6"></path>
-                <path d="M8 14v6"></path>
-                <path d="M12 16v6"></path>
-              </svg>
-            </div>
-            <div class="notif-card-info">
-              <div class="notif-card-title">Thời tiết tại Đà Lạt</div>
-              <div class="notif-card-meta">
-                <span class="notif-smart-pill">
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="#D85A2B"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-                  Gợi ý thông minh
-                </span>
-                <span class="notif-time-status">
-                  09:41 <span class="notif-unread-dot"></span>
-                </span>
-              </div>
-            </div>
-          </div>
-          <div class="notif-card-desc">
-            Dự báo mưa lớn quanh Hồ Xuân Hương lúc 15:00. Đã chuẩn bị phương án chuyển sang Ga Đà Lạt.
-          </div>
-          <div class="notif-card-actions">
-            <button type="button" class="btn-notif-view" onclick="window.location.reload()">Xem</button>
-            <button type="button" class="btn-notif-cta" onclick="window.location.href='suggestion.html'">
-              <span>Đổi điểm đến</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- Card 2: Tối ưu lộ trình -->
-        <div class="notif-card-box">
-          <div class="notif-card-heading">
-            <div class="notif-sculptural-icon car">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7A5614" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"></path>
-                <circle cx="7" cy="17" r="2"></circle>
-                <path d="M9 17h6"></path>
-                <circle cx="17" cy="17" r="2"></circle>
-              </svg>
-            </div>
-            <div class="notif-card-info">
-              <div class="notif-card-title">Tối ưu lộ trình</div>
-              <div class="notif-card-meta">
-                <span class="notif-smart-pill">
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="#D85A2B"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-                  Gợi ý thông minh
-                </span>
-                <span class="notif-time-status">
-                  08:55 <span class="notif-unread-dot"></span>
-                </span>
-              </div>
-            </div>
-          </div>
-          <div class="notif-card-desc">
-            Khu vực đèo Prenn lưu lượng đông. Gợi ý đi hướng đèo Mimosa.
-          </div>
-          <div class="notif-card-actions">
-            <button type="button" class="btn-notif-view" onclick="window.location.reload()">Xem</button>
-            <button type="button" class="btn-notif-cta" onclick="window.location.href='map.html'">
-              <span>Đổi đường đi</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7M17 7H7M17 7V17"/></svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- Divider: Hôm qua, 23/10 -->
-        <div class="notif-divider-row" style="margin-top: 4px;">
-          <span class="notif-divider-label" style="color: #64707D;">Hôm qua, 23/10</span>
-          <span class="notif-divider-line"></span>
-        </div>
-
-        <!-- Journey Progress 100% -->
-        <div class="notif-progress-banner">
-          <div class="notif-progress-ring">100%</div>
-          <div style="flex: 1;">
-            <div style="font-size: 15px; font-weight: 700; color: #162844;">Tuyệt vời!</div>
-            <div style="font-size: 11px; color: #64707D;">Đã cập nhật 3/3 lịch trình</div>
-          </div>
-          <button type="button" style="width: 40px; height: 40px; border-radius: 12px; background: rgba(30, 63, 32, 0.05); border: 1px solid rgba(30, 63, 32, 0.08); display: flex; align-items: center; justify-content: center; cursor: pointer;" onclick="window.location.reload()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="m9 16 2 2 4-4"/></svg>
-          </button>
-        </div>
-      </div>
+      <!-- Bảng Dropdown Thông Báo ngay bên dưới nút chuông (Render động qua notice.js) -->
+      <div class="notification-dropdown-panel" id="notificationDropdownPanel" role="dialog" aria-label="Bảng thông báo"></div>
 
       <!-- Scrollable Itinerary Content -->
       <div class="subpage-scroll-content">
@@ -227,6 +153,13 @@
         <div class="day-weather-bar">
           <div class="day-heading-wrap">
             <span class="day-heading-txt">Đang tải lịch trình...</span>
+            <button type="button" class="btn-day-edit" id="btnEditItinerary" title="Chỉnh sửa lịch trình ngày này" aria-label="Chỉnh sửa lịch trình ngày này">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+              <span class="btn-day-edit-label">Sửa</span>
+            </button>
           </div>
           <div class="weather-badge-box">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#162844" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -244,18 +177,22 @@
         <div class="timeline-track-container" id="itineraryTimelineContainer"></div>
 
         <!-- Smart Re-planning Suggestions Box (Khớp mẫu khung vàng) -->
-        <section class="ai-replanning-box" id="aiReplanningBox">
+        <section class="ai-replanning-box" id="aiReplanningBox" style="display:none">
           <h3 class="ai-replanning-title" id="aiReplanningTitle">
-            <span id="aiReplanningTitleText">Dự báo mưa sau 15:00</span>
+            <span id="aiReplanningTitleText"></span>
           </h3>
-          <p class="ai-replanning-desc" id="aiReplanningDesc">
-            Bạn có thể đổi sang Ga Đà Lạt hoặc Bảo tàng Lâm Đồng.
-          </p>
+          <p class="ai-replanning-desc" id="aiReplanningDesc"></p>
           <div class="ai-replanning-actions">
-            <a href="suggestion.html" class="btn-ai-pill-navy" id="btnAiPillGreen">Xem phương án</a>
+            <button type="button" class="btn-ai-pill-navy" id="btnAiPillGreen" aria-haspopup="dialog">Xem phương án</button>
             <a href="edit_plan.html?tab=manual" class="btn-ai-pill-outline" id="btnAiManualEdit">Tự chỉnh sửa</a>
           </div>
         </section>
+
+        <dialog id="rainDialog" aria-labelledby="rainHeading">
+          <header><h2 id="rainHeading">Phương án khi trời mưa</h2>
+            <button id="rainClose" type="button" aria-label="Đóng">×</button></header>
+          <div id="rainBody"></div>
+        </dialog>
 
         <!-- Thông tin toàn chuyến đi (phía dưới giữ nguyên chức năng) -->
         <section class="tw-logistics-card" id="itineraryLogisticsSection" style="display: none;" aria-label="Hành trình toàn chuyến đi"></section>

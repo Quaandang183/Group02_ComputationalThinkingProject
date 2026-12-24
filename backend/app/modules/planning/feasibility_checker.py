@@ -843,12 +843,14 @@ async def check_plan_feasibility(
                     accessibility = bool(constraints.get("accessibility_notes"))
                     if accessibility:
                         report.warnings.append(f"{prefix}: cần kiểm tra khả năng tiếp cận tại {name}.")
+                    # A new rain forecast for an untouched stop must not block editing a different day.
+                    same_visit = (n, pid, stop.get("start_time"), stop.get("end_time")) in constraints.get("unchanged_visits", ())
                     if outdoor:
                         if probability is None:
                             report.warnings.append(f"{prefix}: chưa có dự báo mưa để kiểm tra hoạt động ngoài trời.")
                         elif probability >= 70:
                             msg = f"{prefix}: khả năng mưa cao tại điểm ngoài trời {name}."
-                            if constraints.get("weather_conflicts_are_warnings"):
+                            if constraints.get("weather_conflicts_are_warnings") or same_visit:
                                 report.warnings.append(msg)
                             else:
                                 issue(msg, slot)
@@ -859,7 +861,7 @@ async def check_plan_feasibility(
                             )
                         elif probability >= 70:
                             msg = f"{prefix}: khả năng mưa cao ({probability}%) và {name} chưa xác định không gian trong nhà hay ngoài trời."
-                            if constraints.get("weather_conflicts_are_warnings"):
+                            if constraints.get("weather_conflicts_are_warnings") or same_visit:
                                 report.warnings.append(msg)
                             else:
                                 issue(msg, slot)

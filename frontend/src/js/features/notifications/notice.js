@@ -73,6 +73,25 @@ function buildConflictDeltaInfo(notification, activeTrip) {
   return { reasonText, timeDeltaText, costDeltaText };
 }
 
+function formatTodayHeaderVN() {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  return `Hôm nay, ${dd}/${mm}`;
+}
+
+function resolveContextTripForNotices() {
+  const urlTripId =
+    typeof window !== 'undefined'
+      ? (new URLSearchParams(window.location.search).get('trip_id') || '').trim()
+      : '';
+  return (
+    [tripsService.getActiveTrip(), tripsService.getCurrentDraftTrip()].find(
+      (t) => t && (!urlTripId || t.trip_id === urlTripId)
+    ) || null
+  );
+}
+
 function formatNotifTime(isoStr) {
   if (!isoStr) return 'Vừa xong';
   const d = new Date(isoStr);
@@ -179,7 +198,7 @@ export function initSmartNotice() {
 
         <div class="notif-popup-body">
           <div class="notif-popup-section-head">
-            <span class="notif-popup-date">Hôm nay, 24/10</span>
+            <span class="notif-popup-date">${escapeHtml(formatTodayHeaderVN())}</span>
             <span class="notif-popup-unread-txt">${unreadPadded} chưa đọc</span>
           </div>
 
@@ -206,7 +225,7 @@ export function initSmartNotice() {
                       const meta = getTypeMeta(n.type);
                       const stateClass = n.is_read ? 'is-read' : 'is-unread';
                       const suggested = n.conflict_payload?.suggested_place;
-                      const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
+                      const activeTrip = resolveContextTripForNotices();
                       const isConflictActive = Boolean(n.action_required && suggested && !n.resolved && !n.dismissed);
                       const isManager =
                         typeof n.can_resolve === 'boolean'
@@ -293,10 +312,10 @@ export function initSmartNotice() {
             }
           </div>
 
-          <div class="notif-popup-yesterday-label">Hôm qua, 23/10</div>
-          <div class="notif-popup-yesterday-card">
-            <div class="notif-popup-pct-ring">100%</div>
-            <div class="notif-popup-yesterday-text">Đã cập nhật 3/3 lịch trình</div>
+          <div class="notif-popup-yesterday-card" style="margin-top: 12px;">
+            <div class="notif-popup-yesterday-text">
+              ${notifications.length > 0 ? `Đang đồng bộ ${notifications.length} thông báo chuyến đi` : 'Cập nhật cảnh báo thời tiết & lộ trình'}
+            </div>
             <button type="button" class="notif-popup-cal-btn" id="btnSmartNoticeRefresh" title="Làm mới thông báo" aria-label="Làm mới thông báo">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#8C583A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"></path>
@@ -421,12 +440,17 @@ export function initSmartNotice() {
         setButtonLoading(btn, true, acceptAlternative ? 'Đang cập nhật...' : 'Đang từ chối...');
 
         try {
-          const activeTrip = tripsService.getActiveTrip() || tripsService.getCurrentDraftTrip();
+          const urlTripId =
+            typeof window !== 'undefined'
+              ? (new URLSearchParams(window.location.search).get('trip_id') || '').trim()
+              : '';
+          const activeTrip = resolveContextTripForNotices();
           const res = await notificationsService.resolveScheduleConflict({
-            trip_id: activeTrip?.trip_id,
+            trip_id: urlTripId || activeTrip?.trip_id,
             notification_id: notifId,
             item_id: itemId,
-            accept_alternative: acceptAlternative
+            accept_alternative: acceptAlternative,
+            expected_revision: activeTrip?.revision
           });
 
           notifications = res.notifications || notifications;
@@ -467,8 +491,12 @@ export function initSmartNotice() {
       renderPanel();
     }
     try {
-      const activeTrip = tripsService.getActiveTrip();
-      const data = await notificationsService.fetchNotifications(activeTrip?.trip_id || '', {
+      const urlTripId =
+        typeof window !== 'undefined'
+          ? (new URLSearchParams(window.location.search).get('trip_id') || '').trim()
+          : '';
+      const activeTrip = resolveContextTripForNotices();
+      const data = await notificationsService.fetchNotifications(urlTripId || activeTrip?.trip_id || '', {
         refresh: Boolean(triggerServerRefresh)
       });
       notifications = data.notifications || [];

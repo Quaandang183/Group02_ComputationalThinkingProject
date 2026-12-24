@@ -119,6 +119,17 @@ async def get_daily_forecast(
         logger.warning("OpenWeather returned unexpected payload structure")
         return _unavailable_days(start, end, "Dữ liệu dự báo từ OpenWeather không hợp lệ")
 
+    city_info = payload.get("city")
+    tz_offset = city_info.get("timezone") if isinstance(city_info, dict) else None
+    if (
+        isinstance(tz_offset, int)
+        and not isinstance(tz_offset, bool)
+        and -43200 <= tz_offset <= 50400
+    ):
+        target_tz = LOCAL_TZ if tz_offset == 25200 else timezone(timedelta(seconds=tz_offset))
+    else:
+        target_tz = LOCAL_TZ
+
     forecasts_by_day: dict[date, list[dict[str, Any]]] = {}
     for item in payload["list"]:
         if not isinstance(item, dict):
@@ -127,7 +138,7 @@ async def get_daily_forecast(
         if dt_val is None:
             continue
         try:
-            timestamp = datetime.fromtimestamp(int(dt_val), tz=timezone.utc).astimezone(LOCAL_TZ)
+            timestamp = datetime.fromtimestamp(int(dt_val), tz=timezone.utc).astimezone(target_tz)
         except (OSError, OverflowError, ValueError):
             continue
         forecasts_by_day.setdefault(timestamp.date(), []).append(item)
@@ -146,6 +157,7 @@ async def get_daily_forecast(
 
         temperatures: list[float] = []
         rain_probabilities: list[float] = []
+        rain_samples = []
         descriptions: set[str] = set()
 
         for item in items:
@@ -158,6 +170,8 @@ async def get_daily_forecast(
             rain_pct = _rain_probability_percent(item.get("pop"))
             if rain_pct is not None:
                 rain_probabilities.append(rain_pct)
+                at = datetime.fromtimestamp(int(item["dt"]), tz=timezone.utc).astimezone(target_tz)
+                rain_samples.append({"time": at.strftime("%H:%M"), "percent": rain_pct})
 
             weather_list = item.get("weather")
             if isinstance(weather_list, list) and weather_list:
@@ -179,6 +193,7 @@ async def get_daily_forecast(
         result.append({
             "date": day.isoformat(),
             "available": True,
+            "rain_samples": sorted(rain_samples, key=lambda s: s["time"]),
             "rain_probability_percent": max(rain_probabilities) if rain_probabilities else None,
             "min_temperature_c": round(min(temperatures), 1) if temperatures else None,
             "max_temperature_c": round(max(temperatures), 1) if temperatures else None,

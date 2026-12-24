@@ -7,6 +7,7 @@
 
 export const API_PREFIX = '/api/v1';
 export const DEFAULT_TIMEOUT_MS = 10000;
+export const MANUAL_EDIT_TIMEOUT_MS = 30000;
 export const AI_TIMEOUT_MS = 65000;
 
 /**
