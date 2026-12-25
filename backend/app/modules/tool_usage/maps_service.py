@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 from app.core.config import settings
+from app.core.http_tls import shared_ssl_context
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +144,7 @@ async def _get_google_route(origin: tuple[float, float], destination: tuple[floa
         "X-Goog-Api-Key": key,
         "X-Goog-FieldMask": "routes.distanceMeters,routes.duration,routes.staticDuration",
     }
-    async with httpx.AsyncClient(timeout=ROUTING_TIMEOUT_SECONDS) as client:
+    async with httpx.AsyncClient(timeout=ROUTING_TIMEOUT_SECONDS, verify=shared_ssl_context()) as client:
         response = await client.post(ROUTES_URL, json=body, headers=headers)
         response.raise_for_status()
     route = _first_route(response.json())
@@ -173,7 +174,7 @@ async def _get_tomtom_route(origin: tuple[float, float], destination: tuple[floa
     }
     if mode == "driving":
         params["computeTravelTimeFor"] = "all"
-    async with httpx.AsyncClient(timeout=ROUTING_TIMEOUT_SECONDS) as client:
+    async with httpx.AsyncClient(timeout=ROUTING_TIMEOUT_SECONDS, verify=shared_ssl_context()) as client:
         response = await client.get(url, params=params)
         response.raise_for_status()
     summary = _first_route(response.json()).get("summary")

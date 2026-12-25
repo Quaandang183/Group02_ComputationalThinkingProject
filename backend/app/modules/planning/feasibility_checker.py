@@ -73,8 +73,14 @@ class FeasibilityReport:
             "route_distance_km": self.route_distance_km, "route_duration_mins": self.route_duration_mins,
         }
 
-    def replacement_is_verified(self, day: int, index: int, old_ticket_price: Any, *, traffic: bool = False) -> bool:
-        """Require verified evidence for the changed stop, adjacent legs and budget impact."""
+    def replacement_is_verified(self, day: int, index: int, old_ticket_price: Any, *, traffic: bool = False,
+                                allow_unknown_old_price: bool = False) -> bool:
+        """Require verified evidence for the changed stop, adjacent legs and budget impact.
+
+        ``allow_unknown_old_price`` is for edits the user reviews before saving: when the old stop has no
+        confirmed price there is nothing to compare, so a clearly priced new stop is enough. Known costs
+        above the trip budget are already reported as issues and still reject the replacement.
+        """
         target = (day, index)
         if not self._stop_verified.get(target):
             return False
@@ -92,7 +98,9 @@ class FeasibilityReport:
             return True
         old = _price(old_ticket_price)
         new_price = self._stop_prices.get(target)
-        return old is not None and new_price is not None and new_price <= old
+        if new_price is None:
+            return False
+        return allow_unknown_old_price if old is None else new_price <= old
 
 
 def _minutes(value: str) -> int:

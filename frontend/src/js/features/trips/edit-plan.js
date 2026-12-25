@@ -687,7 +687,7 @@ function initEditPlanPage() {
       const cost = replacementMeta.estimated_cost;
       const details = [
         replacementMeta.is_indoor === true ? 'Trong nhà' : '',
-        Number.isFinite(cost) && cost >= 0 ? formatVnd(cost) : ''
+        Number.isFinite(cost) && cost >= 0 ? `${preview.budget_certain === false ? 'Dự kiến ' : ''}${formatVnd(cost)}` : ''
       ].filter(Boolean).join(' · ');
       previewBox.innerHTML = `
         <div style="color:#516076;font-size:13px">Ngày ${escapeHtml(dayNumber)} · ${escapeHtml(originalStop.start_time)}–${escapeHtml(originalStop.end_time)}</div>
