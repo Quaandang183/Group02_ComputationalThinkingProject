@@ -119,6 +119,11 @@ class ReplacementEvidence:
     full_trip_report: Any
     verified: bool = True
 
+    @property
+    def budget_certain(self) -> bool:
+        """False while any trip cost is unknown, so the total cannot be promised to fit the budget."""
+        return bool(getattr(self.full_trip_report, "_cost_complete", False))
+
     def as_dict(self) -> dict:
         """Return the Backend's existing full-trip report, including its global flags."""
         return self.full_trip_report.as_dict()
@@ -293,8 +298,9 @@ async def propose_replacement(plan: PlanDraft, *, day_number: int, stop_index: i
                             reference, reason = candidate, report
                         continue
                     scoped_check = getattr(report, "replacement_is_verified", None)
+                    price_rule = {"allow_unknown_old_price": True} if preview_only else {}
                     verified = (
-                        scoped_check(day_number, stop_index, old_ticket_price, traffic=trigger == "traffic")
+                        scoped_check(day_number, stop_index, old_ticket_price, traffic=trigger == "traffic", **price_rule)
                         if scoped_check is not None else trigger != "traffic" and report.feasible and report.verified
                     )
                     if verified:

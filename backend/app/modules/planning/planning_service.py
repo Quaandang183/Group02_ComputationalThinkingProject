@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.config import DEFAULT_GEMINI_MODEL, settings
+from app.core.http_tls import shared_ssl_context
 from app.modules.planning.feasibility_checker import (
     _minutes, activity_windows, opening_hours_fit, window_contains,
 )
@@ -379,7 +380,7 @@ async def _request_draft(
     clock = asyncio.get_running_loop().time
     deadline = clock() + _GEMINI_BUDGET_SECONDS
     client_timeout = _build_attempt_timeout(_ATTEMPT_SECONDS)
-    async with httpx.AsyncClient(timeout=client_timeout) as client:
+    async with httpx.AsyncClient(timeout=client_timeout, verify=shared_ssl_context()) as client:
         for attempt in range(_MAX_ATTEMPTS):
             remaining = deadline - clock()
             if remaining <= 0:

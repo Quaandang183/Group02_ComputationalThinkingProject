@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from app.core.config import settings
+from app.core.http_tls import shared_ssl_context
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +95,7 @@ async def get_daily_forecast(
     }
 
     try:
-        async with httpx.AsyncClient(timeout=WEATHER_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(timeout=WEATHER_TIMEOUT_SECONDS, verify=shared_ssl_context()) as client:
             response = await client.get(FORECAST_URL, params=params)
             response.raise_for_status()
         payload = response.json()

@@ -3652,6 +3652,7 @@ async def replan_feedback(
             "preview_version": "R4",
             "edit_ai": edit_ranking.public(result.candidate),
             "replacement_place": place_public(result.candidate, visit_date=trip_day_date(start_d, payload.day_number)),
+            "budget_certain": result.report.budget_certain,
             "feasibility": result.report.as_dict(),
         }
 
